@@ -6,6 +6,13 @@ const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
 const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://drogariafarmanutri.github.io").split(",").map((s) => s.trim());
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
+// Brasil: o WhatsApp entrega o número do cliente sem o 9º dígito (55 + DDD + 8 dígitos), mas a Meta
+// só aceita enviar para o formato com 9 (55 + DDD + 9 + 8 dígitos). Celulares começam com 6 a 9.
+function numeroParaEnvio(tel: string): string {
+  const d = tel.replace(/\D/g, "");
+  return /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin") ?? "";
   const cors = {
@@ -31,7 +38,7 @@ Deno.serve(async (req: Request) => {
   const r = await fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
     method: "POST",
     headers: { authorization: `Bearer ${WA_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to: telefone, type: "text", text: { body: texto } }),
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), type: "text", text: { body: texto } }),
     signal: AbortSignal.timeout(20000),
   });
   const resp = await r.json().catch(() => ({}));

@@ -35,12 +35,19 @@ function dentroDoHorario(abre: string, fecha: string): boolean {
   return hm >= abre && hm < fecha;
 }
 
+// Brasil: o WhatsApp entrega o número do cliente sem o 9º dígito (55 + DDD + 8 dígitos), mas a Meta
+// só aceita enviar para o formato com 9 (55 + DDD + 9 + 8 dígitos). Celulares começam com 6 a 9.
+function numeroParaEnvio(tel: string): string {
+  const d = tel.replace(/\D/g, "");
+  return /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+}
+
 async function enviarTexto(conversaId: number, numeroId: string, para: string, texto: string) {
   if (!WA_TOKEN) { console.error("WA_TOKEN ausente: bot não respondeu"); return; }
   const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "text", text: { body: texto } }),
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(para), type: "text", text: { body: texto } }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { console.error("envio falhou", r.status, JSON.stringify(j)); return; }
