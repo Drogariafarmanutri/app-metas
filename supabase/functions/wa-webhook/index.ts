@@ -197,6 +197,7 @@ Deno.serve(async (req: Request) => {
         const nomes = new Map<string, string>((v.contacts ?? []).map((c: any) => [c.wa_id, c.profile?.name]));
         for (const m of v.messages ?? []) await guardarMensagem(numeroId, nomes.get(m.from) ?? null, m);
         for (const s of v.statuses ?? []) {
+          if (s.status === "failed") console.error("entrega falhou", s.recipient_id, JSON.stringify(s.errors ?? []));
           await db.from("wa_mensagens").update({ status_envio: s.status }).eq("wa_id", s.id);
         }
       }
