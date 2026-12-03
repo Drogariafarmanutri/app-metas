@@ -1,0 +1,45 @@
+// Envia texto pelo WhatsApp Cloud API. Só vendedores logados no Supabase podem chamar.
+// Segredo: WA_TOKEN (token permanente da Meta). Corpo: { conversa_id, texto }
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
+const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://drogariafarmanutri.github.io").split(",").map((s) => s.trim());
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+Deno.serve(async (req: Request) => {
+  const origin = req.headers.get("origin") ?? "";
+  const cors = {
+    "Access-Control-Allow-Origin": ALLOWED.includes(origin) ? origin : ALLOWED[0],
+    "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin",
+  };
+  const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json" } });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
+
+  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer /i, "");
+  const { data: u } = await db.auth.getUser(jwt);
+  if (!u?.user) return json(401, { error: "login_necessario" });
+
+  const { conversa_id, texto } = await req.json().catch(() => ({}));
+  if (!conversa_id || typeof texto !== "string" || !texto.trim()) return json(400, { error: "dados_invalidos" });
+
+  const { data: conv } = await db.from("wa_conversas").select("numero_id, wa_contatos(telefone)").eq("id", conversa_id).single();
+  const telefone = (conv as any)?.wa_contatos?.telefone;
+  if (!conv || !telefone) return json(404, { error: "conversa_nao_encontrada" });
+
+  const r = await fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${WA_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: telefone, type: "text", text: { body: texto } }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const resp = await r.json().catch(() => ({}));
+  if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
+
+  await db.from("wa_mensagens").insert({
+    conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "text", texto, status_envio: "sent",
+  });
+  await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
+  return json(200, { ok: true });
+});
