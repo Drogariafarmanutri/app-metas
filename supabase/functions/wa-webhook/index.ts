@@ -4,7 +4,112 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const VERIFY_TOKEN = Deno.env.get("WA_VERIFY_TOKEN") ?? "";
 const APP_SECRET = Deno.env.get("WA_APP_SECRET") ?? "";
+const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+// ---------- Triagem (bot) ----------
+// Textos ficam na tabela wa_textos (editáveis sem novo deploy); estes são só reserva.
+const TEXTOS_PADRAO: Record<string, string> = {
+  abre: "08:00", fecha: "21:30",
+  saudacao: "Olá {nome}! Aqui é a Farmanutri. Como posso te ajudar hoje?",
+  menu: "Digite o número da opção:\n1 Consultar produto ou preço\n2 Entrega: prazo e taxa\n3 Horário e lojas\n4 Exames e serviços\n5 Falar com um atendente",
+  prazo_entrega: "Nosso prazo de entrega é de 50 a 60 minutos. Para a taxa do seu endereço, digite 5.",
+  lojas: "Atendemos das {abre} às {fecha}.",
+  transfere: "Estou te transferindo para a equipe responsável.",
+  fora_horario: "Estamos fora do horário ({abre} às {fecha}). Respondemos assim que abrirmos.",
+  invalida: "Não entendi. Digite um número de 1 a 5.",
+};
+
+async function carregarTextos(): Promise<Record<string, string>> {
+  const { data } = await db.from("wa_textos").select("chave, texto");
+  return { ...TEXTOS_PADRAO, ...Object.fromEntries((data ?? []).map((t: any) => [t.chave, t.texto])) };
+}
+
+function preencher(texto: string, vars: Record<string, string>): string {
+  return texto.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+}
+
+// Horário de Brasília (America/Sao_Paulo), todos os dias.
+function dentroDoHorario(abre: string, fecha: string): boolean {
+  const hm = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+  return hm >= abre && hm < fecha;
+}
+
+async function enviarTexto(conversaId: number, numeroId: string, para: string, texto: string) {
+  if (!WA_TOKEN) { console.error("WA_TOKEN ausente: bot não respondeu"); return; }
+  const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "text", text: { body: texto } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("envio falhou", r.status, JSON.stringify(j)); return; }
+  const waId = j.messages?.[0]?.id;
+  const agora = new Date().toISOString();
+  await db.from("wa_mensagens").insert({
+    conversa_id: conversaId, wa_id: waId ?? null, direcao: "saida", origem: "bot", tipo: "text", texto, status_envio: "sent",
+  });
+  await db.from("wa_conversas").update({ ultima_msg_em: agora }).eq("id", conversaId);
+}
+
+function opcaoDoMenu(texto: string | null): string | null {
+  const t = (texto ?? "").trim().toLowerCase();
+  if (/^[1-5]\b/.test(t)) return t[0];
+  if (/\b(atendente|humano|vendedor|pessoa)\b/.test(t)) return "5";
+  if (/\b(pre[cç]o|valor|quanto|produto|tem )/.test(t)) return "1";
+  if (/\b(entrega|taxa|frete)\b/.test(t)) return "2";
+  if (/\b(hor[aá]rio|abre|aberto|endere[cç]o|loja)\b/.test(t)) return "3";
+  if (/\b(exame|teste|covid|servi[cç]o|beta)\b/.test(t)) return "4";
+  return null;
+}
+
+async function encaminhar(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, vars: Record<string, string>) {
+  await db.from("wa_conversas").update({ status: "fila", setor: "televendas", etapa: "encaminhada" }).eq("id", conversaId);
+  let msg = preencher(textos.transfere, vars);
+  if (!dentroDoHorario(textos.abre, textos.fecha)) msg += "\n\n" + preencher(textos.fora_horario, vars);
+  await enviarTexto(conversaId, numeroId, telefone, msg);
+}
+
+async function triagem(conversa: { id: number; status: string; etapa: string }, numeroId: string, telefone: string, nome: string | null, m: any) {
+  if (conversa.status !== "bot") return; // já está na fila ou com vendedor: o bot não interfere
+  const textos = await carregarTextos();
+  const vars = { nome: nome ?? "", abre: textos.abre, fecha: textos.fecha };
+  const t = textoDa(m);
+  const cumprimento = preencher(textos.saudacao, vars).replace(/\s+!/, "!");
+
+  const mostrarMenu = async (comSaudacao: boolean) => {
+    await enviarTexto(conversa.id, numeroId, telefone, (comSaudacao ? cumprimento + "\n\n" : "") + textos.menu);
+    await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
+  };
+
+  if (conversa.etapa === "novo") {
+    if (!dentroDoHorario(textos.abre, textos.fecha)) {
+      await enviarTexto(conversa.id, numeroId, telefone, cumprimento + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n" + textos.menu);
+      await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
+    } else {
+      await mostrarMenu(true);
+    }
+    return;
+  }
+
+  // Foto, áudio, receita etc.: vai direto para uma pessoa.
+  if (m.type !== "text" && m.type !== "interactive" && m.type !== "button") {
+    await encaminhar(conversa.id, numeroId, telefone, textos, vars);
+    return;
+  }
+  if (/^\s*(menu|0|in[ií]cio)\s*$/i.test(t ?? "")) { await mostrarMenu(false); return; }
+
+  switch (opcaoDoMenu(t)) {
+    case "1": case "4": case "5":
+      await encaminhar(conversa.id, numeroId, telefone, textos, vars); break;
+    case "2":
+      await enviarTexto(conversa.id, numeroId, telefone, textos.prazo_entrega); break;
+    case "3":
+      await enviarTexto(conversa.id, numeroId, telefone, preencher(textos.lojas, vars)); break;
+    default:
+      await enviarTexto(conversa.id, numeroId, telefone, textos.invalida + "\n\n" + textos.menu);
+  }
+}
 
 async function assinaturaValida(corpo: string, cabecalho: string | null): Promise<boolean> {
   if (!APP_SECRET || !cabecalho?.startsWith("sha256=")) return false;
@@ -34,21 +139,29 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
     .upsert({ telefone, ...(nome ? { nome } : {}) }, { onConflict: "telefone" }).select("id").single();
   if (!contato) return;
 
-  let { data: conversa } = await db.from("wa_conversas").select("id")
+  let { data: conversa } = await db.from("wa_conversas").select("id, status, etapa")
     .eq("contato_id", contato.id).eq("numero_id", numeroId).neq("status", "fechada").maybeSingle();
   if (!conversa) {
     ({ data: conversa } = await db.from("wa_conversas")
-      .insert({ contato_id: contato.id, numero_id: numeroId }).select("id").single());
+      .insert({ contato_id: contato.id, numero_id: numeroId }).select("id, status, etapa").single());
   }
   if (!conversa) return;
 
   const agora = new Date().toISOString();
-  await db.from("wa_mensagens").upsert({
+  const { data: nova } = await db.from("wa_mensagens").upsert({
     conversa_id: conversa.id, wa_id: m.id, direcao: "entrada", origem: "cliente", tipo: m.type,
     texto: textoDa(m), midia_id: m[m.type]?.id ?? null,
     criado_em: new Date(Number(m.timestamp) * 1000).toISOString(),
-  }, { onConflict: "wa_id", ignoreDuplicates: true });
+  }, { onConflict: "wa_id", ignoreDuplicates: true }).select("id");
   await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
+
+  // Reentrega da Meta (mensagem repetida): não responde de novo.
+  if (!nova?.length) return;
+  try {
+    await triagem(conversa, numeroId, telefone, nome, m);
+  } catch (e) {
+    console.error("triagem erro", e);
+  }
 }
 
 Deno.serve(async (req: Request) => {
