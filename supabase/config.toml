@@ -4,3 +4,11 @@ project_id = "pfhkysaprroqgfbzrgsr"
 # Proxy do Monitor BotVendas: a proteção real é o login do botvendas (token Bearer), não o JWT do Supabase.
 [functions.bv-proxy]
 verify_jwt = false
+
+# Webhook da Meta: a proteção é a assinatura HMAC (x-hub-signature-256), não o JWT do Supabase.
+[functions.wa-webhook]
+verify_jwt = false
+
+# Envio: valida o login do vendedor dentro da função.
+[functions.wa-send]
+verify_jwt = false
