@@ -2,7 +2,7 @@
 // Segredo: WA_TOKEN (token permanente da Meta).
 // Corpo: { conversa_id, acao: "assumir" | "assumir_robo" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
-//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
+//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sugerirResposta } from "./ia.ts";
 
@@ -22,6 +22,35 @@ const FORMAS = ["PIX", "CARTAO", "DINHEIRO"];
 const txt = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 const dig = (v: unknown, n: number) => String(v ?? "").replace(/\D/g, "").slice(0, n);
 const cents = (v: number) => Math.round(v * 100);
+// O atendente pôs um produto da busca no pedido: usa o pedido em revisão da conversa ou abre um novo (mesmas regras de preço do robô).
+async function adicionarProduto(conversaId: string, produtoId: number, qtd: number, contato: { telefone?: string; nome?: string | null }): Promise<{ status: number; corpo: unknown }> {
+  if (!Number.isInteger(produtoId) || produtoId < 1) return { status: 400, corpo: { error: "produto_nao_encontrado" } };
+  const q = Math.min(99, Math.max(1, Math.floor(Number(qtd) || 1)));
+  const { data: linhas } = await db.from("wa_produtos").select("product_id,shop_id,titulo,preco,preco_promo,estoque,receita").eq("product_id", produtoId);
+  if (!linhas?.length) return { status: 404, corpo: { error: "produto_nao_encontrado" } };
+  const ref = linhas.find((l: any) => l.shop_id === 1) ?? linhas[0];
+  const promo = ref.preco_promo != null && ref.preco != null && ref.preco_promo > 0 && ref.preco_promo < ref.preco ? Number(ref.preco_promo) : null;
+  const preco = promo ?? (ref.preco != null && ref.preco > 0 ? Number(ref.preco) : null);
+  if (preco == null) return { status: 409, corpo: { error: "produto_sem_preco" } };
+  if (linhas.reduce((a: number, l: any) => a + Math.max(0, Number(l.estoque) || 0), 0) <= 0) return { status: 409, corpo: { error: "produto_sem_estoque" } };
+  const novo = { id: produtoId, t: String(ref.titulo), p: preco, pt: ref.preco != null ? Number(ref.preco) : preco, q, r: !!ref.receita };
+  const soma = (itens: any[], frete: number | null) => (itens.reduce((a, i) => a + cents(i.p) * i.q, 0) + cents(frete ?? 0)) / 100;
+
+  const { data: aberto } = await db.from("wa_pedidos").select("id,itens,frete").eq("conversa_id", conversaId).in("status", ["aguardando", "erro"]).order("id", { ascending: false }).limit(1);
+  const ped = aberto?.[0];
+  const agora = new Date().toISOString();
+  if (!ped) {
+    const { data: criado, error } = await db.from("wa_pedidos").insert({ conversa_id: conversaId, entrega: true, nome: contato.nome ?? null, telefone: contato.telefone ?? null, itens: [novo], total: soma([novo], null) }).select("id").single();
+    return error || !criado ? { status: 500, corpo: { error: "erro_interno" } } : { status: 200, corpo: { ok: true, pedido_id: criado.id } };
+  }
+  const itens = ((ped.itens ?? []) as any[]).map((i) => ({ ...i }));
+  const ex = itens.find((i) => i.id === produtoId);
+  if (ex) ex.q = Math.min(99, ex.q + q);
+  else { if (itens.length >= 30) return { status: 409, corpo: { error: "limite_itens" } }; itens.push(novo); }
+  const { data: l } = await db.from("wa_pedidos").update({ itens, total: soma(itens, ped.frete != null ? Number(ped.frete) : null), atualizado_em: agora }).eq("id", ped.id).in("status", ["aguardando", "erro"]).select("id");
+  return l?.length ? { status: 200, corpo: { ok: true, pedido_id: ped.id } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
+}
+
 async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d: any, eu: string): Promise<{ status: number; corpo: unknown }> {
   const falta = (campo: string) => ({ status: 400, corpo: { error: "pedido_incompleto", detalhe: campo } });
   const { data: ped } = await db.from("wa_pedidos").select("*").eq("id", pedidoId).eq("conversa_id", conversaId).maybeSingle();
@@ -87,10 +116,10 @@ Deno.serve(async (req: Request) => {
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json(401, { error: "login_necessario" });
 
-  const { conversa_id, texto, acao, produto_id, pedido_id, dados } = await req.json().catch(() => ({}));
+  const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd } = await req.json().catch(() => ({}));
   if (!conversa_id) return json(400, { error: "dados_invalidos" });
 
-  const { data: conv } = await db.from("wa_conversas").select("numero_id, status, vendedor_id, ultima_msg_cliente_em, wa_contatos(telefone)").eq("id", conversa_id).single();
+  const { data: conv } = await db.from("wa_conversas").select("numero_id, status, vendedor_id, ultima_msg_cliente_em, wa_contatos(telefone, nome)").eq("id", conversa_id).single();
   const telefone = (conv as any)?.wa_contatos?.telefone;
   if (!conv || !telefone) return json(404, { error: "conversa_nao_encontrada" });
   const eu = u.user.id;
@@ -101,6 +130,12 @@ Deno.serve(async (req: Request) => {
     if (!chave) return json(503, { error: "ia_nao_configurada" });
     const r = await sugerirResposta(db, conversa_id, chave, Deno.env.get("IA_MODELO") ?? "claude-haiku-5-5");
     return r.texto ? json(200, { texto: r.texto }) : json(r.erro === "conversa_vazia" ? 400 : 502, { error: r.erro });
+  }
+
+  if (acao === "pedido_adicionar") {
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome });
+    return json(r.status, r.corpo);
   }
 
   if (typeof acao === "string" && acao.startsWith("pedido_")) {

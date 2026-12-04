@@ -37,10 +37,10 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .topo h1{font-size:18px}
 .topo .acoes{display:flex;gap:6px}
 .topo button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
-.abas{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--borda)}
-.abas button{background:#fff;border:0;border-bottom:3px solid transparent;padding:10px 4px;font-weight:600;color:var(--cinza)}
+.abas{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--borda)}
+.abas button{background:#fff;border:0;border-bottom:3px solid transparent;padding:10px 2px;font-size:12px;white-space:nowrap;font-weight:600;color:var(--cinza)}
 .abas button[aria-selected=true]{color:var(--azul-escuro);border-bottom-color:var(--azul)}
-.abas .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--gelo);font-size:12px;margin-left:4px}
+.abas .n{display:inline-block;min-width:18px;padding:0 4px;border-radius:10px;background:var(--gelo);font-size:12px;margin-left:3px}
 .abas .n.alerta{background:var(--amarelo);color:var(--tinta)}
 .lista{overflow:auto;flex:1;min-height:0}
 .item{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid var(--borda);padding:12px 14px}
@@ -77,6 +77,7 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .sug-b{display:flex;gap:8px;margin-top:8px}
 .sug-b button{border:1px solid var(--borda);border-radius:10px;padding:7px 12px;background:#fff}
 .sug-b .primario{background:var(--azul,#1B7BC0);color:#fff;border-color:transparent}
+.add-ped{background:#E7F6EC;border-color:#9AD3AE;color:#14663A;font-weight:600}
 .rapidas .ia{background:#EEF0FF;border-color:#B9C0F5;color:#2D3A9E;font-weight:600}
 .rapidas .ia:disabled{opacity:.6}
 .rapidas button{flex:0 0 auto;background:var(--gelo);border:1px solid var(--borda);border-radius:14px;padding:5px 11px;font-size:13px;white-space:nowrap}
@@ -268,6 +269,10 @@ const ERROS = {
   ia_cortada: "A IA não terminou de escrever. Toque em Sugerir resposta de novo.",
   ia_sem_resposta: "A IA não conseguiu sugerir uma resposta. Escreva manualmente.",
   conversa_vazia: "Ainda não há mensagens para a IA ler.",
+  produto_nao_encontrado: "Não achei esse produto no catálogo.",
+  produto_sem_preco: "Esse produto está sem valor no catálogo.",
+  produto_sem_estoque: "Esse produto está sem estoque.",
+  limite_itens: "O pedido chegou ao limite de itens.",
   ja_assumida: "Outro atendente já assumiu esta conversa.",
   nao_esta_com_robo: "Esta conversa não está mais com o robô. Atualize a lista.",
   nao_e_sua: "Esta conversa não está com você.",
@@ -456,7 +461,7 @@ function prodHTML() {
     const tem = P.fotos.has(Number(p.id));
     return `<div class="p">${tem ? `<img class="mini" src="${FOTOS_URL}/${p.id}.jpg" alt="" loading="lazy">` : ""}<div class="cor"><b>${esc(p.titulo)}</b><div class="preco">${preco}</div><div class="est">Estoque: ${est}</div>
       ${p.tarja || p.receita ? `<span class="tarja">${esc(p.tarja || "Controlado")}${p.receita ? " · exige receita" : ""}</span>` : ""}
-      <div><button type="button" data-inserir="${p.id}">Inserir na resposta</button>${tem ? `<button type="button" data-inserir-foto="${p.id}">Inserir com foto</button>` : ""}</div></div></div>`;
+      <div><button type="button" class="add-ped" data-add-pedido="${p.id}">🛒 Adicionar ao pedido</button><button type="button" data-inserir="${p.id}">Inserir na resposta</button>${tem ? `<button type="button" data-inserir-foto="${p.id}">Inserir com foto</button>` : ""}</div></div></div>`;
   }).join("");
   const vazio = P.buscando ? "Buscando…" : P.erro ? "Não foi possível buscar agora." : P.q.trim().length < 2 ? "Digite o nome do produto ou o código de barras." : "Nenhum produto encontrado.";
   return `<div class="prod"><input id="q-prod" type="search" inputmode="search" placeholder="Nome do produto ou código de barras" autocomplete="off" value="${esc(P.q)}">
@@ -545,6 +550,19 @@ raiz.addEventListener("click", async (ev) => {
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
   if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
+  if (t.dataset.addPedido != null) {
+    if (S.ocupado) return;
+    if (!minhas(atual() || {})) { toast("Assuma a conversa para montar o pedido."); return; }
+    S.ocupado = true;
+    try {
+      const r = await chamar({ conversa_id: S.aberta, acao: "pedido_adicionar", produto_id: Number(t.dataset.addPedido), qtd: 1 });
+      S.pedAberto[r.pedido_id] = true;
+      toast("Adicionado ao pedido. Confira os itens no painel Pedido.");
+    } catch (e) { console.error(e); toast(msgErro(e)); }
+    S.ocupado = false;
+    await atualizar(true);
+    return;
+  }
   if (t.dataset.inserir != null || t.dataset.inserirFoto != null) {
     const comFoto = t.dataset.inserirFoto != null;
     const p = S.prod.itens.find((x) => String(x.id) === (comFoto ? t.dataset.inserirFoto : t.dataset.inserir));
