@@ -1,4 +1,6 @@
 // Limpeza diária: apaga do Storage vídeos com mais de 3 dias e fotos, áudios e documentos com mais de 14 dias.
+// Também tira do histórico, no fim de cada dia, a foto de produto que o vendedor enviou junto com o preço
+// (a mensagem fica só com o texto do preço; o arquivo da foto do produto continua guardado para os próximos envios).
 // Chamada todo dia pelo pg_cron (ver migração 20261206_whatsapp_limpeza_videos.sql). Exige JWT do Supabase.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -21,6 +23,13 @@ Deno.serve(async () => {
     if (e3) console.error("limpeza atualizar", tipo, e3.message);
     total += itens.length;
   }
-  console.log("arquivos apagados", total);
-  return new Response(JSON.stringify({ apagados: total }), { status: 200 });
+  // Dia de Brasília (UTC-3, sem horário de verão): tudo criado antes da meia-noite de hoje já é de ontem ou antes.
+  const b = new Date(Date.now() - 3 * 3600 * 1000);
+  const meiaNoite = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate()) + 3 * 3600 * 1000).toISOString();
+  const { data: fotosOrc, error: e4 } = await db.from("wa_mensagens")
+    .update({ tipo: "text", midia_path: null, midia_mime: null, midia_nome: null })
+    .like("midia_path", "produto/%").lt("criado_em", meiaNoite).select("id");
+  if (e4) console.error("limpeza fotos de orçamento", e4.message);
+  console.log("arquivos apagados", total, "fotos de orçamento tiradas do histórico", fotosOrc?.length ?? 0);
+  return new Response(JSON.stringify({ apagados: total, fotos_orcamento: fotosOrc?.length ?? 0 }), { status: 200 });
 });
