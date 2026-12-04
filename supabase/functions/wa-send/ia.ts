@@ -74,7 +74,7 @@ export async function sugerirResposta(db: any, conversaId: string, chave: string
     const r = await chamar("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": chave, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: modelo, max_tokens: 500, system: SISTEMA, tools: FERRAMENTAS, messages: mensagens }),
+      body: JSON.stringify({ model: modelo, max_tokens: 2000, system: SISTEMA, tools: FERRAMENTAS, messages: mensagens }),
     });
     if (!r.ok) { console.error("ia", r.status, (await r.text()).slice(0, 300)); return { erro: r.status === 401 ? "ia_chave_invalida" : r.status === 429 ? "ia_ocupada" : "ia_indisponivel" }; }
     const j = await r.json();
@@ -86,6 +86,7 @@ export async function sugerirResposta(db: any, conversaId: string, chave: string
       mensagens.push({ role: "user", content: resultados });
       continue;
     }
+    if (j.stop_reason === "max_tokens") { console.error("ia: resposta cortada por max_tokens"); return { erro: "ia_cortada" }; }
     const texto = (j.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n").trim().replace(/^["“]|["”]$/g, "");
     return texto ? { texto: texto.slice(0, 1500) } : { erro: "ia_sem_resposta" };
   }
