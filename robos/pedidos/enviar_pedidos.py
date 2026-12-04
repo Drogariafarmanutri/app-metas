@@ -214,6 +214,12 @@ def informar(url, token, resultado):
         json.dump(pend, open(PENDENTES, "w", encoding="utf-8"))
 
 
+def codigos_extras(cfg):
+    """Códigos de funcionários do Automatiza que não saem na view (ex.: diretoria com permissão de vendas)."""
+    bruto = cfg.get("pedidos", "vendedores_extras", fallback="")
+    return sorted({int(x) for x in bruto.replace(";", ",").split(",") if x.strip().isdigit()})
+
+
 def atualizar_vendedores(cfg, conn, url, token):
     """Uma vez por hora, envia a lista de vendedores do Automatiza (para o atendente escolher o nome na revisão)."""
     if os.path.exists(VENDEDORES_MARCA) and time.time() - os.path.getmtime(VENDEDORES_MARCA) < 3600:
@@ -221,6 +227,12 @@ def atualizar_vendedores(cfg, conn, url, token):
     cur = conn.cursor()
     cur.execute("select Id, Nome, Atividade, CodigoFilial from view_botvendas_vendedores")
     lista = [{"id": r[0], "nome": (r[1] or "").strip(), "atividade": r[2], "filial": r[3]} for r in cur.fetchall()]
+    extras = [c for c in codigos_extras(cfg) if c not in {v["id"] for v in lista}]
+    if extras:
+        cur.execute("select f.Codigo, f.funcNome_, a.ativDescricao_, f.funcCodigo_Filial_Trabalho from funcionario f "
+                    "left join atividade a on a.auxCodigo = f.Codigo_Atividade "
+                    "where f.Situacao = 'ATIVO' and f.Codigo in (" + ",".join(["%s"] * len(extras)) + ")", extras)
+        lista += [{"id": r[0], "nome": (r[1] or "").strip(), "atividade": r[2], "filial": r[3]} for r in cur.fetchall()]
     if lista:
         enviar(url, token, {"vendedores": lista})
         open(VENDEDORES_MARCA, "w").write(str(time.time()))
