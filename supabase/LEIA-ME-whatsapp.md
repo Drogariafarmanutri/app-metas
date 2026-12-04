@@ -32,3 +32,10 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - Tabela `wa_produtos` (migração `20261208_whatsapp_produtos.sql`): um registro por produto e por loja, com preço, promoção, estoque e tarja.
 - Abastecida pelo robô em `robos/produtos/` (roda no SV-MATRIZ a cada 30 min) através da função `wa-sync-produtos`, protegida pelo segredo `SYNC_TOKEN`.
 - Na tela do atendente: botão "Buscar produto e preço" (nome ou código de barras); "Inserir na resposta" coloca nome e preço no campo de mensagem. O estoque é só para consulta interna e nunca é inserido na resposta.
+
+## Robô de preços (opção 1 do menu)
+- O cliente escolhe **1 – Consultar preço com Robô**, digita o nome do produto (ou o código de barras) e o robô responde com preço (com promoção, se houver) e se está **disponível** ou **sem estoque** (nunca mostra quantidade). Se achar um produto só, envia a **foto** com a legenda; se achar vários, lista até 5 com preço.
+- Produtos que exigem receita levam o aviso de venda mediante receita. Para comprar, o cliente digita *atendente*; *menu* volta ao início.
+- Também funciona digitando direto no menu: "1 dipirona" ou "quanto custa a dipirona?".
+- Os dados vêm da tabela `wa_produtos` (robô `robos/produtos`). Os textos (`preco_pergunta`, `preco_nao_achou`, `preco_rodape`, `preco_rodape_unico`, `preco_erro` e o `menu`) ficam na tabela `wa_textos` e podem ser editados sem novo deploy. Migração: `20261210_whatsapp_preco_robo.sql`.
+- O preço mostrado é o da Matriz (loja 1, balcão); a disponibilidade soma o estoque das 4 lojas.

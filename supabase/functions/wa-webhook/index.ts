@@ -12,12 +12,17 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const TEXTOS_PADRAO: Record<string, string> = {
   abre: "08:00", fecha: "21:30",
   saudacao: "Olá {nome}! Aqui é a Farmanutri. Como posso te ajudar hoje?",
-  menu: "Digite o número da opção:\n1 Consultar produto ou preço\n2 Entrega: prazo e taxa\n3 Horário e lojas\n4 Exames e serviços\n5 Falar com um atendente",
+  menu: "Digite o número da opção:\n1 Consultar preço com Robô (você digita o nome do produto)\n2 Entrega: prazo e taxa\n3 Horário e lojas\n4 Exames e serviços\n5 Falar com um atendente",
   prazo_entrega: "Nosso prazo de entrega é de 50 a 60 minutos. Para a taxa do seu endereço, digite 5.",
   lojas: "Atendemos das {abre} às {fecha}.",
   transfere: "Estou te transferindo para a equipe responsável.",
   fora_horario: "Estamos fora do horário ({abre} às {fecha}). Respondemos assim que abrirmos.",
   invalida: "Não entendi. Digite um número de 1 a 5.",
+  preco_pergunta: "Qual produto você procura?\nDigite o *nome* (ex.: dipirona 1g) ou o *código de barras*.\n\nPara voltar ao início digite *menu*; para falar com uma pessoa, *atendente*.",
+  preco_nao_achou: "Não encontrei esse produto. Confira o nome ou digite o código de barras.\n\nPara falar com uma pessoa digite *atendente*; para voltar ao início, *menu*.",
+  preco_rodape: "Para ver a *foto*, digite o nome completo do produto. Para *comprar*, digite *atendente*. Quer consultar outro produto? É só digitar o nome. Digite *menu* para voltar ao início.",
+  preco_rodape_unico: "Para *comprar*, digite *atendente*. Quer consultar outro produto? É só digitar o nome. Digite *menu* para voltar ao início.",
+  preco_erro: "Não consegui consultar agora. Digite *atendente* para falar com uma pessoa.",
 };
 
 async function carregarTextos(): Promise<Record<string, string>> {
@@ -57,6 +62,83 @@ async function enviarTexto(conversaId: number, numeroId: string, para: string, t
     conversa_id: conversaId, wa_id: waId ?? null, direcao: "saida", origem: "bot", tipo: "text", texto, status_envio: "sent",
   });
   await db.from("wa_conversas").update({ ultima_msg_em: agora }).eq("id", conversaId);
+}
+
+// <preco-puro> (sem APIs do Deno: testado à parte)
+const brl = (v: number) => "R$ " + v.toFixed(2).replace(".", ",");
+function normalizar(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+const PARADAS = new Set(["quanto", "custa", "custam", "preco", "precos", "valor", "qual", "quais", "tem", "tens", "produto", "produtos", "de", "do", "da", "dos", "das",
+  "o", "a", "os", "as", "um", "uma", "voces", "vcs", "por", "favor", "gostaria", "saber", "queria", "quero", "preciso", "consulta", "consultar",
+  "e", "pra", "para", "me", "na", "no", "ai", "oi", "ola", "bom", "dia", "boa", "tarde", "noite", "esta", "est", "sai", "saber", "ver"]);
+// Tira pontuação e palavras de ligação ("quanto custa a dipirona?" -> "dipirona").
+function consultaDoTexto(t: string): string {
+  const n = normalizar(t).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  return n.split(" ").filter((w) => w && !PARADAS.has(w)).join(" ");
+}
+type Linha = { product_id: number; shop_id: number; titulo: string; preco: number | null; preco_promo: number | null; estoque: number | null; receita: boolean };
+type Produto = { id: number; titulo: string; preco: number | null; promo: number | null; estoque: number; receita: boolean };
+function agrupar(linhas: Linha[]): Produto[] {
+  const m = new Map<number, Linha[]>();
+  for (const l of linhas) { const a = m.get(l.product_id); if (a) a.push(l); else m.set(l.product_id, [l]); }
+  const out: Produto[] = [];
+  for (const [id, ls] of m) {
+    const ref = ls.find((l) => l.shop_id === 1) ?? ls[0];
+    const promo = ref.preco_promo != null && ref.preco != null && ref.preco_promo > 0 && ref.preco_promo < ref.preco ? Number(ref.preco_promo) : null;
+    out.push({ id, titulo: ref.titulo, preco: ref.preco != null ? Number(ref.preco) : null, promo,
+      estoque: ls.reduce((a, l) => a + Math.max(0, Number(l.estoque) || 0), 0), receita: !!ref.receita });
+  }
+  // com estoque primeiro (maior estoque total), depois os sem estoque
+  return out.sort((a, b) => Number(b.estoque > 0) - Number(a.estoque > 0) || b.estoque - a.estoque || a.titulo.localeCompare(b.titulo, "pt-BR"));
+}
+function itemTexto(p: Produto): string {
+  const preco = p.preco == null || p.preco <= 0 ? "valor: consulte um atendente"
+    : p.promo != null ? `de ${brl(p.preco)} por *${brl(p.promo)}*` : `*${brl(p.preco)}*`;
+  const disp = p.estoque > 0 ? "✅ disponível" : "⛔ sem estoque no momento";
+  return `*${p.titulo}*\n${preco} · ${disp}${p.receita ? "\n⚠️ Venda mediante apresentação de receita." : ""}`;
+}
+function montarRespostaPreco(prods: Produto[], t: Record<string, string>): { texto: string; fotoId: number | null } {
+  if (!prods.length) return { texto: t.preco_nao_achou, fotoId: null };
+  if (prods.length === 1) return { texto: itemTexto(prods[0]) + "\n\n" + t.preco_rodape_unico, fotoId: prods[0].id };
+  const lista = prods.slice(0, 5).map(itemTexto).join("\n\n");
+  const mais = prods.length > 5 ? "\n\nHá mais produtos parecidos: digite mais detalhes (marca ou dosagem) para refinar." : "";
+  const cab = prods.length > 5 ? "Encontrei vários produtos, estes são os principais:" : `Encontrei ${prods.length} produtos:`;
+  return { texto: `${cab}\n\n${lista}${mais}\n\n${t.preco_rodape}`, fotoId: null };
+}
+// </preco-puro>
+
+async function enviarFoto(conversaId: number, numeroId: string, para: string, produtoId: number, legenda: string): Promise<boolean> {
+  if (!WA_TOKEN) return false;
+  const { data: f } = await db.from("wa_produto_fotos").select("hash").eq("product_id", produtoId).maybeSingle();
+  if (!f) return false;
+  const link = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${produtoId}.jpg?v=${String(f.hash).slice(0, 8)}`;
+  const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(para), type: "image", image: { link, caption: legenda.slice(0, 1000) } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("foto falhou", r.status, JSON.stringify(j)); return false; }
+  await db.from("wa_mensagens").insert({
+    conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "image", texto: legenda,
+    midia_path: `produto/${produtoId}.jpg`, midia_mime: "image/jpeg", status_envio: "sent",
+  });
+  await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversaId);
+  return true;
+}
+
+// Consulta o catálogo (wa_produtos, copiado do Automatiza pelo robô) e responde preço, disponibilidade e foto.
+async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string) {
+  await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
+  let q = db.from("wa_produtos").select("product_id,shop_id,titulo,preco,preco_promo,estoque,receita");
+  if (/^\d{8,14}$/.test(consulta)) q = q.eq("ean", consulta);
+  else for (const w of consulta.split(" ")) q = q.ilike("busca", `%${w.replace(/[%_\\]/g, "\\$&")}%`);
+  const { data, error } = await q.order("titulo").limit(480);
+  if (error) { console.error("consulta de preço", error.message); await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
+  const r = montarRespostaPreco(agrupar((data ?? []) as Linha[]), textos);
+  if (r.fotoId != null && await enviarFoto(conversaId, numeroId, telefone, r.fotoId, r.texto)) return;
+  await enviarTexto(conversaId, numeroId, telefone, r.texto);
 }
 
 function opcaoDoMenu(texto: string | null): string | null {
@@ -106,8 +188,26 @@ async function triagem(conversa: { id: number; status: string; etapa: string }, 
   }
   if (/^\s*(menu|0|in[ií]cio)\s*$/i.test(t ?? "")) { await mostrarMenu(false); return; }
 
+  // Já consultando preço: tudo que não for número do menu ou pedido de atendente é nome de produto.
+  if (conversa.etapa === "preco" && !/^\s*[1-5]\s*$/.test(t ?? "") && !/\b(atendente|humano|vendedor|pessoa)\b/i.test(t ?? "")) {
+    const q = consultaDoTexto(t ?? "");
+    if (q.length < 2) await enviarTexto(conversa.id, numeroId, telefone, textos.preco_pergunta);
+    else await responderPreco(conversa.id, numeroId, telefone, textos, q);
+    return;
+  }
+
   switch (opcaoDoMenu(t)) {
-    case "1": case "4": case "5":
+    case "1": {
+      // Se o cliente já escreveu o produto junto ("1 dipirona", "quanto custa dipirona"), responde direto.
+      const q = consultaDoTexto((t ?? "").replace(/^\s*1\b/, ""));
+      if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q);
+      else {
+        await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversa.id);
+        await enviarTexto(conversa.id, numeroId, telefone, textos.preco_pergunta);
+      }
+      break;
+    }
+    case "4": case "5":
       await encaminhar(conversa.id, numeroId, telefone, textos, vars); break;
     case "2":
       await enviarTexto(conversa.id, numeroId, telefone, textos.prazo_entrega); break;
