@@ -46,3 +46,9 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - Só entra no carrinho produto com estoque e com valor no catálogo; o valor guardado é o da promoção, se houver. Máximo de 30 itens e 99 unidades por item.
 - `finalizar` manda o resumo do pedido (com total e o aviso de receita) como mensagem do robô, que o atendente vê no histórico, e passa a conversa para a fila do Televendas. Digitar *atendente* (ou escolher 4/5 no menu) também leva o carrinho junto.
 - O estado (último produto e carrinho) fica na coluna `wa_conversas.contexto`.
+
+### Botões e listas (sem migração)
+- O robô usa as mensagens interativas da Meta: **lista** no menu principal ("Ver opções") e na escolha entre vários produtos ("Ver produtos"); **botões** (máx. 3) após consultar um produto (🛒 Adicionar · Ver carrinho · Menu inicial, com a foto no topo), no carrinho (Finalizar pedido · Esvaziar · Menu inicial) e nas respostas de entrega/horário.
+- Digitar continua funcionando (número do menu, nome, código, `add`, `carrinho`...).
+- Se a Meta recusar a mensagem interativa, o robô manda a versão em texto de antes. Os textos novos (`menu_corpo`, `preco_lista_rodape`, `carrinho_rodape_btn` etc.) podem ser trocados na tabela `wa_textos`.
+- O histórico mostra para o atendente os botões que o cliente viu ("▫ Botões: ...") e o título do que ele tocou.
