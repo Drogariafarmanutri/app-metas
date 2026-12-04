@@ -26,6 +26,14 @@ const TEXTOS_PADRAO: Record<string, string> = {
   carrinho_rodape: "Digite o nome de outro produto para continuar, *remover 1* para tirar o item 1, *limpar* para esvaziar ou *finalizar* para enviar o pedido ao atendente.",
   carrinho_finalizado: "Pedido enviado! 🛒 Um atendente vai confirmar a disponibilidade, o endereço e a forma de pagamento. Os valores são os do nosso catálogo e podem ser ajustados na confirmação.",
   carrinho_ajuda: "Para pôr um produto no carrinho, primeiro consulte o produto e depois digite *add* (ou *add código*, ex.: add 54166; *add 54166 2* para 2 unidades).",
+  menu_corpo: "Como posso te ajudar? Toque em *Ver opções* e escolha. 💚",
+  invalida_btn: "Não entendi. 🤔 Toque em *Ver opções* e escolha.",
+  preco_pergunta_btn: "Qual produto você procura? Digite o *nome* (ex.: dipirona 1g) ou o *código de barras*.",
+  preco_nao_achou_btn: "Não encontrei esse produto. 🤔 Confira o nome ou digite o *código de barras*, ou escolha uma opção abaixo.",
+  preco_unico_rodape_btn: "Outro produto? É só digitar o nome.",
+  preco_lista_rodape: "Toque em *Ver produtos* para ver a foto e adicionar ao carrinho. Outro produto? É só digitar o nome.",
+  carrinho_rodape_btn: "Para continuar, digite o nome de outro produto. Para tirar um item, digite *remover 1* (número do item).",
+  info_botoes: "O que deseja fazer agora?",
   preco_erro: "Não consegui consultar agora. Digite *atendente* para falar com uma pessoa.",
 };
 
@@ -157,13 +165,118 @@ function precoDoCarrinho(p: Produto): number | null {
   const v = p.promo ?? p.preco;
   return v != null && v > 0 ? v : null;
 }
+
+// ----- botões e listas (mensagens interativas do WhatsApp) -----
+// Limites da Meta: até 3 botões (título ≤20), lista com até 10 linhas (título ≤24, descrição ≤72), texto ≤1024.
+type Botao = { id: string; title: string };
+type LinhaLista = { id: string; title: string; description?: string };
+type Interativo = { corpo: string; botoes?: Botao[]; lista?: { botao: string; linhas: LinhaLista[] } };
+const LIMITE_CORPO = 1024;
+const corte = (s: string, n: number) => { const a = [...s]; return a.length <= n ? s : a.slice(0, n - 1).join("").trimEnd() + "…"; };
+const B = {
+  menu: { id: "menu", title: "Menu inicial" },
+  atendente: { id: "m5", title: "Falar c/ atendente" },
+  carrinho: { id: "cart", title: "Ver carrinho" },
+  finalizar: { id: "fin", title: "✅ Finalizar pedido" },
+  esvaziar: { id: "lim", title: "🗑 Esvaziar" },
+  preco: { id: "m1", title: "Consultar preço" },
+};
+function interativoMenu(corpo: string): Interativo {
+  return { corpo, lista: { botao: "Ver opções", linhas: [
+    { id: "m1", title: "Consultar preço", description: "Robô: você digita o nome do produto" },
+    { id: "m2", title: "Entrega: prazo e taxa" },
+    { id: "m3", title: "Horário e lojas" },
+    { id: "m4", title: "Exames e serviços" },
+    { id: "m5", title: "Falar com atendente" },
+  ] } };
+}
+function precoLinha(p: Produto): string {
+  const preco = p.preco == null || p.preco <= 0 ? "consulte" : brl(p.promo ?? p.preco);
+  return `${preco}${p.estoque > 0 ? "" : " · sem estoque"} · cód. ${p.id}`;
+}
+function interativoPreco(prods: Produto[], t: Record<string, string>): Interativo {
+  if (!prods.length) return { corpo: t.preco_nao_achou_btn, botoes: [B.menu, B.atendente] };
+  if (prods.length === 1) {
+    const p = prods[0];
+    const pode = p.estoque > 0 && precoDoCarrinho(p) != null;
+    return { corpo: itemTexto(p) + "\n\n" + t.preco_unico_rodape_btn,
+      botoes: pode ? [{ id: `add:${p.id}`, title: "🛒 Adicionar" }, B.carrinho, B.menu] : [B.carrinho, B.menu, B.atendente] };
+  }
+  const cab = prods.length > 10 ? "Encontrei vários produtos, estes são os principais:" : `Encontrei ${prods.length} produtos:`;
+  const rod = (prods.length > 10 ? "\n\nHá mais produtos parecidos: digite marca ou dosagem para refinar." : "") + "\n\n" + t.preco_lista_rodape;
+  let itens = "";
+  for (const p of prods.slice(0, 5)) {
+    const x = (itens ? "\n\n" : "") + itemTexto(p);
+    if ((cab + "\n\n" + itens + x + rod).length > 1000) break;
+    itens += x;
+  }
+  return { corpo: itens ? `${cab}\n\n${itens}${rod}` : `${cab}${rod}`,
+    lista: { botao: "Ver produtos", linhas: prods.slice(0, 10).map((p) => ({ id: `prod:${p.id}`, title: p.titulo, description: precoLinha(p) })) } };
+}
+// Resposta de um toque: vira o mesmo texto que o cliente digitaria, ou uma ação com código de produto.
+const IDS_TEXTO: Record<string, string> = { m1: "1", m2: "2", m3: "3", m4: "4", m5: "5", menu: "menu", cart: "carrinho", fin: "finalizar", lim: "limpar" };
+function idDoInterativo(m: any): string | null {
+  return m?.type === "interactive" ? (m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null) : null;
+}
+function acaoDoId(id: string | null): { texto?: string; add?: number; prod?: number } | null {
+  if (!id) return null;
+  if (Object.prototype.hasOwnProperty.call(IDS_TEXTO, id)) return { texto: IDS_TEXTO[id] };
+  const a = id.match(/^add:(\d{1,9})$/); if (a) return { add: Number(a[1]) };
+  const p = id.match(/^prod:(\d{1,9})$/); if (p) return { prod: Number(p[1]) };
+  return null;
+}
+function payloadInterativo(i: Interativo, fotoLink?: string | null): Record<string, unknown> {
+  const body = { text: corte(i.corpo, LIMITE_CORPO) };
+  if (i.lista) {
+    return { type: "list", body, action: { button: corte(i.lista.botao, 20), sections: [{ title: "Opções", rows: i.lista.linhas.slice(0, 10).map((l) => ({
+      id: l.id.slice(0, 200), title: corte(l.title, 24), ...(l.description ? { description: corte(l.description, 72) } : {}) })) }] } };
+  }
+  return { type: "button", ...(fotoLink ? { header: { type: "image", image: { link: fotoLink } } } : {}), body,
+    action: { buttons: (i.botoes ?? []).slice(0, 3).map((b) => ({ type: "reply", reply: { id: b.id.slice(0, 256), title: corte(b.title, 20) } })) } };
+}
+function resumoInterativo(i: Interativo): string { // aparece no histórico para o atendente saber o que o cliente viu
+  return i.lista ? `\n\n▫ Lista "${i.lista.botao}": ${i.lista.linhas.map((l) => l.title).join(" · ")}`
+    : `\n\n▫ Botões: ${(i.botoes ?? []).map((b) => b.title).join(" · ")}`;
+}
 // </preco-puro>
+
+async function urlFoto(produtoId: number): Promise<string | null> {
+  const { data: f } = await db.from("wa_produto_fotos").select("hash").eq("product_id", produtoId).maybeSingle();
+  return f ? `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${produtoId}.jpg?v=${String(f.hash).slice(0, 8)}` : null;
+}
+
+// Envia botões ou lista. Se a Meta recusar (ou o WhatsApp do cliente for muito antigo), usa o envio por texto (fallback).
+async function enviarInterativo(conversaId: number, numeroId: string, para: string, i: Interativo, fallback: () => Promise<unknown>, fotoId?: number | null) {
+  if (!WA_TOKEN) { console.error("WA_TOKEN ausente: bot não respondeu"); return; }
+  if (i.corpo.length > LIMITE_CORPO) { // texto longo: vai como texto normal e os botões vêm logo depois
+    await enviarTexto(conversaId, numeroId, para, i.corpo);
+    i = { ...i, corpo: "O que deseja fazer agora?" };
+    fallback = async () => {};
+  }
+  const link = fotoId != null && !i.lista ? await urlFoto(fotoId) : null;
+  for (const foto of link ? [link, null] : [null]) {
+    const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(para), type: "interactive", interactive: payloadInterativo(i, foto) }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error("interativo falhou", r.status, JSON.stringify(j)); continue; }
+    await db.from("wa_mensagens").insert({
+      conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", status_envio: "sent",
+      texto: corte(i.corpo, LIMITE_CORPO) + resumoInterativo(i),
+      ...(foto ? { tipo: "image", midia_path: `produto/${fotoId}.jpg`, midia_mime: "image/jpeg" } : { tipo: "text" }),
+    });
+    await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversaId);
+    return;
+  }
+  await fallback();
+}
 
 async function enviarFoto(conversaId: number, numeroId: string, para: string, produtoId: number, legenda: string): Promise<boolean> {
   if (!WA_TOKEN) return false;
-  const { data: f } = await db.from("wa_produto_fotos").select("hash").eq("product_id", produtoId).maybeSingle();
-  if (!f) return false;
-  const link = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${produtoId}.jpg?v=${String(f.hash).slice(0, 8)}`;
+  const link = await urlFoto(produtoId);
+  if (!link) return false;
   const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
@@ -198,20 +311,38 @@ async function buscarProdutos(consulta: string): Promise<Produto[] | null> {
 type Contexto = { atual?: number | null; carrinho?: ItemCarrinho[] };
 const gravarContexto = (conversaId: number, ctx: Contexto) => db.from("wa_conversas").update({ contexto: ctx }).eq("id", conversaId);
 
+async function mostrarProdutos(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, prods: Produto[], ctx: Contexto) {
+  const r = montarRespostaPreco(prods, textos);
+  await gravarContexto(conversaId, { ...ctx, atual: prods.length === 1 ? prods[0].id : null }); // "add" sem código usa o último produto único mostrado
+  await enviarInterativo(conversaId, numeroId, telefone, interativoPreco(prods, textos), async () => {
+    if (r.fotoId != null && await enviarFoto(conversaId, numeroId, telefone, r.fotoId, r.texto)) return;
+    await enviarTexto(conversaId, numeroId, telefone, r.texto);
+  }, r.fotoId);
+}
+
 async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string, ctx: Contexto) {
   await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
   const prods = await buscarProdutos(consulta);
   if (prods === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
-  const r = montarRespostaPreco(prods, textos);
-  await gravarContexto(conversaId, { ...ctx, atual: prods.length === 1 ? prods[0].id : null }); // "add" sem código usa o último produto único mostrado
-  if (r.fotoId != null && await enviarFoto(conversaId, numeroId, telefone, r.fotoId, r.texto)) return;
-  await enviarTexto(conversaId, numeroId, telefone, r.texto);
+  await mostrarProdutos(conversaId, numeroId, telefone, textos, prods, ctx);
+}
+
+// Cliente tocou num produto da lista.
+async function responderProdutoPorId(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, id: number, ctx: Contexto) {
+  await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
+  const { data } = await db.from("wa_produtos").select(COLS).eq("product_id", id);
+  await mostrarProdutos(conversaId, numeroId, telefone, textos, agrupar((data ?? []) as Linha[]).filter((x) => x.id === id), ctx);
 }
 
 async function tratarComando(c: Comando, conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, ctx: Contexto, finalizar: () => Promise<void>) {
   const carrinho = ctx.carrinho ?? [];
   const dizer = (x: string) => enviarTexto(conversaId, numeroId, telefone, x);
-  const mostrar = () => dizer(carrinho.length ? textoCarrinho(carrinho) + "\n\n" + textos.carrinho_rodape : textos.carrinho_vazio);
+  const comBotoes = (i: Interativo, fb: string) => enviarInterativo(conversaId, numeroId, telefone, i, () => enviarTexto(conversaId, numeroId, telefone, fb));
+  const verCarrinho = (lista: ItemCarrinho[], prefixo = "") => lista.length
+    ? comBotoes({ corpo: prefixo + textoCarrinho(lista) + "\n\n" + textos.carrinho_rodape_btn, botoes: [B.finalizar, B.esvaziar, B.menu] },
+      prefixo + textoCarrinho(lista) + "\n\n" + textos.carrinho_rodape)
+    : dizer(textos.carrinho_vazio);
+  const mostrar = () => verCarrinho(carrinho);
   switch (c.cmd) {
     case "carrinho": await mostrar(); return;
     case "limpar": await gravarContexto(conversaId, { ...ctx, carrinho: [] }); await dizer(textos.carrinho_vazio); return;
@@ -222,7 +353,7 @@ async function tratarComando(c: Comando, conversaId: number, numeroId: string, t
       if (c.n < 1 || c.n > carrinho.length) { await dizer("Não achei esse item. Digite *carrinho* para ver os números."); return; }
       const novo = carrinho.filter((_, k) => k !== c.n - 1);
       await gravarContexto(conversaId, { ...ctx, carrinho: novo });
-      await dizer(novo.length ? textoCarrinho(novo) + "\n\n" + textos.carrinho_rodape : textos.carrinho_vazio);
+      await verCarrinho(novo);
       return;
     }
     case "add": {
@@ -237,7 +368,9 @@ async function tratarComando(c: Comando, conversaId: number, numeroId: string, t
       const novo = adicionarAoCarrinho(carrinho, { id: p.id, t: p.titulo, p: preco, q: c.qtd, r: p.receita });
       if (!novo) { await dizer("Seu carrinho chegou ao limite de itens. Digite *finalizar* para enviar o pedido."); return; }
       await gravarContexto(conversaId, { ...ctx, atual: p.id, carrinho: novo });
-      await dizer(`✅ Adicionado: ${c.qtd}x *${p.titulo}* — ${brl(preco)} cada.\n\n` + textoCarrinho(novo) + "\n\n" + textos.carrinho_rodape);
+      const topo = `✅ Adicionado: ${c.qtd}x *${p.titulo}* — ${brl(preco)} cada.\n\n` + textoCarrinho(novo);
+      await comBotoes({ corpo: topo + "\n\n" + textos.carrinho_rodape_btn, botoes: [B.finalizar, { id: `add:${p.id}`, title: "➕ Mais 1 unidade" }, B.esvaziar] },
+        topo + "\n\n" + textos.carrinho_rodape);
       return;
     }
   }
@@ -265,7 +398,9 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   if (conversa.status !== "bot") return; // já está na fila ou com vendedor: o bot não interfere
   const textos = await carregarTextos();
   const vars = { nome: nome ?? "", abre: textos.abre, fecha: textos.fecha };
-  const t = textoDa(m);
+  const acao = acaoDoId(idDoInterativo(m)); // toque em botão/lista
+  const t = acao?.texto ?? textoDa(m);
+  const comBotoes = (i: Interativo, fb: string) => enviarInterativo(conversa.id, numeroId, telefone, i, () => enviarTexto(conversa.id, numeroId, telefone, fb));
   const cumprimento = preencher(textos.saudacao, vars).replace(/\s+!/, "!");
 
   const ctx: Contexto = conversa.contexto ?? {};
@@ -286,13 +421,15 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   };
 
   const mostrarMenu = async (comSaudacao: boolean) => {
-    await enviarTexto(conversa.id, numeroId, telefone, (comSaudacao ? cumprimento + "\n\n" : "") + textos.menu);
+    const topo = comSaudacao ? cumprimento + "\n\n" : "";
+    await comBotoes(interativoMenu(topo + textos.menu_corpo), topo + textos.menu);
     await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
   };
 
   if (conversa.etapa === "novo") {
     if (!dentroDoHorario(textos.abre, textos.fecha)) {
-      await enviarTexto(conversa.id, numeroId, telefone, cumprimento + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n" + textos.menu);
+      const aviso = cumprimento + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n";
+      await comBotoes(interativoMenu(aviso + textos.menu_corpo), aviso + textos.menu);
       await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
     } else {
       await mostrarMenu(true);
@@ -307,6 +444,10 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   }
   if (/^\s*(menu|0|in[ií]cio)\s*$/i.test(t ?? "")) { await mostrarMenu(false); return; }
 
+  // Toques em botões que levam um código de produto.
+  if (acao?.add != null) { await tratarComando({ cmd: "add", codigo: acao.add, qtd: 1 }, conversa.id, numeroId, telefone, textos, ctx, finalizarPedido); return; }
+  if (acao?.prod != null) { await responderProdutoPorId(conversa.id, numeroId, telefone, textos, acao.prod, ctx); return; }
+
   // Comandos do carrinho (add, carrinho, remover, limpar, finalizar) valem no menu e na consulta de preço.
   const cmd = comandoDoTexto(t ?? "");
   if (cmd) { await tratarComando(cmd, conversa.id, numeroId, telefone, textos, ctx, finalizarPedido); return; }
@@ -314,7 +455,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   // Já consultando preço: tudo que não for número do menu ou pedido de atendente é nome de produto.
   if (conversa.etapa === "preco" && !/^\s*[1-5]\s*$/.test(t ?? "") && !/\b(atendente|humano|vendedor|pessoa)\b/i.test(t ?? "")) {
     const q = consultaDoTexto(t ?? "");
-    if (q.length < 2) await enviarTexto(conversa.id, numeroId, telefone, textos.preco_pergunta);
+    if (q.length < 2) await comBotoes({ corpo: textos.preco_pergunta_btn, botoes: [B.menu, B.atendente] }, textos.preco_pergunta);
     else await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx);
     return;
   }
@@ -326,18 +467,18 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
       if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx);
       else {
         await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversa.id);
-        await enviarTexto(conversa.id, numeroId, telefone, textos.preco_pergunta);
+        await comBotoes({ corpo: textos.preco_pergunta_btn, botoes: [B.menu, B.atendente] }, textos.preco_pergunta);
       }
       break;
     }
     case "4": case "5":
       await passarParaPessoa(); break;
     case "2":
-      await enviarTexto(conversa.id, numeroId, telefone, textos.prazo_entrega); break;
+      await comBotoes({ corpo: textos.prazo_entrega, botoes: [B.preco, B.atendente, B.menu] }, textos.prazo_entrega); break;
     case "3":
-      await enviarTexto(conversa.id, numeroId, telefone, preencher(textos.lojas, vars)); break;
+      await comBotoes({ corpo: preencher(textos.lojas, vars), botoes: [B.preco, B.atendente, B.menu] }, preencher(textos.lojas, vars)); break;
     default:
-      await enviarTexto(conversa.id, numeroId, telefone, textos.invalida + "\n\n" + textos.menu);
+      await comBotoes(interativoMenu(textos.invalida_btn), textos.invalida + "\n\n" + textos.menu);
   }
 }
 
