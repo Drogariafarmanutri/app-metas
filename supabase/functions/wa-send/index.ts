@@ -1,5 +1,6 @@
-// Envia texto pelo WhatsApp Cloud API. Só vendedores logados no Supabase podem chamar.
-// Segredo: WA_TOKEN (token permanente da Meta). Corpo: { conversa_id, texto }
+// Ações do atendente sobre as conversas do WhatsApp. Só vendedores logados no Supabase podem chamar.
+// Segredo: WA_TOKEN (token permanente da Meta).
+// Corpo: { conversa_id, acao: "assumir" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
@@ -28,12 +29,33 @@ Deno.serve(async (req: Request) => {
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json(401, { error: "login_necessario" });
 
-  const { conversa_id, texto } = await req.json().catch(() => ({}));
-  if (!conversa_id || typeof texto !== "string" || !texto.trim()) return json(400, { error: "dados_invalidos" });
+  const { conversa_id, texto, acao } = await req.json().catch(() => ({}));
+  if (!conversa_id) return json(400, { error: "dados_invalidos" });
 
-  const { data: conv } = await db.from("wa_conversas").select("numero_id, wa_contatos(telefone)").eq("id", conversa_id).single();
+  const { data: conv } = await db.from("wa_conversas").select("numero_id, status, vendedor_id, ultima_msg_cliente_em, wa_contatos(telefone)").eq("id", conversa_id).single();
   const telefone = (conv as any)?.wa_contatos?.telefone;
   if (!conv || !telefone) return json(404, { error: "conversa_nao_encontrada" });
+  const eu = u.user.id;
+
+  if (acao) {
+    const agora = new Date().toISOString();
+    let upd: Record<string, unknown> | null = null;
+    // O filtro por status evita que dois atendentes assumam a mesma conversa ao mesmo tempo.
+    if (acao === "assumir") upd = { status: "atendendo", vendedor_id: eu, ultima_msg_em: agora };
+    else if (acao === "devolver") upd = { status: "fila", vendedor_id: null, ultima_msg_em: agora };
+    else if (acao === "finalizar") upd = { status: "fechada" };
+    else return json(400, { error: "acao_invalida" });
+    const q = db.from("wa_conversas").update(upd).eq("id", conversa_id);
+    const { data: linhas } = await (acao === "assumir" ? q.eq("status", "fila") : q.eq("vendedor_id", eu).eq("status", "atendendo")).select("id");
+    if (!linhas?.length) return json(409, { error: acao === "assumir" ? "ja_assumida" : "nao_e_sua" });
+    return json(200, { ok: true });
+  }
+
+  if (typeof texto !== "string" || !texto.trim()) return json(400, { error: "dados_invalidos" });
+  if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+  // Fora das 24 h da última mensagem do cliente a Meta só aceita modelos aprovados, não texto livre.
+  const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
+  if (Date.now() - ult > 24 * 3600 * 1000) return json(409, { error: "janela_24h_encerrada" });
 
   const r = await fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
     method: "POST",
