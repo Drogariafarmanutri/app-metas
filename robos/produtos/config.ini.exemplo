@@ -1,0 +1,12 @@
+; Copie para config.ini (no mesmo lugar) e preencha. NÃO envie o config.ini para o GitHub.
+[mysql]
+host = 192.168.10.25
+port = 3306
+user = USUARIO_SOMENTE_LEITURA
+password = SENHA
+database = automatiza
+
+[supabase]
+url = https://pfhkysaprroqgfbzrgsr.supabase.co
+; o mesmo valor do segredo SYNC_TOKEN cadastrado nas Edge Functions da Supabase
+sync_token = COLE_AQUI

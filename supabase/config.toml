@@ -12,3 +12,7 @@ verify_jwt = false
 # Envio: valida o login do vendedor dentro da função.
 [functions.wa-send]
 verify_jwt = false
+
+# Sincronização do catálogo: a proteção é o segredo SYNC_TOKEN (cabeçalho x-sync-token), não o JWT.
+[functions.wa-sync-produtos]
+verify_jwt = false
