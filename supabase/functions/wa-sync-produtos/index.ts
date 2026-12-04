@@ -1,6 +1,8 @@
 // Recebe o catálogo do Automatiza enviado pelo robô (robos/produtos/sincronizar_produtos.py).
 // Segredo: SYNC_TOKEN (o mesmo configurado no robô, enviado no cabeçalho x-sync-token).
 // Fotos: { hashes: true, apos } (lista o que já está guardado)  ou  { fotos: [{ product_id, hash, jpg }] } (grava até 20).
+// Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
+//   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado; { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
 // Corpo: { rodada, itens: [...] }  (lote de produtos)   ou   { rodada, fim: true, total }  (encerra a rodada).
 // No fim, apaga os produtos que não vieram nesta rodada (deixaram de existir no Automatiza) — mas só se
 // chegaram pelo menos 99% do total anunciado, para uma rodada incompleta nunca esvaziar o catálogo.
@@ -24,6 +26,32 @@ Deno.serve(async (req: Request) => {
 
   let corpo: any;
   try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
+  if (corpo.pedidos) {
+    // Pega no máximo 5 por vez; o filtro por status impede que duas execuções peguem o mesmo pedido (nunca duplica no Automatiza).
+    const { data: lista } = await db.from("wa_pedidos").select("*").eq("status", "liberado").order("id").limit(5);
+    const meus: unknown[] = [];
+    for (const p of lista ?? []) {
+      const { data: ok } = await db.from("wa_pedidos").update({ status: "enviando", atualizado_em: new Date().toISOString() }).eq("id", p.id).eq("status", "liberado").select("id");
+      if (ok?.length) meus.push(p);
+    }
+    return resp(200, { itens: meus });
+  }
+  if (corpo.pedido_resultado) {
+    const r = corpo.pedido_resultado, id = Number(r.id);
+    if (!Number.isFinite(id)) return resp(400, { erro: "id" });
+    const upd = r.ok
+      ? { status: "enviado", automatiza_codigo: num(r.codigo), cliente_codigo: num(r.cliente), enviado_em: new Date().toISOString(), erro: null, atualizado_em: new Date().toISOString() }
+      : { status: "erro", erro: String(r.erro ?? "erro").slice(0, 500), atualizado_em: new Date().toISOString() };
+    const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", id).eq("status", "enviando").select("id");
+    return l?.length ? resp(200, { ok: true }) : resp(409, { erro: "pedido_nao_esta_enviando" });
+  }
+  if (Array.isArray(corpo.vendedores)) {
+    const linhas = corpo.vendedores.map((v: any) => ({ id: Number(v.id), nome: String(v.nome ?? "").slice(0, 100), atividade: v.atividade ? String(v.atividade).slice(0, 30) : null, filial: num(v.filial), atualizado_em: new Date().toISOString() }))
+      .filter((v: any) => Number.isFinite(v.id) && v.nome);
+    if (!linhas.length || linhas.length > 500) return resp(400, { erro: "vendedores" });
+    const { error } = await db.from("wa_vendedores").upsert(linhas, { onConflict: "id" });
+    return error ? resp(500, { erro: "upsert" }) : resp(200, { ok: true, gravados: linhas.length });
+  }
   // Fotos: { hashes: true, apos: <product_id> } lista o que já está guardado; { fotos: [{ product_id, hash, jpg }] } grava.
   if (corpo.hashes) {
     const { data, error } = await db.from("wa_produto_fotos").select("product_id,hash").gt("product_id", Number(corpo.apos ?? 0)).order("product_id").limit(1000);
