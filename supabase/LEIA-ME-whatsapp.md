@@ -74,3 +74,6 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - Cada aviso sai uma única vez (`avisou_separacao_em`, `avisou_saida_em`). Se já passaram 24 h da última mensagem do cliente, o WhatsApp não aceita texto livre: o aviso não sai e o motivo fica em `aviso_erro`.
 - Os textos podem ser trocados em `wa_textos` (chaves `pedido_separacao`, `pedido_saiu_entrega`, `pedido_pronto_retirada`).
 - **Desfazer envio:** enquanto o pedido está *liberado* (o robô ainda não pegou, até 1 minuto), o atendente pode desfazer e corrigir. Depois de gravado, qualquer mudança é no Automatiza.
+
+### Montar o pedido pela busca do atendente
+Na busca de produtos da tela de atendimento, cada produto tem o botão **🛒 Adicionar ao pedido** (+1 a cada toque; a quantidade se ajusta no painel Pedido). Usa o pedido em revisão da conversa ou abre um novo, com o mesmo preço do robô (promoção quando houver) e recusa produto sem estoque ou sem preço. Depois é só preencher entrega, frete, pagamento e vendedor e tocar em **Enviar ao Automatiza**.
