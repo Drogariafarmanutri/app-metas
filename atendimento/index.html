@@ -225,6 +225,7 @@ async function chamar(corpo) {
 }
 const ERROS = {
   ja_assumida: "Outro atendente já assumiu esta conversa.",
+  nao_esta_com_robo: "Esta conversa não está mais com o robô. Atualize a lista.",
   nao_e_sua: "Esta conversa não está com você.",
   assuma_a_conversa_primeiro: "Assuma a conversa antes de responder.",
   janela_24h_encerrada: "Passaram 24 h da última mensagem do cliente. O WhatsApp só permite mensagem modelo agora.",
@@ -279,10 +280,11 @@ function painelHTML() {
   const dono = minhas(c);
   let botoes = "";
   if (c.status === "fila") botoes = `<button class="primario" id="b-assumir">Assumir</button>`;
+  else if (c.status === "bot") botoes = `<button class="primario" id="b-assumir-robo">Assumir do robô</button>`;
   else if (dono) botoes = `<button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
   const aberta = janelaAberta(c);
   let aviso = "";
-  if (c.status === "bot") aviso = "O robô está atendendo este cliente. Aguarde ele pedir um atendente.";
+  if (c.status === "bot") aviso = "O robô está atendendo este cliente. Aguarde ele pedir um atendente ou toque em Assumir do robô.";
   else if (c.status === "fila") aviso = "Toque em Assumir para responder este cliente.";
   else if (!dono) aviso = "Esta conversa está com outro atendente.";
   else if (!aberta) aviso = "Passaram 24 h da última mensagem do cliente: só dá para enviar mensagem modelo (ainda não disponível aqui).";
@@ -412,6 +414,9 @@ raiz.addEventListener("click", async (ev) => {
     case "b-voltar": S.aberta = null; return desenhar();
     case "b-sair": await sb.auth.signOut(); S.eu = null; return telaLogin();
     case "b-som": S.som = !S.som; if (S.som) bip(); return desenhar();
+    case "b-assumir-robo":
+      if (!confirm("O cliente ainda está com o robô. Assumir esta conversa agora?")) return;
+      return executar({ conversa_id: S.aberta, acao: "assumir_robo" }, () => { S.aba = "meus"; });
     case "b-assumir": return executar({ conversa_id: S.aberta, acao: "assumir" }, () => { S.aba = "meus"; });
     case "b-devolver": return executar({ conversa_id: S.aberta, acao: "devolver" }, () => { S.aba = "fila"; S.aberta = null; });
     case "b-finalizar":

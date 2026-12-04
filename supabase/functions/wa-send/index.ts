@@ -1,6 +1,6 @@
 // Ações do atendente sobre as conversas do WhatsApp. Só vendedores logados no Supabase podem chamar.
 // Segredo: WA_TOKEN (token permanente da Meta).
-// Corpo: { conversa_id, acao: "assumir" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
+// Corpo: { conversa_id, acao: "assumir" | "assumir_robo" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
@@ -42,12 +42,13 @@ Deno.serve(async (req: Request) => {
     let upd: Record<string, unknown> | null = null;
     // O filtro por status evita que dois atendentes assumam a mesma conversa ao mesmo tempo.
     if (acao === "assumir") upd = { status: "atendendo", vendedor_id: eu, ultima_msg_em: agora };
+    else if (acao === "assumir_robo") upd = { status: "atendendo", vendedor_id: eu, setor: "televendas", etapa: "encaminhada", ultima_msg_em: agora };
     else if (acao === "devolver") upd = { status: "fila", vendedor_id: null, ultima_msg_em: agora };
     else if (acao === "finalizar") upd = { status: "fechada" };
     else return json(400, { error: "acao_invalida" });
     const q = db.from("wa_conversas").update(upd).eq("id", conversa_id);
-    const { data: linhas } = await (acao === "assumir" ? q.eq("status", "fila") : q.eq("vendedor_id", eu).eq("status", "atendendo")).select("id");
-    if (!linhas?.length) return json(409, { error: acao === "assumir" ? "ja_assumida" : "nao_e_sua" });
+    const { data: linhas } = await (acao === "assumir" ? q.eq("status", "fila") : acao === "assumir_robo" ? q.eq("status", "bot") : q.eq("vendedor_id", eu).eq("status", "atendendo")).select("id");
+    if (!linhas?.length) return json(409, { error: acao === "assumir" ? "ja_assumida" : acao === "assumir_robo" ? "nao_esta_com_robo" : "nao_e_sua" });
     return json(200, { ok: true });
   }
 
