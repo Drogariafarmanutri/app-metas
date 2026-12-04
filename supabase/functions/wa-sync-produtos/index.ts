@@ -1,5 +1,6 @@
 // Recebe o catálogo do Automatiza enviado pelo robô (robos/produtos/sincronizar_produtos.py).
 // Segredo: SYNC_TOKEN (o mesmo configurado no robô, enviado no cabeçalho x-sync-token).
+// Fotos: { hashes: true, apos } (lista o que já está guardado)  ou  { fotos: [{ product_id, hash, jpg }] } (grava até 20).
 // Corpo: { rodada, itens: [...] }  (lote de produtos)   ou   { rodada, fim: true, total }  (encerra a rodada).
 // No fim, apaga os produtos que não vieram nesta rodada (deixaram de existir no Automatiza) — mas só se
 // chegaram pelo menos 99% do total anunciado, para uma rodada incompleta nunca esvaziar o catálogo.
@@ -23,6 +24,27 @@ Deno.serve(async (req: Request) => {
 
   let corpo: any;
   try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
+  // Fotos: { hashes: true, apos: <product_id> } lista o que já está guardado; { fotos: [{ product_id, hash, jpg }] } grava.
+  if (corpo.hashes) {
+    const { data, error } = await db.from("wa_produto_fotos").select("product_id,hash").gt("product_id", Number(corpo.apos ?? 0)).order("product_id").limit(1000);
+    if (error) return resp(500, { erro: "listar" });
+    return resp(200, { itens: data });
+  }
+  if (Array.isArray(corpo.fotos)) {
+    if (!corpo.fotos.length || corpo.fotos.length > 20) return resp(400, { erro: "fotos" });
+    let gravadas = 0;
+    for (const f of corpo.fotos) {
+      const id = Number(f.product_id), hash = String(f.hash ?? "");
+      let bytes: Uint8Array;
+      try { bytes = Uint8Array.from(atob(String(f.jpg ?? "")), (c) => c.charCodeAt(0)); } catch { continue; }
+      if (!Number.isFinite(id) || !hash || bytes.length < 100 || bytes.length > 500000 || bytes[0] !== 0xff || bytes[1] !== 0xd8) continue;
+      const up = await db.storage.from("wa-produtos").upload(`${id}.jpg`, bytes, { upsert: true, contentType: "image/jpeg", cacheControl: "86400" });
+      if (up.error) { console.error("foto", id, up.error.message); continue; }
+      await db.from("wa_produto_fotos").upsert({ product_id: id, hash, atualizado_em: new Date().toISOString() });
+      gravadas++;
+    }
+    return resp(200, { ok: true, gravadas });
+  }
   const rodada = String(corpo.rodada ?? "");
   if (isNaN(Date.parse(rodada))) return resp(400, { erro: "rodada" });
 

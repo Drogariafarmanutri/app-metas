@@ -82,6 +82,13 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .prod .preco s{font-weight:400;color:var(--cinza);margin-right:6px;font-size:13px}
 .prod .est{font-size:12px;color:var(--cinza);margin-top:2px}
 .prod .est .zero{opacity:.55}
+.prod .p{display:flex;gap:10px;align-items:flex-start}.prod .p>div.cor{flex:1;min-width:0}
+.prod .p img.mini{width:64px;height:64px;object-fit:contain;background:#fff;border:1px solid var(--borda);border-radius:8px;flex:none}
+.prod .p button+button{margin-left:6px}
+.anexo{display:flex;align-items:center;gap:8px;padding:6px 14px;background:#fff;border-top:1px solid var(--borda);font-size:13px}
+.anexo img{width:40px;height:40px;object-fit:contain;border:1px solid var(--borda);border-radius:6px;background:#fff}
+.anexo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anexo button{background:none;border:0;color:var(--azul-escuro);font-weight:700;font-size:16px;padding:4px 8px}
 .prod .tarja{display:inline-block;font-size:11px;font-weight:700;background:#FDE8E8;color:#9B1C1C;border-radius:8px;padding:1px 7px;margin-top:3px}
 .prod .p button{margin-top:5px;background:#fff;border:1px solid var(--borda);border-radius:12px;padding:4px 10px;font-size:12px}
 .prod .vazio{color:var(--cinza);font-size:13px;padding:6px 0}
@@ -114,7 +121,8 @@ const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persi
 const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: false, filaAnterior: null, ocupado: false, rascunhos: {},
-  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false },
+  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set() },
+  anexo: {},
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -193,7 +201,8 @@ async function carregarMsgs() {
   S.msgs = data || [];
   // Links assinados (1 h) para as mídias; guarda no cache para não pedir de novo a cada atualização.
   S.urls = S.urls || {};
-  const faltam = S.msgs.map((m) => m.midia_path).filter((p) => p && !S.urls[p]);
+  S.msgs.forEach((m) => { if (m.midia_path?.startsWith("produto/")) S.urls[m.midia_path] = `${FOTOS_URL}/${m.midia_path.slice(8)}`; });
+  const faltam = S.msgs.map((m) => m.midia_path).filter((p) => p && !p.startsWith("produto/") && !S.urls[p]);
   if (faltam.length) {
     const { data: ass } = await sb.storage.from("wa-midia").createSignedUrls(faltam, 3600);
     (ass || []).forEach((a) => { if (a.signedUrl) S.urls[a.path] = a.signedUrl; });
@@ -219,6 +228,7 @@ const ERROS = {
   nao_e_sua: "Esta conversa não está com você.",
   assuma_a_conversa_primeiro: "Assuma a conversa antes de responder.",
   janela_24h_encerrada: "Passaram 24 h da última mensagem do cliente. O WhatsApp só permite mensagem modelo agora.",
+  sem_foto: "Este produto ainda não tem foto cadastrada.",
   meta_recusou: "O WhatsApp recusou o envio. Tente de novo.",
   login_necessario: "Sua sessão expirou. Entre de novo.",
 };
@@ -302,12 +312,14 @@ function painelHTML() {
     ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
     ${prodHTML()}
     ${pode && S.rapidas.length ? `<div class="rapidas" aria-label="Respostas rápidas">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}">${esc(r.atalho)}</button>`).join("")}</div>` : ""}
+    ${pode && S.anexo[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
       <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>`;
 }
 
 // ---------------------------------------------------------------- busca de produto/preço (catálogo do Automatiza)
+const FOTOS_URL = `${CFG.SUPABASE_URL}/storage/v1/object/public/wa-produtos`;
 const LOJAS = { 1: "Matriz", 3: "Maracanã", 4: "Interlagos", 6: "UPA" };
 const brl = (v) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -330,9 +342,10 @@ function prodHTML() {
     const promo = ref.preco_promo != null && ref.preco_promo < ref.preco;
     const preco = promo ? `<s>${brl(ref.preco)}</s>${brl(ref.preco_promo)}` : brl(ref.preco);
     const est = Object.keys(LOJAS).map((k) => { const q = p.lojas[k]?.estoque ?? 0; return `<span class="${q > 0 ? "" : "zero"}">${LOJAS[k]} ${Math.floor(q)}</span>`; }).join(" · ");
-    return `<div class="p"><b>${esc(p.titulo)}</b><div class="preco">${preco}</div><div class="est">Estoque: ${est}</div>
+    const tem = P.fotos.has(Number(p.id));
+    return `<div class="p">${tem ? `<img class="mini" src="${FOTOS_URL}/${p.id}.jpg" alt="" loading="lazy">` : ""}<div class="cor"><b>${esc(p.titulo)}</b><div class="preco">${preco}</div><div class="est">Estoque: ${est}</div>
       ${p.tarja || p.receita ? `<span class="tarja">${esc(p.tarja || "Controlado")}${p.receita ? " · exige receita" : ""}</span>` : ""}
-      <div><button type="button" data-inserir="${p.id}">Inserir na resposta</button></div></div>`;
+      <div><button type="button" data-inserir="${p.id}">Inserir na resposta</button>${tem ? `<button type="button" data-inserir-foto="${p.id}">Inserir com foto</button>` : ""}</div></div></div>`;
   }).join("");
   const vazio = P.buscando ? "Buscando…" : P.erro ? "Não foi possível buscar agora." : P.q.trim().length < 2 ? "Digite o nome do produto ou o código de barras." : "Nenhum produto encontrado.";
   return `<div class="prod"><input id="q-prod" type="search" inputmode="search" placeholder="Nome do produto ou código de barras" autocomplete="off" value="${esc(P.q)}">
@@ -354,6 +367,11 @@ function buscarProduto() {
     if (seq !== buscaSeq) return;
     P.buscando = false; P.erro = !!error; P.itens = error ? [] : agrupar(data || []);
     if (error) console.error(error);
+    if (P.itens.length) {
+      const { data: fs } = await sb.from("wa_produto_fotos").select("product_id").in("product_id", P.itens.map((x) => x.id));
+      if (seq !== buscaSeq) return;
+      P.fotos = new Set((fs || []).map((f) => Number(f.product_id)));
+    }
     atualizarResultados();
   }, 300);
 }
@@ -401,14 +419,17 @@ raiz.addEventListener("click", async (ev) => {
       return executar({ conversa_id: S.aberta, acao: "finalizar" }, () => { S.aberta = null; });
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
-  if (t.dataset.inserir != null) {
-    const p = S.prod.itens.find((x) => String(x.id) === t.dataset.inserir);
+  if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
+  if (t.dataset.inserir != null || t.dataset.inserirFoto != null) {
+    const comFoto = t.dataset.inserirFoto != null;
+    const p = S.prod.itens.find((x) => String(x.id) === (comFoto ? t.dataset.inserirFoto : t.dataset.inserir));
     const box = document.getElementById("texto");
     if (p && box && !box.disabled) {
       const ref = p.lojas[1] || Object.values(p.lojas)[0];
       const promo = ref.preco_promo != null && ref.preco_promo < ref.preco;
       const linha = `${p.titulo}: ${promo ? `de ${brl(ref.preco)} por ${brl(ref.preco_promo)}` : brl(ref.preco)}`;
       box.value = box.value ? box.value + "\n" + linha : linha; box.focus(); S.rascunhos[S.aberta] = box.value;
+      if (comFoto) { S.anexo[S.aberta] = { id: p.id, titulo: p.titulo }; desenhar(); document.getElementById("texto")?.focus(); }
     } else toast("Assuma a conversa para inserir na resposta.");
     return;
   }
@@ -427,8 +448,8 @@ raiz.addEventListener("submit", async (ev) => {
   const id = S.aberta;
   S.ocupado = true; box.disabled = true;
   try {
-    await chamar({ conversa_id: id, texto });
-    delete S.rascunhos[id];
+    await chamar({ conversa_id: id, texto, ...(S.anexo[id] ? { produto_id: S.anexo[id].id } : {}) });
+    delete S.rascunhos[id]; delete S.anexo[id];
   } catch (e) { console.error(e); toast(msgErro(e)); S.rascunhos[id] = texto; }
   S.ocupado = false;
   await atualizar(true);

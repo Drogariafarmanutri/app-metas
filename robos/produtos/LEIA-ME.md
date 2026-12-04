@@ -18,3 +18,13 @@ O resultado de cada rodada fica em `sincronizar_produtos.log` (mesma pasta). Có
 ## Segurança
 - O `config.ini` tem senhas: fica só no servidor e **não vai para o GitHub** (está no `.gitignore`).
 - A função `wa-sync-produtos` só aceita quem enviar o `x-sync-token` correto, e só apaga produtos antigos se a rodada chegou completa (99%+).
+
+## Fotos dos produtos (sincronizar_fotos.py)
+Envia a foto de cada produto do catálogo para o Supabase, para o atendente mandar a foto junto com o preço.
+1. Instale a biblioteca de imagens: `pip install pillow`
+2. Rode uma vez para testar: `python sincronizar_fotos.py` (a primeira vez leva uns 20 minutos; depois só envia fotos novas ou alteradas).
+3. Agende uma vez por dia, de madrugada (Prompt de Comando como administrador):
+   `schtasks /Create /TN "FotosWhatsApp" /SC DAILY /ST 03:00 /TR "cmd /c cd /d \"C:\Robo WhatsFarmanutri\" && python sincronizar_fotos.py" /RU SYSTEM`
+
+O resultado fica em `sincronizar_fotos.log`. Usa o mesmo `config.ini` do robô de produtos.
+As fotos são reduzidas (até 640 px) e ficam no bucket público `wa-produtos` do Supabase.

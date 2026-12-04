@@ -29,7 +29,7 @@ Deno.serve(async (req: Request) => {
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json(401, { error: "login_necessario" });
 
-  const { conversa_id, texto, acao } = await req.json().catch(() => ({}));
+  const { conversa_id, texto, acao, produto_id } = await req.json().catch(() => ({}));
   if (!conversa_id) return json(400, { error: "dados_invalidos" });
 
   const { data: conv } = await db.from("wa_conversas").select("numero_id, status, vendedor_id, ultima_msg_cliente_em, wa_contatos(telefone)").eq("id", conversa_id).single();
@@ -57,17 +57,28 @@ Deno.serve(async (req: Request) => {
   const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
   if (Date.now() - ult > 24 * 3600 * 1000) return json(409, { error: "janela_24h_encerrada" });
 
+  // Com produto_id vai a foto do produto (bucket público wa-produtos) e o texto vira a legenda.
+  let foto: { id: number; hash: string } | null = null;
+  if (produto_id != null) {
+    const { data: f } = await db.from("wa_produto_fotos").select("product_id,hash").eq("product_id", Number(produto_id)).maybeSingle();
+    if (!f) return json(409, { error: "sem_foto" });
+    foto = { id: f.product_id, hash: f.hash };
+  }
+  const corpoMeta = foto
+    ? { type: "image", image: { link: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${foto.id}.jpg?v=${foto.hash.slice(0, 8)}`, caption: texto.slice(0, 1000) } }
+    : { type: "text", text: { body: texto } };
   const r = await fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
     method: "POST",
     headers: { authorization: `Bearer ${WA_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), type: "text", text: { body: texto } }),
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), ...corpoMeta }),
     signal: AbortSignal.timeout(20000),
   });
   const resp = await r.json().catch(() => ({}));
   if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
 
   await db.from("wa_mensagens").insert({
-    conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "text", texto, status_envio: "sent",
+    conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: foto ? "image" : "text", texto, status_envio: "sent",
+    ...(foto ? { midia_path: `produto/${foto.id}.jpg`, midia_mime: "image/jpeg" } : {}),
   });
   await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
   return json(200, { ok: true });
