@@ -27,3 +27,8 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 ## Mídia dos clientes
 - O webhook baixa foto, áudio, vídeo e documento da Meta e guarda no bucket privado `wa-midia` (Supabase Storage); a tela do atendente mostra via link assinado de 1 h. Limite de 20 MB por arquivo.
 - **Retenção:** **vídeos são apagados após 3 dias; fotos, áudios e documentos após 14 dias** pela função `wa-limpeza` (pg_cron, todo dia às 03:00 de Brasília; migração `20261206_whatsapp_limpeza_videos.sql`). Para mudar o prazo, altere `PRAZOS` na função e (na tela) os prazos/textos em `atendimento/index.html`.
+
+## Busca de produto e preço (atendente)
+- Tabela `wa_produtos` (migração `20261208_whatsapp_produtos.sql`): um registro por produto e por loja, com preço, promoção, estoque e tarja.
+- Abastecida pelo robô em `robos/produtos/` (roda no SV-MATRIZ a cada 30 min) através da função `wa-sync-produtos`, protegida pelo segredo `SYNC_TOKEN`.
+- Na tela do atendente: botão "Buscar produto e preço" (nome ou código de barras); "Inserir na resposta" coloca nome e preço no campo de mensagem. O estoque é só para consulta interna e nunca é inserido na resposta.
