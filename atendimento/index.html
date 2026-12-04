@@ -454,6 +454,8 @@ raiz.addEventListener("submit", async (ev) => {
   S.ocupado = true; box.disabled = true;
   try {
     await chamar({ conversa_id: id, texto, ...(S.anexo[id] ? { produto_id: S.anexo[id].id } : {}) });
+    // Limpa a caixa que está na tela agora (ela pode ter sido redesenhada durante o envio); sem isso o texto antigo volta como rascunho.
+    const atual = document.getElementById("texto"); if (atual) atual.value = ""; box.value = "";
     delete S.rascunhos[id]; delete S.anexo[id];
   } catch (e) { console.error(e); toast(msgErro(e)); S.rascunhos[id] = texto; }
   S.ocupado = false;
