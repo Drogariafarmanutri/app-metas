@@ -106,6 +106,20 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
   .voltar{display:block}
   .b{max-width:88%}
 }
+.pedido{background:#fff;border-bottom:1px solid var(--borda)}
+.pedido>summary{padding:9px 14px;font-weight:700;cursor:pointer;color:var(--azul-escuro);list-style:revert}
+.pedido.ok>summary{color:var(--verde)}.pedido.falha>summary{color:var(--vermelho)}
+.ped-corpo{max-height:48vh;overflow:auto;padding:4px 14px 12px;display:grid;gap:8px}
+.ped-item{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--borda);border-radius:10px;padding:6px 10px;background:var(--gelo);font-size:14px}
+.ped-item input{width:62px;padding:6px;border:1.5px solid var(--campo);border-radius:8px;font-size:15px}
+.ped-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.ped-grade label{display:grid;gap:3px;font-size:12px;font-weight:700;color:var(--cinza)}
+.ped-grade input,.ped-grade select{padding:8px;border:1.5px solid var(--campo);border-radius:8px;font-size:15px;font-weight:400;color:var(--tinta);background:#fff;min-width:0}
+.ped-grade input:disabled,.ped-grade select:disabled{background:#F0F3F6}
+.ped-cli{margin:0;font-size:13px;background:#FFF4CC;border-radius:8px;padding:6px 10px}
+.ped-erro{margin:0;color:var(--vermelho);font-weight:700;font-size:14px}.ped-ok{margin:0;color:var(--verde);font-weight:700;font-size:14px}
+.ped-total{margin:0;font-size:16px;font-weight:700}
+.ped-acoes{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -122,7 +136,7 @@ const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: false, filaAnterior: null, ocupado: false, rascunhos: {},
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set() },
-  anexo: {},
+  anexo: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -208,6 +222,18 @@ async function carregarMsgs() {
     (ass || []).forEach((a) => { if (a.signedUrl) S.urls[a.path] = a.signedUrl; });
   }
 }
+async function carregarPedidos() {
+  if (!S.aberta) return;
+  const id = S.aberta;
+  const { data, error } = await sb.from("wa_pedidos").select("*").eq("conversa_id", id).neq("status", "cancelado").order("criado_em", { ascending: false }).limit(3);
+  if (error) return console.error(error);
+  if (S.aberta !== id) return;
+  S.pedidos = data || [];
+}
+async function carregarVendedores() {
+  const { data } = await sb.from("wa_vendedores").select("id,nome,atividade,filial").order("nome");
+  S.vendedores = data || [];
+}
 async function carregarRapidas() {
   const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores").order("atalho");
   S.rapidas = (data || []).filter((r) => !r.setores?.length || r.setores.includes("televendas"));
@@ -231,9 +257,12 @@ const ERROS = {
   janela_24h_encerrada: "Passaram 24 h da última mensagem do cliente. O WhatsApp só permite mensagem modelo agora.",
   sem_foto: "Este produto ainda não tem foto cadastrada.",
   meta_recusou: "O WhatsApp recusou o envio. Tente de novo.",
+  pedido_ja_enviado: "Este pedido já foi enviado ou cancelado. Atualize a tela.",
+  pedido_nao_encontrado: "Pedido não encontrado.",
   login_necessario: "Sua sessão expirou. Entre de novo.",
 };
-const msgErro = (e) => ERROS[e.message] || "Não deu certo. Confira a internet e tente de novo.";
+const CAMPOS_PED = { itens: "pelo menos 1 produto", pagamento: "a forma de pagamento", vendedor: "o vendedor (escolha seu nome)", rua: "a rua", numero: "o número", bairro: "o bairro", frete: "o frete" };
+const msgErro = (e) => (e.message === "pedido_incompleto" ? `Falta preencher: ${CAMPOS_PED[e.detalhe] || e.detalhe}.` : ERROS[e.message]) || "Não deu certo. Confira a internet e tente de novo.";
 
 // ---------------------------------------------------------------- tela
 const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" : a === "meus" ? minhas(c) : c.status === "bot" || (c.status === "atendendo" && !minhas(c))));
@@ -310,6 +339,7 @@ function painelHTML() {
   return `
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
       <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span></div>${botoes}</div>
+    ${pedidoHTML(c)}
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
     ${prodHTML()}
@@ -318,6 +348,62 @@ function painelHTML() {
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
       <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>`;
+}
+
+// ---------------------------------------------------------------- pedido (revisão antes de ir para o Automatiza)
+const FRETES = [3, 5, 7, 10];
+const FORMAS = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
+const STATUS_PED = { aguardando: "aguardando revisão", liberado: "liberado, o robô grava em instantes", enviando: "enviando ao Automatiza…", enviado: "gravado no Automatiza", erro: "erro ao enviar" };
+const vend = () => Number(localStorage.getItem("vendedor_id") || 0) || "";
+const val = (p, k, padrao = "") => { const d = S.edit[p.id]; return d && d[k] !== undefined ? d[k] : (p[k] ?? padrao); };
+const qtd = (p, i) => { const d = S.edit[p.id]; return d && d["q" + i.id] !== undefined ? Number(d["q" + i.id]) || 0 : i.q; };
+function totalPedido(p) {
+  const itens = (p.itens || []).reduce((a, i) => a + Math.round(i.p * 100) * qtd(p, i), 0) / 100;
+  const entrega = String(val(p, "entrega", true)) !== "false" && String(val(p, "entrega", true)) !== "0";
+  return itens + (entrega ? Number(val(p, "frete", 0)) || 0 : 0);
+}
+function pedidoHTML(c) {
+  if (!S.pedidos.length) return "";
+  const dono = minhas(c);
+  return S.pedidos.map((p, n) => {
+    const ed = dono && (p.status === "aguardando" || p.status === "erro");
+    const entrega = String(val(p, "entrega", true)) !== "false" && String(val(p, "entrega", true)) !== "0";
+    const dis = ed ? "" : "disabled";
+    const aberto = S.pedAberto[p.id] ?? (p.status === "aguardando" || p.status === "erro");
+    const campo = (k, rotulo, extra = "") => `<label>${rotulo}<input data-ped-campo="${k}" value="${esc(val(p, k))}" ${dis} ${extra}></label>`;
+    const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade"></label>`).join("");
+    const frete = FRETES.includes(Number(val(p, "frete"))) || val(p, "frete") === "" || val(p, "frete") === null ? "" : `<option value="${esc(val(p, "frete"))}" selected>R$ ${esc(val(p, "frete"))}</option>`;
+    const pag = val(p, "pagamento", "");
+    const vendSel = String(val(p, "vendedor_id", "") || vend());
+    return `<details class="pedido ${p.status === "enviado" ? "ok" : p.status === "erro" ? "falha" : ""}" data-ped="${p.id}" ${aberto ? "open" : ""}>
+      <summary>🛒 Pedido ${S.pedidos.length - n} · ${esc(STATUS_PED[p.status] || p.status)} · <span id="ped-total-${p.id}">${brl(totalPedido(p))}</span></summary>
+      <div class="ped-corpo">
+        ${p.erro ? `<p class="ped-erro">⚠️ ${esc(p.erro)}</p>` : ""}
+        ${p.status === "enviado" ? `<p class="ped-ok">✅ Gravado no Automatiza: pedido nº ${esc(p.automatiza_codigo)} (cliente ${esc(p.cliente_codigo)}).</p>` : ""}
+        ${!ed && p.status !== "enviado" && p.status !== "erro" && !dono ? `<p class="ped-cli">Assuma a conversa para revisar este pedido.</p>` : ""}
+        ${itens}
+        ${p.endereco_texto ? `<p class="ped-cli">Endereço que o cliente escreveu: “${esc(p.endereco_texto)}”</p>` : ""}
+        <div class="ped-grade">
+          <label>Receber<select data-ped-campo="entrega" ${dis}><option value="1" ${entrega ? "selected" : ""}>Entrega</option><option value="0" ${entrega ? "" : "selected"}>Retirada</option></select></label>
+          ${campo("nome", "Nome do cliente", 'maxlength="100"')}
+          ${campo("cpf", "CPF (se tiver)", 'inputmode="numeric" maxlength="14"')}
+          ${entrega ? `${campo("rua", "Rua", 'maxlength="200"')}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
+          <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${FRETES.map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
+          <label>Pagamento<select data-ped-campo="pagamento" ${dis}><option value="">Escolha…</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}" ${pag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+          ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
+          <label>Vendedor<select data-ped-campo="vendedor_id" ${dis}><option value="">Escolha seu nome…</option>${S.vendedores.map((v) => `<option value="${v.id}" ${String(v.id) === vendSel ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label>
+        </div>
+        <p class="ped-total">Total: <span id="ped-total2-${p.id}">${brl(totalPedido(p))}</span> <small>(produtos + frete)</small></p>
+        ${ed ? `<div class="ped-acoes"><button type="button" class="primario" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
+      </div></details>`;
+  }).join("");
+}
+function dadosPedido(p) {
+  const d = { entrega: String(val(p, "entrega", true)) !== "false" && String(val(p, "entrega", true)) !== "0" };
+  ["nome", "cpf", "rua", "numero", "bairro", "cep", "complemento", "referencia", "pagamento", "troco_para", "frete"].forEach((k) => { d[k] = val(p, k, ""); });
+  d.vendedor_id = Number(val(p, "vendedor_id", "") || vend()) || null;
+  d.itens = (p.itens || []).map((i) => ({ id: i.id, q: qtd(p, i) }));
+  return d;
 }
 
 // ---------------------------------------------------------------- busca de produto/preço (catálogo do Automatiza)
@@ -398,9 +484,11 @@ async function atualizar(forcar) {
   if (document.hidden && !forcar) return;
   const okl = await carregarLista();
   await carregarMsgs();
+  await carregarPedidos();
+  const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q]");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])])]);
-  if (okl && (forcar || sig !== S.sig)) { S.sig = sig; desenhar(); }
+  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
+  if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 
 raiz.addEventListener("click", async (ev) => {
@@ -408,7 +496,7 @@ raiz.addEventListener("click", async (ev) => {
   if (!t) return;
   if (t.dataset.aba) { S.aba = t.dataset.aba; return desenhar(); }
   if (t.classList.contains("item")) {
-    S.aberta = t.dataset.id; S.msgs = []; desenhar(); await carregarMsgs(); S.sig = null; return desenhar();
+    S.aberta = t.dataset.id; S.msgs = []; S.pedidos = []; desenhar(); await carregarMsgs(); await carregarPedidos(); S.sig = null; return desenhar();
   }
   switch (t.id) {
     case "b-voltar": S.aberta = null; return desenhar();
@@ -422,6 +510,15 @@ raiz.addEventListener("click", async (ev) => {
     case "b-finalizar":
       if (!confirm("Finalizar este atendimento? O cliente volta ao robô se escrever de novo.")) return;
       return executar({ conversa_id: S.aberta, acao: "finalizar" }, () => { S.aberta = null; });
+  }
+  if (t.dataset.pedAcao) {
+    const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid), acao = "pedido_" + t.dataset.pedAcao;
+    if (!p) return;
+    if (acao === "pedido_cancelar" && !confirm("Cancelar este pedido? Ele não será enviado ao Automatiza.")) return;
+    if (acao === "pedido_liberar" && !confirm("Enviar este pedido ao Automatiza? Confira o frete e o vendedor.")) return;
+    return executar({ conversa_id: S.aberta, pedido_id: pid, acao, dados: dadosPedido(p) }, () => {
+      delete S.edit[pid]; toast(acao === "pedido_liberar" ? "Pedido liberado: o robô grava no Automatiza em até 1 minuto." : acao === "pedido_salvar" ? "Pedido salvo." : "Pedido cancelado.");
+    });
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
   if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
@@ -465,7 +562,26 @@ raiz.addEventListener("submit", async (ev) => {
 raiz.addEventListener("keydown", (ev) => {
   if (ev.target.id === "texto" && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); document.getElementById("f-env").requestSubmit(); }
 });
+function editarPedido(ev) {
+  const el = ev.target, det = el.closest?.("details[data-ped]");
+  if (!det || !(el.dataset.pedCampo || el.dataset.pedQ)) return false;
+  const pid = Number(det.dataset.ped), p = S.pedidos.find((x) => x.id === pid);
+  if (!p) return false;
+  const d = (S.edit[pid] = S.edit[pid] || {});
+  if (el.dataset.pedQ) d["q" + el.dataset.pedQ] = el.value; else d[el.dataset.pedCampo] = el.value;
+  if (el.dataset.pedCampo === "vendedor_id") localStorage.setItem("vendedor_id", el.value);
+  const tot = brl(totalPedido(p));
+  [`ped-total-${pid}`, `ped-total2-${pid}`].forEach((i) => { const x = document.getElementById(i); if (x) x.textContent = tot; });
+  return true;
+}
+raiz.addEventListener("change", (ev) => {
+  if (!editarPedido(ev)) return;
+  // Trocar entrega/retirada ou a forma de pagamento muda os campos que aparecem.
+  if (ev.target.dataset.pedCampo === "entrega" || ev.target.dataset.pedCampo === "pagamento") desenhar();
+});
+raiz.addEventListener("toggle", (ev) => { const d = ev.target; if (d?.dataset?.ped) S.pedAberto[d.dataset.ped] = d.open; }, true);
 raiz.addEventListener("input", (ev) => {
+  if (editarPedido(ev)) return;
   if (ev.target.id === "q-prod") { S.prod.q = ev.target.value; return buscarProduto(); }
   if (ev.target.id === "texto") { const e = ev.target; e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight, 140) + "px"; S.rascunhos[S.aberta] = e.value; }
 });
@@ -477,7 +593,7 @@ async function iniciar() {
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
-  await Promise.all([carregarLista(), carregarRapidas()]);
+  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores()]);
   desenhar();
   assinarTempoReal();
   clearInterval(timer);
@@ -493,6 +609,7 @@ function assinarTempoReal() {
   canal = sb.channel("atendimento")
     .on("postgres_changes", { event: "*", schema: "public", table: "wa_mensagens" }, pedir)
     .on("postgres_changes", { event: "*", schema: "public", table: "wa_conversas" }, pedir)
+    .on("postgres_changes", { event: "*", schema: "public", table: "wa_pedidos" }, pedir)
     .subscribe((st) => { S.rt = st === "SUBSCRIBED"; if (S.rt) atualizar(false); });
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.eu) atualizar(true); });

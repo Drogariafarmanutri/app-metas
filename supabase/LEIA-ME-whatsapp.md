@@ -52,3 +52,10 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - Digitar continua funcionando (número do menu, nome, código, `add`, `carrinho`...).
 - Se a Meta recusar a mensagem interativa, o robô manda a versão em texto de antes. Os textos novos (`menu_corpo`, `preco_lista_rodape`, `carrinho_rodape_btn` etc.) podem ser trocados na tabela `wa_textos`.
 - O histórico mostra para o atendente os botões que o cliente viu ("▫ Botões: ...") e o título do que ele tocou.
+
+### Pedido do WhatsApp → Automatiza (migração `20261212_whatsapp_pedidos.sql`)
+- **Cliente:** ao tocar em *Finalizar pedido*, o robô pergunta Entrega/Retirada, endereço (texto livre) e pagamento (PIX, cartão ou dinheiro; no dinheiro pergunta o troco). Depois grava o pedido em `wa_pedidos` (status `aguardando`) e passa a conversa para a fila do Televendas.
+- **Atendente:** na conversa aparece o painel **Pedido**. Ele confere os itens (pode mudar a quantidade ou zerar), preenche rua, número, bairro, escolhe o **frete** (R$ 3, 5, 7 ou 10) e o **vendedor** (o próprio nome; a lista vem do Automatiza) e toca em **Enviar ao Automatiza** (status `liberado`).
+- **Robô** (`robos/pedidos/enviar_pedidos.py`, no SV-MATRIZ, a cada 1 minuto): pega os pedidos liberados e grava `pedido_ecommerce` + itens + pagamento no Automatiza com o canal `BOTFARMANUTRI`. Volta o resultado: `enviado` (com o código do Automatiza) ou `erro` (o atendente corrige e libera de novo). Veja `robos/pedidos/LEIA-ME.md`.
+- O robô fala com o Supabase pela função `wa-sync-produtos` (mesmo `SYNC_TOKEN`); ela entrega cada pedido uma única vez (status `enviando`), então nunca grava duplicado.
+- O cliente do Automatiza é achado pelo CPF ou telefone (se for único); senão o pedido sai no cliente 1 (BALCAO), como a maioria dos pedidos do BotVendas.

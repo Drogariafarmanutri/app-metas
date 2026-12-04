@@ -1,6 +1,7 @@
 // Ações do atendente sobre as conversas do WhatsApp. Só vendedores logados no Supabase podem chamar.
 // Segredo: WA_TOKEN (token permanente da Meta).
 // Corpo: { conversa_id, acao: "assumir" | "assumir_robo" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
+//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
@@ -12,6 +13,56 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 function numeroParaEnvio(tel: string): string {
   const d = tel.replace(/\D/g, "");
   return /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+}
+
+// ---- pedido (revisão do atendente antes de ir para o Automatiza)
+const FORMAS = ["PIX", "CARTAO", "DINHEIRO"];
+const txt = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+const dig = (v: unknown, n: number) => String(v ?? "").replace(/\D/g, "").slice(0, n);
+const cents = (v: number) => Math.round(v * 100);
+async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d: any, eu: string): Promise<{ status: number; corpo: unknown }> {
+  const falta = (campo: string) => ({ status: 400, corpo: { error: "pedido_incompleto", detalhe: campo } });
+  const { data: ped } = await db.from("wa_pedidos").select("*").eq("id", pedidoId).eq("conversa_id", conversaId).maybeSingle();
+  if (!ped) return { status: 404, corpo: { error: "pedido_nao_encontrado" } };
+  const agora = new Date().toISOString();
+
+  if (acao === "pedido_cancelar") {
+    const { data: l } = await db.from("wa_pedidos").update({ status: "cancelado", atualizado_em: agora }).eq("id", pedidoId).in("status", ["aguardando", "erro", "liberado"]).select("id");
+    return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
+  }
+  if (acao !== "pedido_salvar" && acao !== "pedido_liberar") return { status: 400, corpo: { error: "acao_invalida" } };
+  if (ped.status !== "aguardando" && ped.status !== "erro") return { status: 409, corpo: { error: "pedido_ja_enviado" } };
+
+  // Quantidades: o atendente só muda quantidade ou tira item; o preço continua o que o cliente viu.
+  const q = new Map<number, number>((Array.isArray(d.itens) ? d.itens : []).map((i: any) => [Number(i.id), Math.max(0, Math.min(99, Math.trunc(Number(i.q) || 0)))]));
+  const itens = (ped.itens as any[]).map((i) => ({ ...i, q: q.has(i.id) ? q.get(i.id)! : i.q })).filter((i) => i.q > 0);
+  const entrega = !!d.entrega;
+  const frete = entrega ? (d.frete === "" || d.frete == null ? null : Math.round(Number(d.frete) * 100) / 100) : 0;
+  if (frete != null && (!Number.isFinite(frete) || frete < 0 || frete > 99)) return falta("frete");
+  const pagamento = FORMAS.includes(d.pagamento) ? d.pagamento : null;
+  const troco = pagamento === "DINHEIRO" && Number(d.troco_para) > 0 ? Math.round(Number(d.troco_para) * 100) / 100 : null;
+  const vend = Number(d.vendedor_id);
+  const campos = {
+    entrega, itens, frete, pagamento, troco_para: troco, vendedor_id: Number.isInteger(vend) && vend > 0 ? vend : null,
+    nome: txt(d.nome, 100), cpf: dig(d.cpf, 14), cep: dig(d.cep, 8), rua: txt(d.rua, 200), numero: txt(d.numero, 20), bairro: txt(d.bairro, 100),
+    cidade: txt(d.cidade, 100) || "Montes Claros", uf: (txt(d.uf, 2) || "MG").toUpperCase(), complemento: txt(d.complemento, 100), referencia: txt(d.referencia, 200),
+    total: itens.reduce((a, i) => a + cents(i.p) * i.q, 0) / 100 + (frete ?? 0),
+    atualizado_em: agora,
+  };
+  if (acao === "pedido_liberar") {
+    if (!itens.length) return falta("itens");
+    if (!pagamento) return falta("pagamento");
+    if (!campos.vendedor_id) return falta("vendedor");
+    const { data: v } = await db.from("wa_vendedores").select("id").eq("id", campos.vendedor_id).maybeSingle();
+    if (!v) return falta("vendedor");
+    if (entrega) {
+      if (!campos.rua) return falta("rua"); if (!campos.numero) return falta("numero"); if (!campos.bairro) return falta("bairro");
+      if (frete == null) return falta("frete");
+    }
+  }
+  const upd: Record<string, unknown> = { ...campos, ...(acao === "pedido_liberar" ? { status: "liberado", liberado_por: eu, erro: null } : {}) };
+  const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", pedidoId).in("status", ["aguardando", "erro"]).select("id");
+  return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
 }
 
 Deno.serve(async (req: Request) => {
@@ -29,13 +80,19 @@ Deno.serve(async (req: Request) => {
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json(401, { error: "login_necessario" });
 
-  const { conversa_id, texto, acao, produto_id } = await req.json().catch(() => ({}));
+  const { conversa_id, texto, acao, produto_id, pedido_id, dados } = await req.json().catch(() => ({}));
   if (!conversa_id) return json(400, { error: "dados_invalidos" });
 
   const { data: conv } = await db.from("wa_conversas").select("numero_id, status, vendedor_id, ultima_msg_cliente_em, wa_contatos(telefone)").eq("id", conversa_id).single();
   const telefone = (conv as any)?.wa_contatos?.telefone;
   if (!conv || !telefone) return json(404, { error: "conversa_nao_encontrada" });
   const eu = u.user.id;
+
+  if (typeof acao === "string" && acao.startsWith("pedido_")) {
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const r = await acaoPedido(acao, conversa_id, Number(pedido_id), dados ?? {}, eu);
+    return json(r.status, r.corpo);
+  }
 
   if (acao) {
     const agora = new Date().toISOString();

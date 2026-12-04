@@ -1,0 +1,32 @@
+# Robô de pedidos (BOTFARMANUTRI → Automatiza)
+
+Pega os pedidos que o cliente fechou no WhatsApp e que o atendente **liberou** na tela de atendimento, e grava no Automatiza
+como pedido de e-commerce (canal `BOTFARMANUTRI`), do mesmo jeito que o BotVendas faz com o canal `BOTVENDAS`:
+`pedido_ecommerce` + `itens_pedido_ecommerce` + `itens_pedido_ecommerce_pagamento`. O Automatiza cria sozinho a pré-venda e a tele-entrega.
+
+## Instalar no SV-MATRIZ
+1. Já instalado para o robô de produtos: Python 3 e `pip install pymysql`.
+2. Crie a pasta `C:\Robo WhatsFarmanutri\pedidos` e copie para ela `enviar_pedidos.py` e `config_pedidos.ini.exemplo`.
+3. Renomeie `config_pedidos.ini.exemplo` para `config_pedidos.ini` e preencha a **senha do usuário `botfarmaclaude`** e o `sync_token`
+   (o mesmo do robô de produtos).
+4. **Confira a conexão e as permissões** (não grava nada): `python enviar_pedidos.py --conferir`
+   Deve mostrar "conectado como botfarmaclaude@...", as permissões (leitura em `automatiza.*` e INSERT nas 3 tabelas) e "leitura ok".
+5. Primeiro teste real, com um pedido de teste (veja "Teste" abaixo): `python enviar_pedidos.py`
+6. Só depois do teste, agende a cada 1 minuto (Prompt de Comando como administrador):
+   `schtasks /Create /TN "PedidosWhatsApp" /SC MINUTE /MO 1 /TR "cmd /c cd /d \"C:\Robo WhatsFarmanutri\pedidos\" && python enviar_pedidos.py" /RU SYSTEM`
+
+## Teste (uma vez, antes de agendar)
+1. Faça um pedido pequeno pelo WhatsApp (menu → produto → carrinho → finalizar), com seu próprio número.
+2. Na tela de atendimento, assuma a conversa, escolha o vendedor e o frete e toque em **Enviar ao Automatiza**.
+3. Rode `python enviar_pedidos.py`. Deve aparecer "pedido N gravado no Automatiza: código X".
+4. No Automatiza, procure o pedido de e-commerce do canal BOTFARMANUTRI e confira se virou **pré-venda / tele-entrega** como os do BotVendas.
+5. **Cancele esse pedido de teste no Automatiza.**
+Se o Automatiza não criar a pré-venda para o canal novo, me avise: dá para trocar o nome do canal em `config_pedidos.ini`.
+
+## Segurança
+- O usuário `botfarmaclaude` só lê o banco e só **insere** nas 3 tabelas de pedido; não altera nem apaga nada que já existe.
+- Cada pedido é entregue ao robô **uma única vez** (o Supabase marca "enviando"). Se algo falhar depois de gravar, o pedido fica
+  "enviando" para conferência manual e **nunca é gravado de novo sozinho**. Falha antes de gravar volta como "erro" e o atendente corrige e libera de novo.
+- Tudo é gravado numa transação: ou entram cabeçalho, itens e pagamento, ou nada.
+- O `config_pedidos.ini` tem senha: fica só no servidor e não vai para o GitHub.
+- O resultado de cada rodada fica em `enviar_pedidos.log`.

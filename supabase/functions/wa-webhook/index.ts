@@ -33,6 +33,14 @@ const TEXTOS_PADRAO: Record<string, string> = {
   preco_unico_rodape_btn: "Outro produto? É só digitar o nome.",
   preco_lista_rodape: "Toque em *Ver produtos* para ver a foto e adicionar ao carrinho. Outro produto? É só digitar o nome.",
   carrinho_rodape_btn: "Para continuar, digite o nome de outro produto. Para tirar um item, digite *remover 1* (número do item).",
+  pedido_tipo: "Para fechar o pedido: como você prefere receber? 🛵 *Entrega* ou 🏪 *Retirada* na loja. O valor do frete é informado pelo atendente conforme o seu bairro.",
+  pedido_tipo_txt: "Digite *entrega* ou *retirada*.",
+  pedido_endereco: "Digite o seu *endereço completo*: rua, número, bairro e um ponto de referência (e o CEP, se souber). Pode mandar tudo numa mensagem só.",
+  pedido_endereco_curto: "Esse endereço ficou curto. Escreva rua, número e bairro, por favor.",
+  pedido_pagamento: "Como você vai pagar? Toque em uma opção.",
+  pedido_pagamento_txt: "Como você vai pagar? Digite *pix*, *cartão* ou *dinheiro*.",
+  pedido_troco: "Vai precisar de troco? Digite o valor da nota (ex.: 100) ou toque em *Não preciso*.",
+  pedido_troco_baixo: "O valor da nota precisa ser maior que o total dos produtos ({total}). Digite de novo ou toque em *Não preciso*.",
   info_botoes: "O que deseja fazer agora?",
   preco_erro: "Não consegui consultar agora. Digite *atendente* para falar com uma pessoa.",
 };
@@ -120,7 +128,7 @@ function montarRespostaPreco(prods: Produto[], t: Record<string, string>): { tex
 }
 
 // ----- carrinho -----
-type ItemCarrinho = { id: number; t: string; p: number; q: number; r?: boolean };
+type ItemCarrinho = { id: number; t: string; p: number; q: number; r?: boolean; pt?: number };
 type Comando = { cmd: "add"; codigo: number | null; qtd: number; erro?: boolean } | { cmd: "carrinho" | "limpar" | "finalizar" } | { cmd: "remover"; n: number };
 // Só reconhece a mensagem inteira como comando, para nome de produto ("limpar pele") não virar comando.
 function comandoDoTexto(texto: string): Comando | null {
@@ -218,8 +226,9 @@ const IDS_TEXTO: Record<string, string> = { m1: "1", m2: "2", m3: "3", m4: "4", 
 function idDoInterativo(m: any): string | null {
   return m?.type === "interactive" ? (m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null) : null;
 }
-function acaoDoId(id: string | null): { texto?: string; add?: number; prod?: number } | null {
+function acaoDoId(id: string | null): { texto?: string; add?: number; prod?: number; pedido?: string } | null {
   if (!id) return null;
+  if (/^(ped:[er]|pag:(PIX|CARTAO|DINHEIRO)|troco:nao)$/.test(id)) return { pedido: id };
   if (Object.prototype.hasOwnProperty.call(IDS_TEXTO, id)) return { texto: IDS_TEXTO[id] };
   const a = id.match(/^add:(\d{1,9})$/); if (a) return { add: Number(a[1]) };
   const p = id.match(/^prod:(\d{1,9})$/); if (p) return { prod: Number(p[1]) };
@@ -237,6 +246,35 @@ function payloadInterativo(i: Interativo, fotoLink?: string | null): Record<stri
 function resumoInterativo(i: Interativo): string { // aparece no histórico para o atendente saber o que o cliente viu
   return i.lista ? `\n\n▫ Lista "${i.lista.botao}": ${i.lista.linhas.map((l) => l.title).join(" · ")}`
     : `\n\n▫ Botões: ${(i.botoes ?? []).map((b) => b.title).join(" · ")}`;
+}
+
+// ----- pedido: entrega/retirada, endereço e pagamento -----
+type Pagamento = "PIX" | "CARTAO" | "DINHEIRO";
+type PedidoRascunho = { passo: "tipo" | "endereco" | "pagto" | "troco"; entrega?: boolean; endereco?: string; pagamento?: Pagamento; troco?: number | null };
+const NOME_PAGAMENTO: Record<Pagamento, string> = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
+function pagamentoDoTexto(texto: string): Pagamento | null {
+  const n = normalizar(texto);
+  if (/\bpix\b/.test(n)) return "PIX";
+  if (/\b(cartao|credito|debito|maquininha)\b/.test(n)) return "CARTAO";
+  if (/\b(dinheiro|especie)\b/.test(n)) return "DINHEIRO";
+  return null;
+}
+function tipoDoTexto(texto: string): boolean | null { // true = entrega, false = retirada
+  const n = normalizar(texto);
+  if (/\b(entrega|entregar|delivery|domicilio)\b/.test(n)) return true;
+  if (/\b(retirada|retirar|buscar|busco|vou ai|na loja)\b/.test(n)) return false;
+  return null;
+}
+function semTroco(texto: string): boolean { return /^(nao|n|sem troco|nao preciso|nao precisa|nenhum)\b/.test(normalizar(texto)); }
+function valorDoTexto(texto: string): number | null {
+  const m = texto.replace(/\./g, "").replace(",", ".").match(/(\d+(?:\.\d{1,2})?)/);
+  const v = m ? Number(m[1]) : NaN;
+  return Number.isFinite(v) && v > 0 && v <= 5000 ? v : null;
+}
+function resumoEntrega(p: PedidoRascunho): string {
+  const forma = p.pagamento ? `Pagamento: ${NOME_PAGAMENTO[p.pagamento]}${p.troco ? ` (troco para ${brl(p.troco)})` : ""}` : "";
+  const onde = p.entrega ? `🛵 *Entrega*${p.endereco ? `\nEndereço: ${p.endereco}` : ""}` : "🏪 *Retirada na loja*";
+  return [onde, forma].filter(Boolean).join("\n");
 }
 // </preco-puro>
 
@@ -308,7 +346,7 @@ async function buscarProdutos(consulta: string): Promise<Produto[] | null> {
   return agrupar((data ?? []) as Linha[]);
 }
 
-type Contexto = { atual?: number | null; carrinho?: ItemCarrinho[] };
+type Contexto = { atual?: number | null; carrinho?: ItemCarrinho[]; pedido?: PedidoRascunho };
 const gravarContexto = (conversaId: number, ctx: Contexto) => db.from("wa_conversas").update({ contexto: ctx }).eq("id", conversaId);
 
 async function mostrarProdutos(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, prods: Produto[], ctx: Contexto) {
@@ -365,7 +403,7 @@ async function tratarComando(c: Comando, conversaId: number, numeroId: string, t
       const preco = precoDoCarrinho(p);
       if (preco == null) { await dizer("Esse produto está sem valor no catálogo. Digite *atendente* para consultar com uma pessoa."); return; }
       if (p.estoque <= 0) { await dizer(`⛔ *${p.titulo}* está sem estoque no momento, por isso não entrou no carrinho. Digite outro produto ou *atendente*.`); return; }
-      const novo = adicionarAoCarrinho(carrinho, { id: p.id, t: p.titulo, p: preco, q: c.qtd, r: p.receita });
+      const novo = adicionarAoCarrinho(carrinho, { id: p.id, t: p.titulo, p: preco, q: c.qtd, r: p.receita, pt: p.preco ?? preco });
       if (!novo) { await dizer("Seu carrinho chegou ao limite de itens. Digite *finalizar* para enviar o pedido."); return; }
       await gravarContexto(conversaId, { ...ctx, atual: p.id, carrinho: novo });
       const topo = `✅ Adicionado: ${c.qtd}x *${p.titulo}* — ${brl(preco)} cada.\n\n` + textoCarrinho(novo);
@@ -413,11 +451,59 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     }
     await encaminhar(conversa.id, numeroId, telefone, textos, vars);
   };
+  // "finalizar": em vez de enviar já, pergunta entrega/retirada, endereço e pagamento (passos em ctx.pedido).
+  const botoesPagamento = [{ id: "pag:PIX", title: "PIX" }, { id: "pag:CARTAO", title: "Cartão" }, { id: "pag:DINHEIRO", title: "Dinheiro" }];
+  const salvarPedido = (ped: PedidoRascunho) => { ctx.pedido = ped; return gravarContexto(conversa.id, { ...ctx, pedido: ped }); };
+  const perguntarTipo = () => comBotoes({ corpo: textos.pedido_tipo, botoes: [{ id: "ped:e", title: "🛵 Entrega" }, { id: "ped:r", title: "🏪 Retirada" }, B.carrinho] }, textos.pedido_tipo + " " + textos.pedido_tipo_txt);
+  const perguntarPagamento = () => comBotoes({ corpo: textos.pedido_pagamento, botoes: botoesPagamento }, textos.pedido_pagamento_txt);
+  const perguntarTroco = () => comBotoes({ corpo: textos.pedido_troco, botoes: [{ id: "troco:nao", title: "Não preciso" }] }, textos.pedido_troco);
   const finalizarPedido = async () => {
+    await db.from("wa_conversas").update({ etapa: "pedido" }).eq("id", conversa.id);
+    await salvarPedido({ passo: "tipo" });
+    await perguntarTipo();
+  };
+  const concluirPedido = async (ped: PedidoRascunho) => {
     const carrinho = ctx.carrinho ?? [];
-    await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho) + "\n\n" + textos.carrinho_finalizado);
-    await gravarContexto(conversa.id, { ...ctx, carrinho: [] });
+    const total = totalCarrinho(carrinho);
+    await db.from("wa_pedidos").insert({
+      conversa_id: conversa.id, nome: nome ?? null, telefone, entrega: !!ped.entrega, endereco_texto: ped.entrega ? (ped.endereco ?? null) : null,
+      pagamento: ped.pagamento ?? null, troco_para: ped.troco ?? null, itens: carrinho, total, frete: ped.entrega ? null : 0,
+    });
+    await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho) + "\n\n" + resumoEntrega(ped) + "\n\n" + textos.carrinho_finalizado);
+    delete ctx.pedido; ctx.carrinho = [];
+    await gravarContexto(conversa.id, { ...ctx, carrinho: [], pedido: undefined });
     await encaminhar(conversa.id, numeroId, telefone, textos, vars);
+  };
+  const passoPedido = async (ped: PedidoRascunho) => {
+    const id = acao?.pedido ?? "";
+    const txt = t ?? "";
+    if (ped.passo === "tipo") {
+      const entrega = id === "ped:e" ? true : id === "ped:r" ? false : tipoDoTexto(txt);
+      if (entrega === null) { await perguntarTipo(); return; }
+      if (entrega) { await salvarPedido({ passo: "endereco", entrega: true }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_endereco); }
+      else { await salvarPedido({ passo: "pagto", entrega: false }); await perguntarPagamento(); }
+      return;
+    }
+    if (ped.passo === "endereco") {
+      if (id || txt.trim().length < 8 || m.type !== "text") { await enviarTexto(conversa.id, numeroId, telefone, id || txt.trim().length ? textos.pedido_endereco_curto : textos.pedido_endereco); return; }
+      await salvarPedido({ ...ped, passo: "pagto", endereco: txt.trim().slice(0, 300) });
+      await perguntarPagamento();
+      return;
+    }
+    if (ped.passo === "pagto") {
+      const forma = id.startsWith("pag:") ? id.slice(4) as Pagamento : pagamentoDoTexto(txt);
+      if (!forma) { await perguntarPagamento(); return; }
+      if (forma === "DINHEIRO") { await salvarPedido({ ...ped, passo: "troco", pagamento: forma }); await perguntarTroco(); return; }
+      await concluirPedido({ ...ped, pagamento: forma, troco: null });
+      return;
+    }
+    // troco
+    if (id === "troco:nao" || semTroco(txt)) { await concluirPedido({ ...ped, troco: null }); return; }
+    const v = valorDoTexto(txt);
+    const total = totalCarrinho(ctx.carrinho ?? []);
+    if (v == null) { await perguntarTroco(); return; }
+    if (v < total) { await enviarTexto(conversa.id, numeroId, telefone, preencher(textos.pedido_troco_baixo, { total: brl(total) })); return; }
+    await concluirPedido({ ...ped, troco: v > total ? v : null });
   };
 
   const mostrarMenu = async (comSaudacao: boolean) => {
@@ -450,7 +536,15 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
 
   // Comandos do carrinho (add, carrinho, remover, limpar, finalizar) valem no menu e na consulta de preço.
   const cmd = comandoDoTexto(t ?? "");
+  // Mexer no carrinho durante as perguntas do pedido cancela as perguntas (o carrinho fica).
+  if (cmd && cmd.cmd !== "finalizar" && conversa.etapa === "pedido") {
+    await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversa.id);
+    delete ctx.pedido; await gravarContexto(conversa.id, { ...ctx, pedido: undefined });
+  }
   if (cmd) { await tratarComando(cmd, conversa.id, numeroId, telefone, textos, ctx, finalizarPedido); return; }
+
+  // Respondendo as perguntas do pedido (entrega/retirada, endereço, pagamento).
+  if (conversa.etapa === "pedido" && ctx.pedido && !/\b(atendente|humano|vendedor|pessoa)\b/i.test(t ?? "")) { await passoPedido(ctx.pedido); return; }
 
   // Já consultando preço: tudo que não for número do menu ou pedido de atendente é nome de produto.
   if (conversa.etapa === "preco" && !/^\s*[1-5]\s*$/.test(t ?? "") && !/\b(atendente|humano|vendedor|pessoa)\b/i.test(t ?? "")) {

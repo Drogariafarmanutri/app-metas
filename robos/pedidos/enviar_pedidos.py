@@ -1,0 +1,271 @@
+"""Grava no Automatiza os pedidos fechados no WhatsApp (BOTFARMANUTRI) e liberados pelo atendente.
+
+Roda no SV-MATRIZ como tarefa agendada (a cada 1 minuto, ver LEIA-ME.md).
+Fluxo: pede ao Supabase os pedidos liberados -> grava pedido_ecommerce + itens + pagamento (uma transação) -> informa o resultado.
+Segurança contra pedido duplicado: o Supabase entrega cada pedido uma única vez (marca "enviando"); se algo falhar depois
+de gravar, o pedido fica "enviando" no Supabase para conferência manual e NUNCA é gravado de novo sozinho.
+
+Uso:
+  python enviar_pedidos.py             grava os pedidos liberados
+  python enviar_pedidos.py --conferir  só testa a conexão e as permissões do usuário do MySQL (não grava nada)
+Configuração: config_pedidos.ini ao lado deste script (modelo: config_pedidos.ini.exemplo).
+"""
+import configparser
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
+
+import pymysql
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+OFFSET_CODIGO = 9000000  # peecCodigo_Ecommerce = 9000000 + id do pedido (nunca colide com os códigos do BotVendas)
+FORMAS = {"PIX": ("28", "PIX SICOB"), "CARTAO": ("3", "CARTAO"), "DINHEIRO": ("1", "DINHEIRO")}  # condição de pagamento do Automatiza
+PENDENTES = os.path.join(AQUI, "resultados_pendentes.json")
+VENDEDORES_MARCA = os.path.join(AQUI, "vendedores_ultima.txt")
+
+
+def log(msg):
+    linha = f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}"
+    print(linha, flush=True)
+    try:
+        with open(os.path.join(AQUI, "enviar_pedidos.log"), "a", encoding="utf-8") as f:
+            f.write(linha + "\n")
+    except OSError:
+        pass
+
+
+def dinheiro(v):
+    return Decimal(str(v or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def texto(v, n, maiusculo=False):
+    """O banco é utf8 de 3 bytes: tira emojis e caracteres de controle; corta no tamanho da coluna."""
+    s = "".join(c for c in str(v or "") if c >= " " and ord(c) <= 0xFFFF and c not in "\x7f")
+    s = " ".join(s.split())
+    return (s.upper() if maiusculo else s)[:n]
+
+
+def fone_nacional(tel):
+    """55 + DDD + número -> DDD + número com o 9 (o formato que o Automatiza guarda, 11 dígitos)."""
+    d = "".join(c for c in str(tel or "") if c.isdigit())
+    if d.startswith("55") and len(d) >= 12:
+        d = d[2:]
+    if len(d) == 10 and d[2] in "6789":
+        d = d[:2] + "9" + d[2:]
+    return d[:13]
+
+
+def enviar(url, token, corpo):
+    dados = json.dumps(corpo).encode("utf-8")
+    req = urllib.request.Request(url, data=dados, method="POST", headers={"Content-Type": "application/json", "x-sync-token": token})
+    erro = None
+    for tentativa in range(1, 4):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401, 409):
+                raise RuntimeError(f"HTTP {e.code}: {e.read().decode(errors='replace')}")
+            erro = e
+        except Exception as e:
+            erro = e
+        log(f"falha ao falar com o Supabase (tentativa {tentativa}/3): {erro}")
+        time.sleep(3 * tentativa)
+    raise RuntimeError(f"Supabase indisponível: {erro}")
+
+
+def achar_cliente(cur, cpf, fone):
+    """Cliente do Automatiza pelo CPF ou pelo telefone (só se for único). Sem achar: 1 (BALCAO)."""
+    cpf = "".join(c for c in str(cpf or "") if c.isdigit())
+    if len(cpf) in (11, 14):
+        cur.execute("select distinct integration_id from view_botvendas_cliente where cpf = %s limit 2", (cpf,))
+        ids = [r[0] for r in cur.fetchall()]
+        if len(ids) == 1:
+            return ids[0]
+    if len(fone) >= 10:
+        cur.execute("select distinct integration_id from view_botvendas_cliente where phone1 = %s or phone2 = %s or phone3 = %s limit 2", (fone, fone, fone))
+        ids = [r[0] for r in cur.fetchall()]
+        if len(ids) == 1:
+            return ids[0]
+    return 1
+
+
+def gravar(conn, p, filial, canal):
+    """Grava um pedido (3 tabelas) numa transação. Devolve (codigo do pedido no Automatiza, código do cliente)."""
+    itens = p.get("itens") or []
+    if not itens:
+        raise ValueError("pedido sem itens")
+    entrega = bool(p.get("entrega"))
+    liquido = sum(dinheiro(i["p"]) * int(i["q"]) for i in itens)
+    tabela = sum(dinheiro(i.get("pt") or i["p"]) * int(i["q"]) for i in itens)
+    desconto = max(Decimal("0"), tabela - liquido)
+    frete = dinheiro(p.get("frete")) if entrega else Decimal("0.00")
+    total = liquido + frete
+    if total <= 0:
+        raise ValueError("total inválido")
+    forma = p.get("pagamento")
+    if forma not in FORMAS:
+        raise ValueError("forma de pagamento inválida")
+    if not p.get("vendedor_id"):
+        raise ValueError("sem vendedor")
+    cond, nome_forma = FORMAS[forma]
+    troco_para = dinheiro(p.get("troco_para")) if forma == "DINHEIRO" and p.get("troco_para") else None
+    fone = fone_nacional(p.get("telefone"))
+    agora = datetime.now().replace(microsecond=0)
+    obs = f"BOTFARMANUTRI #{p['id']}"
+    if troco_para and troco_para > total:
+        obs += f" - TROCO PARA R$ {troco_para}"
+    ref = texto(p.get("referencia"), 250)
+    cur = conn.cursor()
+    cliente = achar_cliente(cur, p.get("cpf"), fone)
+    nome = texto(p.get("nome"), 100, True) or "CLIENTE WHATSAPP"
+    cur.execute(
+        "insert into pedido_ecommerce (filiCodigo, Codigo_Cliente, Codigo_Vendedor, peecCodigo_Ecommerce, peecData_Cadastro, peecData_Atualizacao,"
+        " peecCanal, peecParceiro, peecValor_Total, peecValor_Frete, peecValor_Desconto, peecUltimo_Evento, peecData_Entrega, peecNome_Cliente,"
+        " peecTelefone_Cliente, peecEmail_Cliente, peecDocumento_Cliente, peecCep_Entrega, peecLogradouro_Entrega, peecNumero_Entrega,"
+        " peecBairro_Entrega, peecCidade_Entrega, peecUF_Entrega, peecComplemento_Entrega, peecReferencia_Entrega, peecTroco_Pagamento,"
+        " peecTransporte_Metodo, peecObservacoes_Entrega, Situacao, Status_Transmissao)"
+        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        (filial, cliente, int(p["vendedor_id"]), str(OFFSET_CODIGO + int(p["id"])), agora, agora, canal, canal, total, frete, desconto, "Confirmado",
+         agora.date(), nome, fone, "", "".join(c for c in str(p.get("cpf") or "") if c.isdigit())[:14] or " ",
+         "".join(c for c in str(p.get("cep") or "") if c.isdigit())[:8], texto(p.get("rua"), 200, True), texto(p.get("numero"), 20),
+         texto(p.get("bairro"), 100, True), texto(p.get("cidade"), 100, True) or "MONTES CLAROS", (texto(p.get("uf"), 2, True) or "MG"),
+         texto(p.get("complemento"), 150), ref, troco_para if (troco_para and troco_para > total) else total,
+         "Delivery" if entrega else "Retirada", obs[:500], "ATIVO", "N"))
+    codigo = cur.lastrowid
+    if not codigo:
+        raise RuntimeError("o Automatiza não devolveu o código do pedido")
+    for i in itens:
+        q = int(i["q"])
+        valor_tab = dinheiro(i.get("pt") or i["p"])
+        valor = dinheiro(i["p"])
+        cur.execute(
+            "insert into itens_pedido_ecommerce (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, Codigo_Mercadoria, itpeDescricao_Mercadoria,"
+            " itpeQuantidade, itpeValor, itpeTotalProduto, itpeTotalFrete, itpeTotalDesconto, itpeTotalOutros, itpeTotalLiquido, itpeNome_Pbm, itpeNumero_Autorizacao)"
+            " values (%s,%s,%s,%s,%s,%s,%s,0,%s,0,%s,'','')",
+            (codigo, filial, int(i["id"]), texto(i["t"], 200), q, valor_tab, valor_tab * q, max(Decimal("0"), valor_tab - valor) * q, valor * q))
+    cur.execute(
+        "insert into itens_pedido_ecommerce_pagamento (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, ipepPagamento_Realizado, ipepCodigo_Condicao_Pagamento,"
+        " ipepForma_Pagamento, ipepDescricao_Pagamento, ipepValor_Total, ipepQuantidade_Parcelas_Pagamento, ipepNSU_Pagamento, ipepBandeira_Pagamento,"
+        " ipepGateway_Pagamento, ipepCodigo_Transacao_Pagamento) values (%s,%s,0,%s,%s,%s,%s,1,'','','custom-payment',%s)",
+        (codigo, filial, cond, nome_forma, nome_forma, total, str(codigo)))
+    return codigo, cliente
+
+
+def conectar(cfg):
+    return pymysql.connect(host=cfg["mysql"]["host"], port=int(cfg["mysql"].get("port", 3306)), user=cfg["mysql"]["user"],
+                           password=cfg["mysql"]["password"], database=cfg["mysql"]["database"], charset="utf8", autocommit=False,
+                           connect_timeout=15)
+
+
+def conferir(cfg):
+    conn = conectar(cfg)
+    cur = conn.cursor()
+    cur.execute("select current_user()")
+    log(f"conectado como {cur.fetchone()[0]}")
+    cur.execute("show grants")
+    for (g,) in cur.fetchall():
+        log("permissão: " + g.split(" IDENTIFIED")[0])
+    cur.execute("select count(*) from view_botvendas_cliente")
+    log(f"leitura ok (clientes na view: {cur.fetchone()[0]})")
+    conn.close()
+    return 0
+
+
+def reenviar_pendentes(url, token):
+    if not os.path.exists(PENDENTES):
+        return
+    try:
+        pend = json.load(open(PENDENTES, encoding="utf-8"))
+    except Exception:
+        return
+    restantes = []
+    for r in pend:
+        try:
+            enviar(url, token, {"pedido_resultado": r})
+            log(f"resultado pendente do pedido {r['id']} informado")
+        except Exception as e:
+            if "pedido_nao_esta_enviando" in str(e):
+                continue
+            restantes.append(r)
+    if restantes:
+        json.dump(restantes, open(PENDENTES, "w", encoding="utf-8"))
+    else:
+        os.remove(PENDENTES)
+
+
+def informar(url, token, resultado):
+    try:
+        enviar(url, token, {"pedido_resultado": resultado})
+    except Exception as e:
+        log(f"não consegui informar o resultado do pedido {resultado['id']}: {e} (vai tentar de novo na próxima rodada)")
+        pend = []
+        if os.path.exists(PENDENTES):
+            try:
+                pend = json.load(open(PENDENTES, encoding="utf-8"))
+            except Exception:
+                pend = []
+        pend.append(resultado)
+        json.dump(pend, open(PENDENTES, "w", encoding="utf-8"))
+
+
+def atualizar_vendedores(cfg, conn, url, token):
+    """Uma vez por hora, envia a lista de vendedores do Automatiza (para o atendente escolher o nome na revisão)."""
+    if os.path.exists(VENDEDORES_MARCA) and time.time() - os.path.getmtime(VENDEDORES_MARCA) < 3600:
+        return
+    cur = conn.cursor()
+    cur.execute("select Id, Nome, Atividade, CodigoFilial from view_botvendas_vendedores")
+    lista = [{"id": r[0], "nome": (r[1] or "").strip(), "atividade": r[2], "filial": r[3]} for r in cur.fetchall()]
+    if lista:
+        enviar(url, token, {"vendedores": lista})
+        open(VENDEDORES_MARCA, "w").write(str(time.time()))
+        log(f"{len(lista)} vendedores atualizados")
+
+
+def main():
+    cfg = configparser.ConfigParser()
+    if not cfg.read(os.path.join(AQUI, "config_pedidos.ini"), encoding="utf-8"):
+        log("config_pedidos.ini não encontrado (copie config_pedidos.ini.exemplo e preencha)")
+        return 2
+    if "--conferir" in sys.argv:
+        return conferir(cfg)
+    url = cfg["supabase"]["url"].rstrip("/") + "/functions/v1/wa-sync-produtos"
+    token = cfg["supabase"]["sync_token"]
+    filial = int(cfg.get("pedidos", "filial", fallback="1"))
+    canal = cfg.get("pedidos", "canal", fallback="BOTFARMANUTRI")
+
+    reenviar_pendentes(url, token)
+    conn = conectar(cfg)
+    try:
+        try:
+            atualizar_vendedores(cfg, conn, url, token)
+        except Exception as e:
+            log(f"vendedores: {e}")
+        pedidos = enviar(url, token, {"pedidos": True}).get("itens", [])
+        for p in pedidos:
+            try:
+                codigo, cliente = gravar(conn, p, filial, canal)
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                log(f"pedido {p['id']}: ERRO {e}")
+                informar(url, token, {"id": p["id"], "ok": False, "erro": str(e)[:400]})
+                continue
+            log(f"pedido {p['id']} gravado no Automatiza: código {codigo}, cliente {cliente}")
+            informar(url, token, {"id": p["id"], "ok": True, "codigo": codigo, "cliente": cliente})
+    finally:
+        conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:
+        log(f"ERRO: {e}")
+        sys.exit(1)

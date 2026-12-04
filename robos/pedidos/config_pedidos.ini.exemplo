@@ -1,0 +1,19 @@
+; Copie para config_pedidos.ini (no mesmo lugar) e preencha. NÃO envie o config_pedidos.ini para o GitHub.
+[mysql]
+host = 192.168.10.25
+port = 3306
+; usuário criado só para este robô (leitura + inserir nas 3 tabelas de pedido de e-commerce)
+user = botfarmaclaude
+password = SENHA
+database = automatiza
+
+[supabase]
+url = https://pfhkysaprroqgfbzrgsr.supabase.co
+; o mesmo valor do segredo SYNC_TOKEN cadastrado nas Edge Functions da Supabase
+sync_token = COLE_AQUI
+
+[pedidos]
+; loja (filial) em que o pedido é gravado no Automatiza; 1 = Matriz (todos os pedidos do BotVendas saem nela)
+filial = 1
+; nome do canal que aparece no Automatiza
+canal = BOTFARMANUTRI

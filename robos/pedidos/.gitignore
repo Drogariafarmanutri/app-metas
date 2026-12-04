@@ -1,0 +1,5 @@
+config_pedidos.ini
+*.log
+resultados_pendentes.json
+vendedores_ultima.txt
+__pycache__/
