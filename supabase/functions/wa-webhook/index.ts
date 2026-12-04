@@ -140,6 +140,35 @@ function textoDa(m: any): string | null {
   }
 }
 
+// Baixa a mídia da Meta (foto, áudio, documento...) e guarda no bucket privado wa-midia.
+// Devolve os campos a gravar na mensagem; em caso de falha devolve {} (a tela mostra o marcador).
+const EXT: Record<string, string> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "audio/ogg": "ogg", "audio/mpeg": "mp3",
+  "audio/mp4": "m4a", "audio/aac": "aac", "audio/amr": "amr", "video/mp4": "mp4", "application/pdf": "pdf",
+};
+async function baixarMidia(m: any): Promise<Record<string, string | null>> {
+  const info = m[m.type];
+  if (!info?.id || !WA_TOKEN) return {};
+  try {
+    const meta = await fetch(`https://graph.facebook.com/v21.0/${info.id}`, { headers: { Authorization: `Bearer ${WA_TOKEN}` } });
+    if (!meta.ok) { console.error("midia meta", meta.status, await meta.text()); return {}; }
+    const { url, mime_type } = await meta.json();
+    const arq = await fetch(url, { headers: { Authorization: `Bearer ${WA_TOKEN}` } });
+    if (!arq.ok) { console.error("midia download", arq.status); return {}; }
+    const mime = String(mime_type ?? info.mime_type ?? "application/octet-stream").split(";")[0];
+    const bytes = new Uint8Array(await arq.arrayBuffer());
+    if (bytes.length > 20 * 1024 * 1024) return {};
+    const ext = EXT[mime] ?? (info.filename?.split(".").pop() ?? "bin");
+    const path = `${String(m.from).replace(/\D/g, "")}/${m.id.replace(/[^\w.-]/g, "_")}.${ext}`;
+    const { error } = await db.storage.from("wa-midia").upload(path, bytes, { contentType: mime, upsert: true });
+    if (error) { console.error("midia upload", error.message); return {}; }
+    return { midia_path: path, midia_mime: mime, midia_nome: info.filename ?? null };
+  } catch (e) {
+    console.error("midia erro", e);
+    return {};
+  }
+}
+
 async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   const telefone = String(m.from).replace(/\D/g, "");
   const { data: contato } = await db.from("wa_contatos")
@@ -158,6 +187,7 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   const { data: nova } = await db.from("wa_mensagens").upsert({
     conversa_id: conversa.id, wa_id: m.id, direcao: "entrada", origem: "cliente", tipo: m.type,
     texto: textoDa(m), midia_id: m[m.type]?.id ?? null,
+    ...(["image", "audio", "video", "document", "sticker", "voice"].includes(m.type) ? await baixarMidia(m) : {}),
     criado_em: new Date(Number(m.timestamp) * 1000).toISOString(),
   }, { onConflict: "wa_id", ignoreDuplicates: true }).select("id");
   await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
