@@ -23,3 +23,7 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - **Tela do atendente**: página `atendimento/` (mesmo login dos vendedores: código e senha). Abas Fila, Meus e Outros; assumir, devolver à fila, finalizar, respostas rápidas e aviso sonoro de cliente novo na fila.
 - **`wa-send`** agora também recebe `acao` (`assumir`, `devolver`, `finalizar`) e só envia texto se quem chama é o atendente da conversa e ainda está dentro das 24 h da última mensagem do cliente. Depois de mudar o código, é preciso republicar a função no Supabase (o plano gratuito não publica sozinho).
 - Número em produção: +55 38 3223-1139 (os números do BotVendas continuam separados).
+
+## Mídia dos clientes
+- O webhook baixa foto, áudio, vídeo e documento da Meta e guarda no bucket privado `wa-midia` (Supabase Storage); a tela do atendente mostra via link assinado de 1 h. Limite de 20 MB por arquivo.
+- **Retenção:** fotos, áudios e documentos ficam sem prazo. **Vídeos são apagados após 3 dias** pela função `wa-limpeza` (pg_cron, todo dia às 03:00 de Brasília; migração `20261206_whatsapp_limpeza_videos.sql`). Para mudar o prazo, altere `DIAS` na função e (na tela) o texto/contagem em `atendimento/index.html`.
