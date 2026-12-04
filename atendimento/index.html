@@ -272,7 +272,7 @@ function painelHTML() {
     else if (url && mime.startsWith("audio/")) anexo = `<audio controls preload="none" src="${esc(url)}"></audio>`;
     else if (url && mime.startsWith("video/")) anexo = `<video class="foto" controls preload="none" src="${esc(url)}"></video>`;
     else if (url) anexo = `<a href="${esc(url)}" target="_blank" rel="noopener">📎 ${esc(m.midia_nome || "Abrir arquivo")}</a>`;
-    else if (m.tipo === "video" && !m.midia_path && Date.now() - new Date(m.criado_em).getTime() > 3 * 864e5) anexo = `<span class="midia">[vídeo apagado: guardamos vídeos por 3 dias]</span>`;
+    else if (!m.midia_path && ["video","image","audio"].includes(m.tipo) && Date.now() - new Date(m.criado_em).getTime() > (m.tipo === "video" ? 3 : 14) * 864e5) anexo = `<span class="midia">[${m.tipo === "video" ? "vídeo" : m.tipo === "image" ? "foto" : "áudio"} apagado: guardamos ${m.tipo === "video" ? "vídeos por 3 dias" : "fotos e áudios por 14 dias"}]</span>`;
     else if (!m.texto) anexo = `<span class="midia">[${esc(m.tipo)} · abra no WhatsApp para ver]</span>`;
     const conteudo = [anexo, m.texto ? esc(m.texto) : ""].filter(Boolean).join("<br>");
     const st = m.direcao === "saida" ? (m.status_envio === "failed" ? " · não entregue" : m.status_envio === "read" ? " · lida" : m.status_envio === "delivered" ? " · entregue" : "") : "";

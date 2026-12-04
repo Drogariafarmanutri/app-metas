@@ -26,4 +26,4 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 
 ## Mídia dos clientes
 - O webhook baixa foto, áudio, vídeo e documento da Meta e guarda no bucket privado `wa-midia` (Supabase Storage); a tela do atendente mostra via link assinado de 1 h. Limite de 20 MB por arquivo.
-- **Retenção:** fotos, áudios e documentos ficam sem prazo. **Vídeos são apagados após 3 dias** pela função `wa-limpeza` (pg_cron, todo dia às 03:00 de Brasília; migração `20261206_whatsapp_limpeza_videos.sql`). Para mudar o prazo, altere `DIAS` na função e (na tela) o texto/contagem em `atendimento/index.html`.
+- **Retenção:** documentos ficam sem prazo. **Vídeos são apagados após 3 dias; fotos e áudios após 14 dias** pela função `wa-limpeza` (pg_cron, todo dia às 03:00 de Brasília; migração `20261206_whatsapp_limpeza_videos.sql`). Para mudar o prazo, altere `PRAZOS` na função e (na tela) os prazos/textos em `atendimento/index.html`.
