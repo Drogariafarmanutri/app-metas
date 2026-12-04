@@ -66,3 +66,11 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - Código: `supabase/functions/wa-send/ia.ts` (ação `ia_sugerir` do `wa-send`).
 - **Para ativar:** Supabase > Edge Functions > Secrets > criar `ANTHROPIC_API_KEY` (chave da API da Anthropic, criada em console.anthropic.com). Opcional: `IA_MODELO` (padrão `claude-haiku-5-5`, rápido e barato). Sem a chave o botão avisa que a IA não foi ativada.
 - As mensagens da conversa são enviadas à Anthropic para gerar a sugestão.
+
+### Ciclo do pedido depois de gravado (migração `20261213_whatsapp_ciclo_pedido.sql`)
+1. **Gravado no Automatiza** → o robô informa o Supabase. A conversa sai do atendente e vai para a aba **Separação** (setor `separacao`, status fila) e o cliente recebe: "Seu pedido foi enviado para o setor de separação…".
+2. **Cupom finalizado no caixa** (o robô vê `peecUltimo_Evento = pedido_faturado` ou nota emitida no Automatiza, só leitura) → o cliente recebe "…está com o entregador, saindo para a entrega" (ou "pronto para retirada") e a conversa é **encerrada**.
+3. **Pedido cancelado no Automatiza** → o pedido some da tela de atendimento; o cliente **não** é avisado.
+- Cada aviso sai uma única vez (`avisou_separacao_em`, `avisou_saida_em`). Se já passaram 24 h da última mensagem do cliente, o WhatsApp não aceita texto livre: o aviso não sai e o motivo fica em `aviso_erro`.
+- Os textos podem ser trocados em `wa_textos` (chaves `pedido_separacao`, `pedido_saiu_entrega`, `pedido_pronto_retirada`).
+- **Desfazer envio:** enquanto o pedido está *liberado* (o robô ainda não pegou, até 1 minuto), o atendente pode desfazer e corrigir. Depois de gravado, qualquer mudança é no Automatiza.
