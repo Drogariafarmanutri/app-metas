@@ -1,0 +1,65 @@
+// Avisos automáticos ao cliente sobre o pedido (enviados pelo robô de pedidos através da função wa-sync-produtos).
+// Cada aviso é "reservado" no banco antes do envio (avisou_*_em), então nunca sai duas vezes.
+export const TEXTOS: Record<string, string> = {
+  pedido_separacao: "✅ Seu pedido foi enviado para o setor de separação! Assim que o cupom for finalizado no caixa, avisamos por aqui. 💚",
+  pedido_saiu_entrega: "🛵 Seu pedido já foi finalizado e está com o entregador, saindo para a entrega! Obrigado por comprar na Farmanutri. 💚",
+  pedido_pronto_retirada: "✅ Seu pedido foi finalizado e está pronto para retirada na loja. Obrigado por comprar na Farmanutri. 💚",
+};
+const JANELA_MS = (24 * 60 - 5) * 60 * 1000; // o WhatsApp só aceita texto livre até 24 h depois da última mensagem do cliente
+
+export function numeroParaEnvio(tel: string): string {
+  const d = tel.replace(/\D/g, "");
+  return /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+}
+
+export async function textoDoAviso(db: any, chave: string): Promise<string> {
+  const { data } = await db.from("wa_textos").select("texto").eq("chave", chave).maybeSingle();
+  return (data?.texto as string | undefined) || TEXTOS[chave];
+}
+
+export async function enviarAviso(db: any, pedidoId: number, tipo: "separacao" | "saida", waToken: string, chamar: typeof fetch = fetch): Promise<{ ok: boolean; motivo?: string }> {
+  const col = tipo === "separacao" ? "avisou_separacao_em" : "avisou_saida_em";
+  const { data: ped } = await db.from("wa_pedidos").select("id,conversa_id,entrega").eq("id", pedidoId).maybeSingle();
+  if (!ped) return { ok: false, motivo: "pedido_nao_encontrado" };
+  const { data: conv } = await db.from("wa_conversas").select("id,numero_id,ultima_msg_cliente_em,wa_contatos(telefone)").eq("id", ped.conversa_id).maybeSingle();
+  const telefone = conv?.wa_contatos?.telefone as string | undefined;
+  if (!conv || !telefone) return { ok: false, motivo: "conversa_nao_encontrada" };
+
+  const agora = new Date().toISOString();
+  const { data: pegou } = await db.from("wa_pedidos").update({ [col]: agora }).eq("id", pedidoId).is(col, null).select("id");
+  if (!pegou?.length) return { ok: false, motivo: "ja_avisado" };
+  const falhou = async (motivo: string) => { await db.from("wa_pedidos").update({ aviso_erro: `${tipo}: ${motivo}`.slice(0, 200) }).eq("id", pedidoId); return { ok: false, motivo }; };
+
+  if (!conv.ultima_msg_cliente_em || Date.now() - Date.parse(conv.ultima_msg_cliente_em) > JANELA_MS) return falhou("janela_24h");
+  if (!waToken) return falhou("sem_token");
+  const chave = tipo === "separacao" ? "pedido_separacao" : ped.entrega ? "pedido_saiu_entrega" : "pedido_pronto_retirada";
+  const texto = await textoDoAviso(db, chave);
+  const r = await chamar(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), type: "text", text: { body: texto } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("aviso falhou", r.status, JSON.stringify(j)); return falhou(`meta_${r.status}`); }
+  await db.from("wa_mensagens").insert({ conversa_id: conv.id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "text", texto, status_envio: "sent" });
+  await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conv.id);
+  return { ok: true };
+}
+
+// O pedido foi gravado no Automatiza: a conversa vai para a fila SEPARAÇÃO (se ainda estiver aberta) e o cliente é avisado.
+export async function pedidoGravado(db: any, pedidoId: number, waToken: string, chamar: typeof fetch = fetch) {
+  const { data: ped } = await db.from("wa_pedidos").select("conversa_id").eq("id", pedidoId).maybeSingle();
+  if (!ped) return;
+  await db.from("wa_conversas").update({ status: "fila", setor: "separacao", etapa: "encaminhada", vendedor_id: null, ultima_msg_em: new Date().toISOString() })
+    .eq("id", ped.conversa_id).neq("status", "fechada");
+  return enviarAviso(db, pedidoId, "separacao", waToken, chamar);
+}
+
+// O cupom foi finalizado no caixa: avisa que saiu para entrega (ou está pronto para retirada) e encerra o atendimento.
+export async function pedidoFaturado(db: any, pedidoId: number, waToken: string, chamar: typeof fetch = fetch) {
+  const { data: ped } = await db.from("wa_pedidos").select("conversa_id").eq("id", pedidoId).maybeSingle();
+  if (!ped) return;
+  const r = await enviarAviso(db, pedidoId, "saida", waToken, chamar);
+  await db.from("wa_conversas").update({ status: "fechada", vendedor_id: null }).eq("id", ped.conversa_id).neq("status", "fechada");
+  return r;
+}

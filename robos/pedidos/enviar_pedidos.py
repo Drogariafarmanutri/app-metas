@@ -239,6 +239,39 @@ def atualizar_vendedores(cfg, conn, url, token):
         log(f"{len(lista)} vendedores atualizados")
 
 
+def evento_do_pedido(situacao, ultimo_evento, notas):
+    """O que aconteceu com o pedido no Automatiza: cancelado, faturado (cupom finalizado no caixa), entregue, ou nada ainda."""
+    if situacao == "CANCELADO" or ultimo_evento == "pedido_cancelado":
+        return "cancelado"
+    if ultimo_evento == "pedido_entregue":
+        return "entregue"
+    if ultimo_evento == "pedido_faturado" or situacao == "CONCLUIDO" or (notas or 0) > 0:
+        return "faturado"
+    return None
+
+
+def acompanhar(conn, url, token, filial, canal):
+    """Só lê o Automatiza: vê se os pedidos já gravados foram faturados (cupom finalizado) ou cancelados e avisa o Supabase."""
+    itens = enviar(url, token, {"acompanhar": True}).get("itens", [])
+    codigos = [int(i["automatiza_codigo"]) for i in itens if i.get("automatiza_codigo") is not None]
+    if not codigos:
+        return
+    cur = conn.cursor()
+    cur.execute("select p.Codigo, p.Situacao, p.peecUltimo_Evento, "
+                "(select count(*) from nota n where n.Codigo_Pedido_Ecommerce = p.Codigo and n.filiCodigo_Pedido_Ecommerce = p.filiCodigo) "
+                "from pedido_ecommerce p where p.filiCodigo = %s and p.peecCanal = %s and p.Codigo in (" + ",".join(["%s"] * len(codigos)) + ")",
+                [filial, canal] + codigos)
+    estado = {int(r[0]): (r[1], r[2], r[3]) for r in cur.fetchall()}
+    for i in itens:
+        cod = i.get("automatiza_codigo")
+        if cod is None or int(cod) not in estado:
+            continue
+        evento = evento_do_pedido(*estado[int(cod)])
+        if evento:
+            enviar(url, token, {"pedido_andamento": {"id": i["id"], "evento": evento}})
+            log(f"pedido {i['id']} (Automatiza {cod}): {evento}")
+
+
 def main():
     cfg = configparser.ConfigParser()
     if not cfg.read(os.path.join(AQUI, "config_pedidos.ini"), encoding="utf-8"):
@@ -270,6 +303,10 @@ def main():
                 continue
             log(f"pedido {p['id']} gravado no Automatiza: código {codigo}, cliente {cliente}")
             informar(url, token, {"id": p["id"], "ok": True, "codigo": codigo, "cliente": cliente})
+        try:
+            acompanhar(conn, url, token, filial, canal)
+        except Exception as e:
+            log(f"acompanhamento: {e}")
     finally:
         conn.close()
     return 0

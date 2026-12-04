@@ -33,3 +33,6 @@ Se o Automatiza não criar a pré-venda para o canal novo, me avise: dá para tr
 
 ## Quem aparece como vendedor
 A lista vem da view `view_botvendas_vendedores` (vendedores, caixas e gerentes). Quem tem outro cargo mas pode vender (ex.: diretoria) entra pela linha `vendedores_extras` do `config_pedidos.ini` (códigos do Automatiza separados por vírgula, ex.: `vendedores_extras = 3`). A lista é reenviada a cada hora.
+
+## Acompanhamento (a cada execução)
+Depois de gravar os pedidos novos, o robô só **lê** o Automatiza para ver se os pedidos já gravados foram faturados (cupom finalizado) ou cancelados e avisa o Supabase, que manda as mensagens ao cliente. Não precisa de nenhuma permissão a mais.

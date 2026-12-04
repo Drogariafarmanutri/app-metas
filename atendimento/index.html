@@ -51,6 +51,7 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .etq{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--gelo);color:var(--azul-escuro);margin-left:4px}
 .etq.espera{background:var(--amarelo);color:var(--tinta)}
 
+
 .painel{display:flex;flex-direction:column;min-width:0;min-height:0}
 .painel .cab{background:#fff;border-bottom:1px solid var(--borda);padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .painel .cab .quem{flex:1;min-width:140px}
@@ -282,14 +283,14 @@ const CAMPOS_PED = { itens: "pelo menos 1 produto", pagamento: "a forma de pagam
 const msgErro = (e) => (e.message === "pedido_incompleto" ? `Falta preencher: ${CAMPOS_PED[e.detalhe] || e.detalhe}.` : ERROS[e.message]) || "Não deu certo. Confira a internet e tente de novo.";
 
 // ---------------------------------------------------------------- tela
-const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" : a === "meus" ? minhas(c) : c.status === "bot" || (c.status === "atendendo" && !minhas(c))));
+const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" && c.setor !== "separacao" : a === "sep" ? c.status === "fila" && c.setor === "separacao" : a === "meus" ? minhas(c) : c.status === "bot" || (c.status === "atendendo" && !minhas(c))));
 const atual = () => S.conversas.find((c) => c.id === S.aberta) || null;
 
 function desenhar() {
   const foco = document.activeElement?.id;
   const rasc = document.getElementById("texto")?.value;
   if (S.aberta && rasc != null) S.rascunhos[S.aberta] = rasc;
-  const nFila = porAba("fila").length, nMeus = porAba("meus").length, nBot = porAba("bot").length;
+  const nFila = porAba("fila").length, nMeus = porAba("meus").length, nBot = porAba("bot").length, nSep = porAba("sep").length;
   const lista = porAba(S.aba);
   raiz.innerHTML = `
   <div class="app ${S.aberta ? "com-conversa" : ""}">
@@ -299,10 +300,11 @@ function desenhar() {
         <button type="button" id="b-sair">Sair</button></div></div>
       <div class="abas" role="tablist">
         <button role="tab" data-aba="fila" aria-selected="${S.aba === "fila"}">Fila<span class="n ${nFila ? "alerta" : ""}">${nFila}</span></button>
+        <button role="tab" data-aba="sep" aria-selected="${S.aba === "sep"}">Separação<span class="n ${nSep ? "alerta" : ""}">${nSep}</span></button>
         <button role="tab" data-aba="meus" aria-selected="${S.aba === "meus"}">Meus<span class="n">${nMeus}</span></button>
         <button role="tab" data-aba="bot" aria-selected="${S.aba === "bot"}">Outros<span class="n">${nBot}</span></button>
       </div>
-      <div class="lista">${lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "meus" ? "Você não está atendendo ninguém." : "Nenhuma conversa com o robô ou com outro atendente."}</div>`}</div>
+      <div class="lista">${lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "sep" ? "Nenhum pedido esperando separação." : S.aba === "meus" ? "Você não está atendendo ninguém." : "Nenhuma conversa com o robô ou com outro atendente."}</div>`}</div>
     </section>
     <section class="painel" aria-label="Conversa">${painelHTML()}</section>
   </div>`;
@@ -314,10 +316,11 @@ function desenhar() {
 }
 function itemHTML(c) {
   const espera = c.status === "fila" ? `<span class="etq espera">espera ${ha(c.ultima_msg_cliente_em || c.ultima_msg_em)}</span>` : "";
+  const sep = c.status === "fila" && c.setor === "separacao" ? `<span class="etq">separação</span>` : "";
   const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" && !minhas(c) ? `<span class="etq">outro atendente</span>` : "";
   return `<button class="item" data-id="${c.id}" ${c.id === S.aberta ? 'aria-current="true"' : ""}>
     <div class="l1"><span>${esc(nomeDe(c))}</span><span>${ha(c.ultima_msg_em)}</span></div>
-    <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${espera}${quem}</div></button>`;
+    <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${espera}${sep}${quem}</div></button>`;
 }
 function painelHTML() {
   const c = atual();
@@ -371,6 +374,7 @@ function painelHTML() {
 // ---------------------------------------------------------------- pedido (revisão antes de ir para o Automatiza)
 const FRETES = [3, 5, 7, 10];
 const FORMAS = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
+const statusPed = (p) => p.status === "enviado" && p.fase === "faturado" ? "cupom finalizado, saiu para entrega" : p.status === "enviado" && p.fase === "entregue" ? "entregue" : p.status === "enviado" ? "gravado no Automatiza, em separação" : STATUS_PED[p.status] || p.status;
 const STATUS_PED = { aguardando: "aguardando revisão", liberado: "liberado, o robô grava em instantes", enviando: "enviando ao Automatiza…", enviado: "gravado no Automatiza", erro: "erro ao enviar" };
 const vend = () => (S.meuCodigo && S.vendedores.some((v) => v.id === S.meuCodigo) ? S.meuCodigo : Number(localStorage.getItem("vendedor_id") || 0) || "");
 const val = (p, k, padrao = "") => { const d = S.edit[p.id]; return d && d[k] !== undefined ? d[k] : (p[k] ?? padrao); };
@@ -394,7 +398,7 @@ function pedidoHTML(c) {
     const pag = val(p, "pagamento", "");
     const vendSel = String(val(p, "vendedor_id", "") || vend());
     return `<details class="pedido ${p.status === "enviado" ? "ok" : p.status === "erro" ? "falha" : ""}" data-ped="${p.id}" ${aberto ? "open" : ""}>
-      <summary>🛒 Pedido ${S.pedidos.length - n} · ${esc(STATUS_PED[p.status] || p.status)} · <span id="ped-total-${p.id}">${brl(totalPedido(p))}</span></summary>
+      <summary>🛒 Pedido ${S.pedidos.length - n} · ${esc(statusPed(p))} · <span id="ped-total-${p.id}">${brl(totalPedido(p))}</span></summary>
       <div class="ped-corpo">
         ${p.erro ? `<p class="ped-erro">⚠️ ${esc(p.erro)}</p>` : ""}
         ${p.status === "enviado" ? `<p class="ped-ok">✅ Gravado no Automatiza: pedido nº ${esc(p.automatiza_codigo)} (cliente ${esc(p.cliente_codigo)}).</p>` : ""}
@@ -412,6 +416,7 @@ function pedidoHTML(c) {
           <label>Vendedor<select data-ped-campo="vendedor_id" ${dis}><option value="">Escolha seu nome…</option>${S.vendedores.map((v) => `<option value="${v.id}" ${String(v.id) === vendSel ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label>
         </div>
         <p class="ped-total">Total: <span id="ped-total2-${p.id}">${brl(totalPedido(p))}</span> <small>(produtos + frete)</small></p>
+        ${dono && p.status === "liberado" ? `<div class="ped-acoes"><button type="button" class="sec" data-ped-acao="reabrir" data-pid="${p.id}">Desfazer envio</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div><p class="ped-cli">Se o robô ainda não gravou, dá para desfazer e corrigir o pedido.</p>` : ""}
         ${ed ? `<div class="ped-acoes"><button type="button" class="primario" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
       </div></details>`;
   }).join("");
@@ -535,7 +540,7 @@ raiz.addEventListener("click", async (ev) => {
     if (acao === "pedido_cancelar" && !confirm("Cancelar este pedido? Ele não será enviado ao Automatiza.")) return;
     if (acao === "pedido_liberar" && !confirm("Enviar este pedido ao Automatiza? Confira o frete e o vendedor.")) return;
     return executar({ conversa_id: S.aberta, pedido_id: pid, acao, dados: dadosPedido(p) }, () => {
-      delete S.edit[pid]; toast(acao === "pedido_liberar" ? "Pedido liberado: o robô grava no Automatiza em até 1 minuto." : acao === "pedido_salvar" ? "Pedido salvo." : "Pedido cancelado.");
+      delete S.edit[pid]; toast(acao === "pedido_liberar" ? "Pedido liberado: o robô grava no Automatiza em até 1 minuto." : acao === "pedido_salvar" ? "Pedido salvo." : acao === "pedido_reabrir" ? "Pedido voltou para revisão." : "Pedido cancelado.");
     });
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }

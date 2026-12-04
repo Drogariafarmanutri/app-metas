@@ -2,7 +2,7 @@
 // Segredo: WA_TOKEN (token permanente da Meta).
 // Corpo: { conversa_id, acao: "assumir" | "assumir_robo" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
-//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
+//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sugerirResposta } from "./ia.ts";
 
@@ -30,6 +30,11 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
 
   if (acao === "pedido_cancelar") {
     const { data: l } = await db.from("wa_pedidos").update({ status: "cancelado", atualizado_em: agora }).eq("id", pedidoId).in("status", ["aguardando", "erro", "liberado"]).select("id");
+    return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
+  }
+  if (acao === "pedido_reabrir") {
+    // Desfaz a liberação enquanto o robô ainda não pegou o pedido (o filtro por status decide a corrida).
+    const { data: l } = await db.from("wa_pedidos").update({ status: "aguardando", liberado_por: null, atualizado_em: agora }).eq("id", pedidoId).eq("status", "liberado").select("id");
     return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
   }
   if (acao !== "pedido_salvar" && acao !== "pedido_liberar") return { status: 400, corpo: { error: "acao_invalida" } };

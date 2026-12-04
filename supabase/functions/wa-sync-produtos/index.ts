@@ -2,13 +2,16 @@
 // Segredo: SYNC_TOKEN (o mesmo configurado no robô, enviado no cabeçalho x-sync-token).
 // Fotos: { hashes: true, apos } (lista o que já está guardado)  ou  { fotos: [{ product_id, hash, jpg }] } (grava até 20).
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
-//   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado; { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
+//   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado (e avisa o cliente: enviado para separação);
+//   { acompanhar: true } lista os pedidos gravados sem desfecho; { pedido_andamento: { id, evento: faturado|entregue|cancelado } } (faturado: avisa saída p/ entrega e encerra a conversa); { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
 // Corpo: { rodada, itens: [...] }  (lote de produtos)   ou   { rodada, fim: true, total }  (encerra a rodada).
 // No fim, apaga os produtos que não vieram nesta rodada (deixaram de existir no Automatiza) — mas só se
 // chegaram pelo menos 99% do total anunciado, para uma rodada incompleta nunca esvaziar o catálogo.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { pedidoFaturado, pedidoGravado } from "./avisos.ts";
 
 const TOKEN = Deno.env.get("SYNC_TOKEN") ?? "";
+const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
 function igual(a: string, b: string): boolean {
@@ -43,7 +46,25 @@ Deno.serve(async (req: Request) => {
       ? { status: "enviado", automatiza_codigo: num(r.codigo), cliente_codigo: num(r.cliente), enviado_em: new Date().toISOString(), erro: null, atualizado_em: new Date().toISOString() }
       : { status: "erro", erro: String(r.erro ?? "erro").slice(0, 500), atualizado_em: new Date().toISOString() };
     const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", id).eq("status", "enviando").select("id");
-    return l?.length ? resp(200, { ok: true }) : resp(409, { erro: "pedido_nao_esta_enviando" });
+    if (!l?.length) return resp(409, { erro: "pedido_nao_esta_enviando" });
+    // O pedido já está gravado: um problema no aviso ao cliente nunca pode desfazer nem travar isso.
+    if (r.ok) { try { await pedidoGravado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de separação", String(e)); } }
+    return resp(200, { ok: true });
+  }
+  // Acompanhamento: o robô pergunta quais pedidos gravados ainda não tiveram desfecho e informa o que viu no Automatiza.
+  if (corpo.acompanhar) {
+    const desde = new Date(Date.now() - 3 * 86400000).toISOString();
+    const { data } = await db.from("wa_pedidos").select("id,automatiza_codigo").eq("status", "enviado").is("fase", null).gte("enviado_em", desde).not("automatiza_codigo", "is", null).order("id").limit(100);
+    return resp(200, { itens: data ?? [] });
+  }
+  if (corpo.pedido_andamento) {
+    const a = corpo.pedido_andamento, id = Number(a.id), evento = String(a.evento ?? "");
+    if (!Number.isFinite(id) || !["faturado", "entregue", "cancelado"].includes(evento)) return resp(400, { erro: "andamento" });
+    const upd = evento === "cancelado" ? { status: "cancelado", fase: "cancelado" } : { fase: evento };
+    const { data: l } = await db.from("wa_pedidos").update({ ...upd, atualizado_em: new Date().toISOString() }).eq("id", id).eq("status", "enviado").is("fase", null).select("id");
+    if (!l?.length) return resp(200, { ok: true, ignorado: true });
+    if (evento !== "cancelado") { try { await pedidoFaturado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de saída", String(e)); } }
+    return resp(200, { ok: true });
   }
   if (Array.isArray(corpo.vendedores)) {
     const linhas = corpo.vendedores.map((v: any) => ({ id: Number(v.id), nome: String(v.nome ?? "").slice(0, 100), atividade: v.atividade ? String(v.atividade).slice(0, 30) : null, filial: num(v.filial), atualizado_em: new Date().toISOString() }))
