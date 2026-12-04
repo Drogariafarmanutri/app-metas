@@ -17,7 +17,7 @@ create table if not exists wa_produtos (
   atualizado_em timestamptz not null default now(),
   primary key (product_id, shop_id)
 );
-create index if not exists wa_produtos_busca_idx on wa_produtos using gin (busca extensions.gin_trgm_ops);
+create index if not exists wa_produtos_busca_idx on wa_produtos using gin (busca gin_trgm_ops);
 create index if not exists wa_produtos_ean_idx on wa_produtos (ean);
 
 alter table wa_produtos enable row level security;
