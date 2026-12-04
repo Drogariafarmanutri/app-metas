@@ -301,7 +301,7 @@ function desenhar() {
   if (m) m.scrollTop = m.scrollHeight;
   const t = document.getElementById("texto");
   if (foco === "q-prod") { const qp = document.getElementById("q-prod"); if (qp) { qp.focus(); qp.setSelectionRange(qp.value.length, qp.value.length); } }
-  if (t) { t.value = S.rascunhos[S.aberta] || ""; if (foco === "texto") { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+  if (t) { t.value = S.rascunhos[S.aberta] || ""; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; if (foco === "texto") { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
 }
 function itemHTML(c) {
   const espera = c.status === "fila" ? `<span class="etq espera">espera ${ha(c.ultima_msg_cliente_em || c.ultima_msg_em)}</span>` : "";
