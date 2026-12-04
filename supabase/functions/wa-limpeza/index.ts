@@ -1,8 +1,8 @@
-// Limpeza diária: apaga do Storage vídeos com mais de 3 dias e fotos/áudios com mais de 14 dias (documentos ficam).
+// Limpeza diária: apaga do Storage vídeos com mais de 3 dias e fotos, áudios e documentos com mais de 14 dias.
 // Chamada todo dia pelo pg_cron (ver migração 20261206_whatsapp_limpeza_videos.sql). Exige JWT do Supabase.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const PRAZOS: Record<string, number> = { video: 3, image: 14, audio: 14 }; // dias por tipo de mensagem
+const PRAZOS: Record<string, number> = { video: 3, image: 14, audio: 14, document: 14 }; // dias por tipo de mensagem
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
 Deno.serve(async () => {
