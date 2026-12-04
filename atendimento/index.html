@@ -241,6 +241,8 @@ async function carregarPedidos() {
 async function carregarVendedores() {
   const { data } = await sb.from("wa_vendedores").select("id,nome,atividade,filial").order("nome");
   S.vendedores = data || [];
+  // O código do atendente no app de metas é o mesmo código do vendedor no Automatiza.
+  try { const { data: eu } = await sb.from("vendedores").select("codigo").eq("user_id", S.eu).maybeSingle(); S.meuCodigo = eu?.codigo ?? null; } catch (e) { S.meuCodigo = null; }
 }
 async function carregarRapidas() {
   const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores").order("atalho");
@@ -369,7 +371,7 @@ function painelHTML() {
 const FRETES = [3, 5, 7, 10];
 const FORMAS = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
 const STATUS_PED = { aguardando: "aguardando revisão", liberado: "liberado, o robô grava em instantes", enviando: "enviando ao Automatiza…", enviado: "gravado no Automatiza", erro: "erro ao enviar" };
-const vend = () => Number(localStorage.getItem("vendedor_id") || 0) || "";
+const vend = () => (S.meuCodigo && S.vendedores.some((v) => v.id === S.meuCodigo) ? S.meuCodigo : Number(localStorage.getItem("vendedor_id") || 0) || "");
 const val = (p, k, padrao = "") => { const d = S.edit[p.id]; return d && d[k] !== undefined ? d[k] : (p[k] ?? padrao); };
 const qtd = (p, i) => { const d = S.edit[p.id]; return d && d["q" + i.id] !== undefined ? Number(d["q" + i.id]) || 0 : i.q; };
 function totalPedido(p) {
