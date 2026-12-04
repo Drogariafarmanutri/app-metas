@@ -30,3 +30,6 @@ Se o Automatiza não criar a pré-venda para o canal novo, me avise: dá para tr
 - Tudo é gravado numa transação: ou entram cabeçalho, itens e pagamento, ou nada.
 - O `config_pedidos.ini` tem senha: fica só no servidor e não vai para o GitHub.
 - O resultado de cada rodada fica em `enviar_pedidos.log`.
+
+## Quem aparece como vendedor
+A lista vem da view `view_botvendas_vendedores` (vendedores, caixas e gerentes). Quem tem outro cargo mas pode vender (ex.: diretoria) entra pela linha `vendedores_extras` do `config_pedidos.ini` (códigos do Automatiza separados por vírgula, ex.: `vendedores_extras = 3`). A lista é reenviada a cada hora.
