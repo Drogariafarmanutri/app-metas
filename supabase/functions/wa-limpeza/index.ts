@@ -10,7 +10,7 @@ Deno.serve(async () => {
   for (const [tipo, dias] of Object.entries(PRAZOS)) {
     const limite = new Date(Date.now() - dias * 24 * 3600 * 1000).toISOString();
     const { data, error } = await db.from("wa_mensagens").select("id, midia_path")
-      .eq("tipo", tipo).not("midia_path", "is", null).lt("criado_em", limite).limit(200);
+      .eq("tipo", tipo).not("midia_path", "is", null).not("midia_path", "like", "produto/%").lt("criado_em", limite).limit(200);
     if (error) { console.error("limpeza consulta", tipo, error.message); continue; }
     const itens = data ?? [];
     if (!itens.length) continue;
