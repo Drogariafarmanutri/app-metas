@@ -20,8 +20,12 @@ const TEXTOS_PADRAO: Record<string, string> = {
   invalida: "Não entendi. Digite um número de 1 a 5.",
   preco_pergunta: "Qual produto você procura?\nDigite o *nome* (ex.: dipirona 1g) ou o *código de barras*.\n\nPara voltar ao início digite *menu*; para falar com uma pessoa, *atendente*.",
   preco_nao_achou: "Não encontrei esse produto. Confira o nome ou digite o código de barras.\n\nPara falar com uma pessoa digite *atendente*; para voltar ao início, *menu*.",
-  preco_rodape: "Para ver a *foto*, digite o nome completo do produto. Para *comprar*, digite *atendente*. Quer consultar outro produto? É só digitar o nome. Digite *menu* para voltar ao início.",
-  preco_rodape_unico: "Para *comprar*, digite *atendente*. Quer consultar outro produto? É só digitar o nome. Digite *menu* para voltar ao início.",
+  preco_rodape: "Para ver a *foto*, digite o *código* do produto (ex.: 54166). Para pôr no carrinho: *add código* (ex.: add 54166). Veja seus itens com *carrinho*. Outro produto? É só digitar o nome. *menu* volta ao início.",
+  preco_rodape_unico: "Para pôr no carrinho digite *add* (ou *add 2* para 2 unidades). *carrinho* mostra seus itens e *finalizar* envia o pedido ao atendente. Outro produto? É só digitar o nome. *menu* volta ao início.",
+  carrinho_vazio: "Seu carrinho está vazio. Digite o nome de um produto para começar. 🛒",
+  carrinho_rodape: "Digite o nome de outro produto para continuar, *remover 1* para tirar o item 1, *limpar* para esvaziar ou *finalizar* para enviar o pedido ao atendente.",
+  carrinho_finalizado: "Pedido enviado! 🛒 Um atendente vai confirmar a disponibilidade, o endereço e a forma de pagamento. Os valores são os do nosso catálogo e podem ser ajustados na confirmação.",
+  carrinho_ajuda: "Para pôr um produto no carrinho, primeiro consulte o produto e depois digite *add* (ou *add código*, ex.: add 54166; *add 54166 2* para 2 unidades).",
   preco_erro: "Não consegui consultar agora. Digite *atendente* para falar com uma pessoa.",
 };
 
@@ -96,7 +100,7 @@ function itemTexto(p: Produto): string {
   const preco = p.preco == null || p.preco <= 0 ? "valor: consulte um atendente"
     : p.promo != null ? `de ${brl(p.preco)} por *${brl(p.promo)}*` : `*${brl(p.preco)}*`;
   const disp = p.estoque > 0 ? "✅ disponível" : "⛔ sem estoque no momento";
-  return `*${p.titulo}*\n${preco} · ${disp}${p.receita ? "\n⚠️ Venda mediante apresentação de receita." : ""}`;
+  return `*${p.titulo}* (cód. ${p.id})\n${preco} · ${disp}${p.receita ? "\n⚠️ Venda mediante apresentação de receita." : ""}`;
 }
 function montarRespostaPreco(prods: Produto[], t: Record<string, string>): { texto: string; fotoId: number | null } {
   if (!prods.length) return { texto: t.preco_nao_achou, fotoId: null };
@@ -105,6 +109,53 @@ function montarRespostaPreco(prods: Produto[], t: Record<string, string>): { tex
   const mais = prods.length > 5 ? "\n\nHá mais produtos parecidos: digite mais detalhes (marca ou dosagem) para refinar." : "";
   const cab = prods.length > 5 ? "Encontrei vários produtos, estes são os principais:" : `Encontrei ${prods.length} produtos:`;
   return { texto: `${cab}\n\n${lista}${mais}\n\n${t.preco_rodape}`, fotoId: null };
+}
+
+// ----- carrinho -----
+type ItemCarrinho = { id: number; t: string; p: number; q: number; r?: boolean };
+type Comando = { cmd: "add"; codigo: number | null; qtd: number; erro?: boolean } | { cmd: "carrinho" | "limpar" | "finalizar" } | { cmd: "remover"; n: number };
+// Só reconhece a mensagem inteira como comando, para nome de produto ("limpar pele") não virar comando.
+function comandoDoTexto(texto: string): Comando | null {
+  const n = normalizar(texto).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(ver |meu )?carrinho$/.test(n)) return { cmd: "carrinho" };
+  if (/^(limpar|esvaziar)( carrinho)?$/.test(n)) return { cmd: "limpar" };
+  if (/^(finalizar|fechar|concluir|encerrar)( pedido| compra| carrinho)?$/.test(n)) return { cmd: "finalizar" };
+  const rm = n.match(/^(remover|tirar|excluir|retirar) (\d{1,2})$/);
+  if (rm) return { cmd: "remover", n: Number(rm[2]) };
+  const ad = n.match(/^(add|adicionar|adiciona|incluir|colocar)((?: \d+){0,2})$/);
+  if (ad) {
+    const nums = ad[2].trim() ? ad[2].trim().split(" ").map(Number) : [];
+    let codigo: number | null = null, qtd = 1;
+    if (nums.length && nums[0] >= 100) { codigo = nums[0]; if (nums.length > 1) qtd = nums[1]; }
+    else if (nums.length === 1) qtd = nums[0];
+    else if (nums.length > 1) return { cmd: "add", codigo: null, qtd: 1, erro: true };
+    if (!Number.isInteger(qtd) || qtd < 1 || qtd > 99) return { cmd: "add", codigo, qtd: 1, erro: true };
+    return { cmd: "add", codigo, qtd };
+  }
+  if (/^(add|adicionar|adiciona|incluir|colocar) /.test(n)) return { cmd: "add", codigo: null, qtd: 1, erro: true };
+  return null;
+}
+const centavos = (v: number) => Math.round(v * 100);
+function totalCarrinho(c: ItemCarrinho[]): number { return c.reduce((a, i) => a + centavos(i.p) * i.q, 0) / 100; }
+function adicionarAoCarrinho(c: ItemCarrinho[], novo: ItemCarrinho): ItemCarrinho[] | null {
+  const out = c.map((i) => ({ ...i }));
+  const ex = out.find((i) => i.id === novo.id);
+  if (ex) ex.q = Math.min(99, ex.q + novo.q);
+  else { if (out.length >= 30) return null; out.push({ ...novo }); }
+  return out;
+}
+function linhasCarrinho(c: ItemCarrinho[]): string {
+  return c.map((i, k) => `${k + 1}) ${i.q}x ${i.t} (cód. ${i.id}) — ${brl(i.p)} = ${brl(centavos(i.p) * i.q / 100)}${i.r ? " ⚠️ exige receita" : ""}`).join("\n");
+}
+function textoCarrinho(c: ItemCarrinho[]): string {
+  return `🛒 *Seu carrinho*\n${linhasCarrinho(c)}\n\n*Total: ${brl(totalCarrinho(c))}*`;
+}
+function textoPedido(c: ItemCarrinho[]): string {
+  return `🛒 *Pedido do cliente*\n${linhasCarrinho(c)}\n\n*Total: ${brl(totalCarrinho(c))}*\n(valores do catálogo no momento da escolha; confirmar disponibilidade e preço)`;
+}
+function precoDoCarrinho(p: Produto): number | null {
+  const v = p.promo ?? p.preco;
+  return v != null && v > 0 ? v : null;
 }
 // </preco-puro>
 
@@ -129,16 +180,67 @@ async function enviarFoto(conversaId: number, numeroId: string, para: string, pr
 }
 
 // Consulta o catálogo (wa_produtos, copiado do Automatiza pelo robô) e responde preço, disponibilidade e foto.
-async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string) {
-  await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
-  let q = db.from("wa_produtos").select("product_id,shop_id,titulo,preco,preco_promo,estoque,receita");
+const COLS = "product_id,shop_id,titulo,preco,preco_promo,estoque,receita";
+async function buscarProdutos(consulta: string): Promise<Produto[] | null> {
+  let q = db.from("wa_produtos").select(COLS);
   if (/^\d{8,14}$/.test(consulta)) q = q.eq("ean", consulta);
-  else for (const w of consulta.split(" ")) q = q.ilike("busca", `%${w.replace(/[%_\\]/g, "\\$&")}%`);
+  else if (/^\d{3,7}$/.test(consulta)) {
+    // código do produto (o mesmo do Automatiza); se não existir, cai para a busca por nome
+    const { data: porCodigo } = await db.from("wa_produtos").select(COLS).eq("product_id", Number(consulta));
+    if (porCodigo?.length) return agrupar(porCodigo as Linha[]);
+    for (const w of consulta.split(" ")) q = q.ilike("busca", `%${w}%`);
+  } else for (const w of consulta.split(" ")) q = q.ilike("busca", `%${w.replace(/[%_\\]/g, "\\$&")}%`);
   const { data, error } = await q.order("titulo").limit(480);
-  if (error) { console.error("consulta de preço", error.message); await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
-  const r = montarRespostaPreco(agrupar((data ?? []) as Linha[]), textos);
+  if (error) { console.error("consulta de preço", error.message); return null; }
+  return agrupar((data ?? []) as Linha[]);
+}
+
+type Contexto = { atual?: number | null; carrinho?: ItemCarrinho[] };
+const gravarContexto = (conversaId: number, ctx: Contexto) => db.from("wa_conversas").update({ contexto: ctx }).eq("id", conversaId);
+
+async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string, ctx: Contexto) {
+  await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
+  const prods = await buscarProdutos(consulta);
+  if (prods === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
+  const r = montarRespostaPreco(prods, textos);
+  await gravarContexto(conversaId, { ...ctx, atual: prods.length === 1 ? prods[0].id : null }); // "add" sem código usa o último produto único mostrado
   if (r.fotoId != null && await enviarFoto(conversaId, numeroId, telefone, r.fotoId, r.texto)) return;
   await enviarTexto(conversaId, numeroId, telefone, r.texto);
+}
+
+async function tratarComando(c: Comando, conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, ctx: Contexto, finalizar: () => Promise<void>) {
+  const carrinho = ctx.carrinho ?? [];
+  const dizer = (x: string) => enviarTexto(conversaId, numeroId, telefone, x);
+  const mostrar = () => dizer(carrinho.length ? textoCarrinho(carrinho) + "\n\n" + textos.carrinho_rodape : textos.carrinho_vazio);
+  switch (c.cmd) {
+    case "carrinho": await mostrar(); return;
+    case "limpar": await gravarContexto(conversaId, { ...ctx, carrinho: [] }); await dizer(textos.carrinho_vazio); return;
+    case "finalizar":
+      if (!carrinho.length) { await dizer(textos.carrinho_vazio); return; }
+      await finalizar(); return;
+    case "remover": {
+      if (c.n < 1 || c.n > carrinho.length) { await dizer("Não achei esse item. Digite *carrinho* para ver os números."); return; }
+      const novo = carrinho.filter((_, k) => k !== c.n - 1);
+      await gravarContexto(conversaId, { ...ctx, carrinho: novo });
+      await dizer(novo.length ? textoCarrinho(novo) + "\n\n" + textos.carrinho_rodape : textos.carrinho_vazio);
+      return;
+    }
+    case "add": {
+      const id = c.codigo ?? ctx.atual ?? null;
+      if (c.erro || id == null) { await dizer(textos.carrinho_ajuda); return; }
+      const { data: linhas } = await db.from("wa_produtos").select(COLS).eq("product_id", id);
+      const p = agrupar((linhas ?? []) as Linha[]).find((x) => x.id === id);
+      if (!p) { await dizer("Não achei o produto de código " + id + ". Confira o código ou digite o nome do produto."); return; }
+      const preco = precoDoCarrinho(p);
+      if (preco == null) { await dizer("Esse produto está sem valor no catálogo. Digite *atendente* para consultar com uma pessoa."); return; }
+      if (p.estoque <= 0) { await dizer(`⛔ *${p.titulo}* está sem estoque no momento, por isso não entrou no carrinho. Digite outro produto ou *atendente*.`); return; }
+      const novo = adicionarAoCarrinho(carrinho, { id: p.id, t: p.titulo, p: preco, q: c.qtd, r: p.receita });
+      if (!novo) { await dizer("Seu carrinho chegou ao limite de itens. Digite *finalizar* para enviar o pedido."); return; }
+      await gravarContexto(conversaId, { ...ctx, atual: p.id, carrinho: novo });
+      await dizer(`✅ Adicionado: ${c.qtd}x *${p.titulo}* — ${brl(preco)} cada.\n\n` + textoCarrinho(novo) + "\n\n" + textos.carrinho_rodape);
+      return;
+    }
+  }
 }
 
 function opcaoDoMenu(texto: string | null): string | null {
@@ -159,12 +261,29 @@ async function encaminhar(conversaId: number, numeroId: string, telefone: string
   await enviarTexto(conversaId, numeroId, telefone, msg);
 }
 
-async function triagem(conversa: { id: number; status: string; etapa: string }, numeroId: string, telefone: string, nome: string | null, m: any) {
+async function triagem(conversa: { id: number; status: string; etapa: string; contexto?: Contexto | null }, numeroId: string, telefone: string, nome: string | null, m: any) {
   if (conversa.status !== "bot") return; // já está na fila ou com vendedor: o bot não interfere
   const textos = await carregarTextos();
   const vars = { nome: nome ?? "", abre: textos.abre, fecha: textos.fecha };
   const t = textoDa(m);
   const cumprimento = preencher(textos.saudacao, vars).replace(/\s+!/, "!");
+
+  const ctx: Contexto = conversa.contexto ?? {};
+  // Ao passar para uma pessoa, leva o carrinho junto (aparece como mensagem do robô no histórico).
+  const passarParaPessoa = async () => {
+    const carrinho = ctx.carrinho ?? [];
+    if (carrinho.length) {
+      await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho));
+      await gravarContexto(conversa.id, { ...ctx, carrinho: [] });
+    }
+    await encaminhar(conversa.id, numeroId, telefone, textos, vars);
+  };
+  const finalizarPedido = async () => {
+    const carrinho = ctx.carrinho ?? [];
+    await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho) + "\n\n" + textos.carrinho_finalizado);
+    await gravarContexto(conversa.id, { ...ctx, carrinho: [] });
+    await encaminhar(conversa.id, numeroId, telefone, textos, vars);
+  };
 
   const mostrarMenu = async (comSaudacao: boolean) => {
     await enviarTexto(conversa.id, numeroId, telefone, (comSaudacao ? cumprimento + "\n\n" : "") + textos.menu);
@@ -183,16 +302,20 @@ async function triagem(conversa: { id: number; status: string; etapa: string }, 
 
   // Foto, áudio, receita etc.: vai direto para uma pessoa.
   if (m.type !== "text" && m.type !== "interactive" && m.type !== "button") {
-    await encaminhar(conversa.id, numeroId, telefone, textos, vars);
+    await passarParaPessoa();
     return;
   }
   if (/^\s*(menu|0|in[ií]cio)\s*$/i.test(t ?? "")) { await mostrarMenu(false); return; }
+
+  // Comandos do carrinho (add, carrinho, remover, limpar, finalizar) valem no menu e na consulta de preço.
+  const cmd = comandoDoTexto(t ?? "");
+  if (cmd) { await tratarComando(cmd, conversa.id, numeroId, telefone, textos, ctx, finalizarPedido); return; }
 
   // Já consultando preço: tudo que não for número do menu ou pedido de atendente é nome de produto.
   if (conversa.etapa === "preco" && !/^\s*[1-5]\s*$/.test(t ?? "") && !/\b(atendente|humano|vendedor|pessoa)\b/i.test(t ?? "")) {
     const q = consultaDoTexto(t ?? "");
     if (q.length < 2) await enviarTexto(conversa.id, numeroId, telefone, textos.preco_pergunta);
-    else await responderPreco(conversa.id, numeroId, telefone, textos, q);
+    else await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx);
     return;
   }
 
@@ -200,7 +323,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string }, 
     case "1": {
       // Se o cliente já escreveu o produto junto ("1 dipirona", "quanto custa dipirona"), responde direto.
       const q = consultaDoTexto((t ?? "").replace(/^\s*1\b/, ""));
-      if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q);
+      if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx);
       else {
         await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversa.id);
         await enviarTexto(conversa.id, numeroId, telefone, textos.preco_pergunta);
@@ -208,7 +331,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string }, 
       break;
     }
     case "4": case "5":
-      await encaminhar(conversa.id, numeroId, telefone, textos, vars); break;
+      await passarParaPessoa(); break;
     case "2":
       await enviarTexto(conversa.id, numeroId, telefone, textos.prazo_entrega); break;
     case "3":
@@ -275,11 +398,11 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
     .upsert({ telefone, ...(nome ? { nome } : {}) }, { onConflict: "telefone" }).select("id").single();
   if (!contato) return;
 
-  let { data: conversa } = await db.from("wa_conversas").select("id, status, etapa")
+  let { data: conversa } = await db.from("wa_conversas").select("id, status, etapa, contexto")
     .eq("contato_id", contato.id).eq("numero_id", numeroId).neq("status", "fechada").maybeSingle();
   if (!conversa) {
     ({ data: conversa } = await db.from("wa_conversas")
-      .insert({ contato_id: contato.id, numero_id: numeroId }).select("id, status, etapa").single());
+      .insert({ contato_id: contato.id, numero_id: numeroId }).select("id, status, etapa, contexto").single());
   }
   if (!conversa) return;
 
