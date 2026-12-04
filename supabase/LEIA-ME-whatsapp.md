@@ -59,3 +59,10 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - **Robô** (`robos/pedidos/enviar_pedidos.py`, no SV-MATRIZ, a cada 1 minuto): pega os pedidos liberados e grava `pedido_ecommerce` + itens + pagamento no Automatiza com o canal `BOTFARMANUTRI`. Volta o resultado: `enviado` (com o código do Automatiza) ou `erro` (o atendente corrige e libera de novo). Veja `robos/pedidos/LEIA-ME.md`.
 - O robô fala com o Supabase pela função `wa-sync-produtos` (mesmo `SYNC_TOKEN`); ela entrega cada pedido uma única vez (status `enviando`), então nunca grava duplicado.
 - O cliente do Automatiza é achado pelo CPF ou telefone (se for único); senão o pedido sai no cliente 1 (BALCAO), como a maioria dos pedidos do BotVendas.
+
+### Assistente de IA do atendente (botão "✨ Sugerir resposta")
+- Na conversa que o atendente assumiu, o botão **✨ Sugerir resposta** manda as últimas 30 mensagens (mais o carrinho e o pedido em andamento) para a IA, que escreve um rascunho na caixa de texto. O atendente edita e envia. **A IA nunca envia nada sozinha.**
+- A IA consulta o catálogo (`wa_produtos`) para preço, promoção, estoque por loja e receita; não inventa preço. Não faz diagnóstico nem indica remédio: encaminha ao farmacêutico.
+- Código: `supabase/functions/wa-send/ia.ts` (ação `ia_sugerir` do `wa-send`).
+- **Para ativar:** Supabase > Edge Functions > Secrets > criar `ANTHROPIC_API_KEY` (chave da API da Anthropic, criada em console.anthropic.com). Opcional: `IA_MODELO` (padrão `claude-haiku-5-5`, rápido e barato). Sem a chave o botão avisa que a IA não foi ativada.
+- As mensagens da conversa são enviadas à Anthropic para gerar a sugestão.

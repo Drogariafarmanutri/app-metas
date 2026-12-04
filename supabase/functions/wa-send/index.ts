@@ -1,8 +1,10 @@
 // Ações do atendente sobre as conversas do WhatsApp. Só vendedores logados no Supabase podem chamar.
 // Segredo: WA_TOKEN (token permanente da Meta).
 // Corpo: { conversa_id, acao: "assumir" | "assumir_robo" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
+//   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sugerirResposta } from "./ia.ts";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
 const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://drogariafarmanutri.github.io").split(",").map((s) => s.trim());
@@ -87,6 +89,14 @@ Deno.serve(async (req: Request) => {
   const telefone = (conv as any)?.wa_contatos?.telefone;
   if (!conv || !telefone) return json(404, { error: "conversa_nao_encontrada" });
   const eu = u.user.id;
+
+  if (acao === "ia_sugerir") {
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const chave = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!chave) return json(503, { error: "ia_nao_configurada" });
+    const r = await sugerirResposta(db, conversa_id, chave, Deno.env.get("IA_MODELO") ?? "claude-haiku-5-5");
+    return r.texto ? json(200, { texto: r.texto }) : json(r.erro === "conversa_vazia" ? 400 : 502, { error: r.erro });
+  }
 
   if (typeof acao === "string" && acao.startsWith("pedido_")) {
     if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
