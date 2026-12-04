@@ -362,8 +362,21 @@ async function iniciar() {
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
   await Promise.all([carregarLista(), carregarRapidas()]);
   desenhar();
+  assinarTempoReal();
   clearInterval(timer);
-  timer = setInterval(() => atualizar(false), 5000);
+  // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 30 s).
+  S.tick = 0;
+  timer = setInterval(() => { if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
+}
+// Tempo real: a Supabase avisa quando entra mensagem ou muda uma conversa; aí recarregamos na hora.
+let canal = null, rtTimer = null;
+function assinarTempoReal() {
+  if (canal) sb.removeChannel(canal);
+  const pedir = () => { clearTimeout(rtTimer); rtTimer = setTimeout(() => atualizar(false), 250); };
+  canal = sb.channel("atendimento")
+    .on("postgres_changes", { event: "*", schema: "public", table: "wa_mensagens" }, pedir)
+    .on("postgres_changes", { event: "*", schema: "public", table: "wa_conversas" }, pedir)
+    .subscribe((st) => { S.rt = st === "SUBSCRIBED"; if (S.rt) atualizar(false); });
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.eu) atualizar(true); });
 iniciar();
