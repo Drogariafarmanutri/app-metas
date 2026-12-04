@@ -70,6 +70,8 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .b audio{display:block;width:240px;max-width:100%}
 .aviso{margin:0;padding:8px 14px;background:#FFF4CC;border-top:1px solid #E4C84A;font-size:13px}
 .rapidas{display:flex;gap:6px;overflow-x:auto;padding:8px 14px 0;background:#fff;border-top:1px solid var(--borda)}
+.rapidas .ia{background:#EEF0FF;border-color:#B9C0F5;color:#2D3A9E;font-weight:600}
+.rapidas .ia:disabled{opacity:.6}
 .rapidas button{flex:0 0 auto;background:var(--gelo);border:1px solid var(--borda);border-radius:14px;padding:5px 11px;font-size:13px;white-space:nowrap}
 .barra-prod{padding:6px 14px 0;background:#fff;border-top:1px solid var(--borda)}
 .barra-prod button{background:none;border:0;color:var(--azul-escuro);font-weight:700;font-size:13px;padding:4px 0}
@@ -250,6 +252,12 @@ async function chamar(corpo) {
   return j;
 }
 const ERROS = {
+  ia_nao_configurada: "A IA ainda não foi ativada (falta a chave no Supabase).",
+  ia_chave_invalida: "A chave da IA no Supabase está inválida.",
+  ia_ocupada: "A IA está ocupada. Tente de novo em instantes.",
+  ia_indisponivel: "A IA não respondeu. Tente de novo.",
+  ia_sem_resposta: "A IA não conseguiu sugerir uma resposta. Escreva manualmente.",
+  conversa_vazia: "Ainda não há mensagens para a IA ler.",
   ja_assumida: "Outro atendente já assumiu esta conversa.",
   nao_esta_com_robo: "Esta conversa não está mais com o robô. Atualize a lista.",
   nao_e_sua: "Esta conversa não está com você.",
@@ -343,7 +351,7 @@ function painelHTML() {
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
     ${prodHTML()}
-    ${pode && S.rapidas.length ? `<div class="rapidas" aria-label="Respostas rápidas">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}">${esc(r.atalho)}</button>`).join("")}</div>` : ""}
+    ${pode ? `<div class="rapidas" aria-label="Respostas rápidas"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}">${esc(r.atalho)}</button>`).join("")}</div>` : ""}
     ${pode && S.anexo[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
@@ -533,6 +541,24 @@ raiz.addEventListener("click", async (ev) => {
       box.value = box.value ? box.value + "\n" + linha : linha; box.focus(); S.rascunhos[S.aberta] = box.value;
       if (comFoto) { S.anexo[S.aberta] = { id: p.id, titulo: p.titulo }; desenhar(); document.getElementById("texto")?.focus(); }
     } else toast("Assuma a conversa para inserir na resposta.");
+    return;
+  }
+  if (t.id === "b-ia") {
+    if (S.iaOcupada) return;
+    const conv = S.aberta;
+    S.iaOcupada = true; t.disabled = true; t.textContent = "✨ Pensando…";
+    try {
+      const { texto } = await chamar({ conversa_id: conv, acao: "ia_sugerir" });
+      const box = document.getElementById("texto");
+      if (S.aberta === conv && box) {
+        box.value = box.value.trim() ? box.value.trimEnd() + "\n\n" + texto : texto;
+        box.focus(); S.rascunhos[conv] = box.value;
+        box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 140) + "px";
+      } else S.rascunhos[conv] = (S.rascunhos[conv] ? S.rascunhos[conv] + "\n\n" : "") + texto;
+      toast("Rascunho da IA pronto. Revise antes de enviar.");
+    } catch (e) { console.error(e); toast(msgErro(e)); }
+    S.iaOcupada = false;
+    const b = document.getElementById("b-ia"); if (b) { b.disabled = false; b.textContent = "✨ Sugerir resposta"; }
     return;
   }
   if (t.dataset.rapida != null) {
