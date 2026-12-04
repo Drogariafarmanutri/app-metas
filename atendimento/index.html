@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Atendimento WhatsApp · Farmanutri</title>
+<meta name="theme-color" content="#1978BC">
+<link rel="icon" href="../icones/icone-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--azul:#1978BC;--azul-escuro:#0E70AA;--gelo:#EAF3FD;--verde:#32753D;--amarelo:#FEDF34;--vermelho:#C62828;--tinta:#141414;--cinza:#4A5560;--borda:#D5E3F1;--campo:#8A99A8;--branco:#fff}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);background:#F4F8FC;font-size:15px;line-height:1.35}
+button,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.sr{position:absolute;left:-9999px}
+h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
+
+/* login */
+.login{max-width:360px;margin:12vh auto;padding:24px;background:#fff;border:1px solid var(--borda);border-radius:16px;display:grid;gap:12px}
+.login h1{font-size:24px;color:var(--azul-escuro)}
+.login label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.login input{padding:12px;border:1.5px solid var(--campo);border-radius:10px;font-size:16px}
+.erro{color:var(--vermelho);font-size:14px;margin:0;min-height:18px}
+.primario{background:var(--azul);color:#fff;border:0;border-radius:10px;padding:12px 16px;font-weight:700}
+.primario:disabled{opacity:.5;cursor:default}
+.sec{background:#fff;color:var(--azul-escuro);border:1.5px solid var(--azul);border-radius:10px;padding:8px 12px;font-weight:600}
+.perigo{background:#fff;color:var(--vermelho);border:1.5px solid var(--vermelho);border-radius:10px;padding:8px 12px;font-weight:600}
+
+/* layout */
+.app{display:grid;grid-template-columns:340px 1fr;height:100dvh}
+.lateral{display:flex;flex-direction:column;background:#fff;border-right:1px solid var(--borda);min-height:0}
+.topo{background:var(--azul);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.topo h1{font-size:18px}
+.topo .acoes{display:flex;gap:6px}
+.topo button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
+.abas{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--borda)}
+.abas button{background:#fff;border:0;border-bottom:3px solid transparent;padding:10px 4px;font-weight:600;color:var(--cinza)}
+.abas button[aria-selected=true]{color:var(--azul-escuro);border-bottom-color:var(--azul)}
+.abas .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--gelo);font-size:12px;margin-left:4px}
+.abas .n.alerta{background:var(--amarelo);color:var(--tinta)}
+.lista{overflow:auto;flex:1;min-height:0}
+.item{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid var(--borda);padding:12px 14px}
+.item[aria-current=true]{background:var(--gelo)}
+.item .l1{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+.item .l2{color:var(--cinza);font-size:13px;margin-top:2px}
+.vazio{padding:28px 16px;color:var(--cinza);text-align:center}
+.etq{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--gelo);color:var(--azul-escuro);margin-left:4px}
+.etq.espera{background:var(--amarelo);color:var(--tinta)}
+
+.painel{display:flex;flex-direction:column;min-width:0;min-height:0}
+.painel .cab{background:#fff;border-bottom:1px solid var(--borda);padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.painel .cab .quem{flex:1;min-width:140px}
+.painel .cab .quem strong{display:block;font-size:16px}
+.painel .cab .quem span{color:var(--cinza);font-size:13px}
+.voltar{display:none;background:none;border:0;font-size:22px;padding:0 6px;color:var(--azul-escuro)}
+.msgs{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px;min-height:0;background:#ECF2F8}
+.b{max-width:min(78%,520px);padding:8px 11px;border-radius:12px;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;position:relative}
+.b.entrada{align-self:flex-start;background:#fff;border:1px solid var(--borda)}
+.b.saida{align-self:flex-end;background:#D9F2D0}
+.b.saida.bot{background:#E8EEF5}
+.b .meta{display:block;font-size:11px;color:var(--cinza);margin-top:3px;text-align:right}
+.b .quem{display:block;font-size:11px;font-weight:700;color:var(--azul-escuro);margin-bottom:2px}
+.b.falhou .meta{color:var(--vermelho);font-weight:700}
+.b .midia{font-style:italic;color:var(--cinza)}
+.aviso{margin:0;padding:8px 14px;background:#FFF4CC;border-top:1px solid #E4C84A;font-size:13px}
+.rapidas{display:flex;gap:6px;overflow-x:auto;padding:8px 14px 0;background:#fff;border-top:1px solid var(--borda)}
+.rapidas button{flex:0 0 auto;background:var(--gelo);border:1px solid var(--borda);border-radius:14px;padding:5px 11px;font-size:13px;white-space:nowrap}
+.compor{display:flex;gap:8px;padding:8px 14px 12px;background:#fff;align-items:flex-end}
+.compor textarea{flex:1;resize:none;border:1.5px solid var(--campo);border-radius:12px;padding:10px;max-height:140px;min-height:44px}
+.compor textarea:disabled{background:#F1F4F7}
+.compor .primario{height:44px}
+.nada{margin:auto;color:var(--cinza);text-align:center;padding:24px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9}
+
+@media (max-width:760px){
+  .app{grid-template-columns:1fr}
+  .app.com-conversa .lateral{display:none}
+  .app:not(.com-conversa) .painel{display:none}
+  .voltar{display:block}
+  .b{max-width:88%}
+}
+</style>
+</head>
+<body>
+<div id="raiz"></div>
+<script src="../config.js"></script>
+<script type="module">
+const CFG = window.APP_CONFIG || {};
+const DOMINIO_EMAIL = "vendedor.farmanutri.app";
+const raiz = document.getElementById("raiz");
+const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const S = {
+  eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
+  som: false, filaAnterior: null, ocupado: false, rascunhos: {},
+};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const hora = (iso) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "");
+const dia = (iso) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+function fone(t) {
+  const d = String(t || "").replace(/\D/g, "");
+  const m = d.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : d;
+}
+function ha(iso) {
+  if (!iso) return "";
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (min < 1) return "agora";
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return h < 24 ? `${h} h` : `${Math.floor(h / 24)} d`;
+}
+const janelaAberta = (c) => c?.ultima_msg_cliente_em && Date.now() - new Date(c.ultima_msg_cliente_em).getTime() < 24 * 3600 * 1000;
+const minhas = (c) => c.status === "atendendo" && c.vendedor_id === S.eu;
+const nomeDe = (c) => c.wa_contatos?.nome || fone(c.wa_contatos?.telefone) || "Cliente";
+function toast(t) {
+  const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e);
+  setTimeout(() => e.remove(), 3500);
+}
+function bip() {
+  if (!S.som) return;
+  try {
+    const a = new (window.AudioContext || window.webkitAudioContext)();
+    const o = a.createOscillator(), g = a.createGain();
+    o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = 0.15;
+    o.start(); o.stop(a.currentTime + 0.25);
+  } catch {}
+}
+
+// ---------------------------------------------------------------- login
+function telaLogin(erro = "") {
+  raiz.innerHTML = `
+    <form class="login" id="f-login" autocomplete="on">
+      <h1>Atendimento WhatsApp</h1>
+      <label>Seu código<input name="codigo" inputmode="numeric" autocomplete="username" required></label>
+      <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+      <p class="erro" role="alert">${esc(erro)}</p>
+      <button class="primario" type="submit">Entrar</button>
+    </form>`;
+  document.getElementById("f-login").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const { error } = await sb.auth.signInWithPassword({ email: `${String(f.get("codigo")).trim()}@${DOMINIO_EMAIL}`, password: String(f.get("senha")) });
+    if (error) return telaLogin("Código ou senha incorretos.");
+    iniciar();
+  });
+}
+
+// ---------------------------------------------------------------- dados
+async function carregarLista() {
+  const { data, error } = await sb.from("wa_conversas")
+    .select("id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,wa_contatos(nome,telefone)")
+    .in("status", ["bot", "fila", "atendendo"]).order("ultima_msg_em", { ascending: false }).limit(200);
+  if (error) { console.error(error); return false; }
+  S.conversas = data || [];
+  const fila = S.conversas.filter((c) => c.status === "fila").length;
+  if (S.filaAnterior != null && fila > S.filaAnterior) bip();
+  S.filaAnterior = fila;
+  if (S.aberta && !S.conversas.some((c) => c.id === S.aberta)) {
+    // a conversa saiu das abertas (finalizada): continua visível até o atendente sair dela
+  }
+  return true;
+}
+async function carregarMsgs() {
+  if (!S.aberta) return;
+  const id = S.aberta;
+  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
+  if (error) return console.error(error);
+  if (S.aberta === id) S.msgs = data || [];
+}
+async function carregarRapidas() {
+  const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores").order("atalho");
+  S.rapidas = (data || []).filter((r) => !r.setores?.length || r.setores.includes("televendas"));
+}
+async function chamar(corpo) {
+  const { data } = await sb.auth.getSession();
+  const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-send`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY },
+    body: JSON.stringify(corpo),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || `erro_${r.status}`), { detalhe: j.detalhe });
+  return j;
+}
+const ERROS = {
+  ja_assumida: "Outro atendente já assumiu esta conversa.",
+  nao_e_sua: "Esta conversa não está com você.",
+  assuma_a_conversa_primeiro: "Assuma a conversa antes de responder.",
+  janela_24h_encerrada: "Passaram 24 h da última mensagem do cliente. O WhatsApp só permite mensagem modelo agora.",
+  meta_recusou: "O WhatsApp recusou o envio. Tente de novo.",
+  login_necessario: "Sua sessão expirou. Entre de novo.",
+};
+const msgErro = (e) => ERROS[e.message] || "Não deu certo. Confira a internet e tente de novo.";
+
+// ---------------------------------------------------------------- tela
+const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" : a === "meus" ? minhas(c) : c.status === "bot" || (c.status === "atendendo" && !minhas(c))));
+const atual = () => S.conversas.find((c) => c.id === S.aberta) || null;
+
+function desenhar() {
+  const foco = document.activeElement?.id;
+  const rasc = document.getElementById("texto")?.value;
+  if (S.aberta && rasc != null) S.rascunhos[S.aberta] = rasc;
+  const nFila = porAba("fila").length, nMeus = porAba("meus").length, nBot = porAba("bot").length;
+  const lista = porAba(S.aba);
+  raiz.innerHTML = `
+  <div class="app ${S.aberta ? "com-conversa" : ""}">
+    <section class="lateral" aria-label="Conversas">
+      <div class="topo"><h1>Atendimento</h1><div class="acoes">
+        <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
+        <button type="button" id="b-sair">Sair</button></div></div>
+      <div class="abas" role="tablist">
+        <button role="tab" data-aba="fila" aria-selected="${S.aba === "fila"}">Fila<span class="n ${nFila ? "alerta" : ""}">${nFila}</span></button>
+        <button role="tab" data-aba="meus" aria-selected="${S.aba === "meus"}">Meus<span class="n">${nMeus}</span></button>
+        <button role="tab" data-aba="bot" aria-selected="${S.aba === "bot"}">Outros<span class="n">${nBot}</span></button>
+      </div>
+      <div class="lista">${lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "meus" ? "Você não está atendendo ninguém." : "Nenhuma conversa com o robô ou com outro atendente."}</div>`}</div>
+    </section>
+    <section class="painel" aria-label="Conversa">${painelHTML()}</section>
+  </div>`;
+  const m = document.getElementById("msgs");
+  if (m) m.scrollTop = m.scrollHeight;
+  const t = document.getElementById("texto");
+  if (t) { t.value = S.rascunhos[S.aberta] || ""; if (foco === "texto") { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+}
+function itemHTML(c) {
+  const espera = c.status === "fila" ? `<span class="etq espera">espera ${ha(c.ultima_msg_cliente_em || c.ultima_msg_em)}</span>` : "";
+  const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" && !minhas(c) ? `<span class="etq">outro atendente</span>` : "";
+  return `<button class="item" data-id="${c.id}" ${c.id === S.aberta ? 'aria-current="true"' : ""}>
+    <div class="l1"><span>${esc(nomeDe(c))}</span><span>${ha(c.ultima_msg_em)}</span></div>
+    <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${espera}${quem}</div></button>`;
+}
+function painelHTML() {
+  const c = atual();
+  if (!S.aberta) return `<div class="nada">Escolha uma conversa à esquerda.</div>`;
+  if (!c) return `<div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar">‹</button><div class="quem"><strong>Conversa encerrada</strong></div></div><div class="nada">Esta conversa foi finalizada.</div>`;
+  const dono = minhas(c);
+  let botoes = "";
+  if (c.status === "fila") botoes = `<button class="primario" id="b-assumir">Assumir</button>`;
+  else if (dono) botoes = `<button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
+  const aberta = janelaAberta(c);
+  let aviso = "";
+  if (c.status === "bot") aviso = "O robô está atendendo este cliente. Aguarde ele pedir um atendente.";
+  else if (c.status === "fila") aviso = "Toque em Assumir para responder este cliente.";
+  else if (!dono) aviso = "Esta conversa está com outro atendente.";
+  else if (!aberta) aviso = "Passaram 24 h da última mensagem do cliente: só dá para enviar mensagem modelo (ainda não disponível aqui).";
+  const pode = dono && aberta;
+  let ultimoDia = "";
+  const bolhas = S.msgs.map((m) => {
+    const d = dia(m.criado_em); let sep = "";
+    if (d !== ultimoDia) { ultimoDia = d; sep = `<div class="meta" style="text-align:center;color:var(--cinza);font-size:12px">${d}</div>`; }
+    const conteudo = m.texto ? esc(m.texto) : `<span class="midia">[${esc(m.tipo)} · abra no WhatsApp para ver]</span>`;
+    const st = m.direcao === "saida" ? (m.status_envio === "failed" ? " · não entregue" : m.status_envio === "read" ? " · lida" : m.status_envio === "delivered" ? " · entregue" : "") : "";
+    const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : "Atendente"}</span>` : "";
+    return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>`;
+  }).join("");
+  return `
+    <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
+      <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span></div>${botoes}</div>
+    <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
+    ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
+    ${pode && S.rapidas.length ? `<div class="rapidas" aria-label="Respostas rápidas">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}">${esc(r.atalho)}</button>`).join("")}</div>` : ""}
+    <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
+      <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
+      <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>`;
+}
+
+// ---------------------------------------------------------------- ações
+async function executar(corpo, ok) {
+  if (S.ocupado) return;
+  S.ocupado = true;
+  try { await chamar(corpo); if (ok) ok(); } catch (e) { console.error(e); toast(msgErro(e)); }
+  S.ocupado = false;
+  await atualizar(true);
+}
+async function atualizar(forcar) {
+  if (document.hidden && !forcar) return;
+  const okl = await carregarLista();
+  await carregarMsgs();
+  // só redesenha se algo mudou (evita atrapalhar quem está digitando)
+  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.msgs.map((m) => [m.id, m.status_envio])]);
+  if (okl && (forcar || sig !== S.sig)) { S.sig = sig; desenhar(); }
+}
+
+raiz.addEventListener("click", async (ev) => {
+  const t = ev.target.closest("button");
+  if (!t) return;
+  if (t.dataset.aba) { S.aba = t.dataset.aba; return desenhar(); }
+  if (t.classList.contains("item")) {
+    S.aberta = t.dataset.id; S.msgs = []; desenhar(); await carregarMsgs(); S.sig = null; return desenhar();
+  }
+  switch (t.id) {
+    case "b-voltar": S.aberta = null; return desenhar();
+    case "b-sair": await sb.auth.signOut(); S.eu = null; return telaLogin();
+    case "b-som": S.som = !S.som; if (S.som) bip(); return desenhar();
+    case "b-assumir": return executar({ conversa_id: S.aberta, acao: "assumir" }, () => { S.aba = "meus"; });
+    case "b-devolver": return executar({ conversa_id: S.aberta, acao: "devolver" }, () => { S.aba = "fila"; S.aberta = null; });
+    case "b-finalizar":
+      if (!confirm("Finalizar este atendimento? O cliente volta ao robô se escrever de novo.")) return;
+      return executar({ conversa_id: S.aberta, acao: "finalizar" }, () => { S.aberta = null; });
+  }
+  if (t.dataset.rapida != null) {
+    const r = S.rapidas[Number(t.dataset.rapida)];
+    const box = document.getElementById("texto");
+    if (r && box) { box.value = box.value ? box.value + "\n" + r.texto : r.texto; box.focus(); S.rascunhos[S.aberta] = box.value; }
+  }
+});
+raiz.addEventListener("submit", async (ev) => {
+  if (ev.target.id !== "f-env") return;
+  ev.preventDefault();
+  const box = document.getElementById("texto");
+  const texto = box.value.trim();
+  if (!texto || S.ocupado) return;
+  const id = S.aberta;
+  S.ocupado = true; box.disabled = true;
+  try {
+    await chamar({ conversa_id: id, texto });
+    delete S.rascunhos[id];
+  } catch (e) { console.error(e); toast(msgErro(e)); S.rascunhos[id] = texto; }
+  S.ocupado = false;
+  await atualizar(true);
+  document.getElementById("texto")?.focus();
+});
+raiz.addEventListener("keydown", (ev) => {
+  if (ev.target.id === "texto" && ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); document.getElementById("f-env").requestSubmit(); }
+});
+raiz.addEventListener("input", (ev) => {
+  if (ev.target.id === "texto") { const e = ev.target; e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight, 140) + "px"; S.rascunhos[S.aberta] = e.value; }
+});
+
+// ---------------------------------------------------------------- início
+let timer = null;
+async function iniciar() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return telaLogin();
+  S.eu = data.session.user.id;
+  raiz.innerHTML = `<div class="nada">Carregando…</div>`;
+  await Promise.all([carregarLista(), carregarRapidas()]);
+  desenhar();
+  clearInterval(timer);
+  timer = setInterval(() => atualizar(false), 5000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.eu) atualizar(true); });
+iniciar();
+</script>
+</body>
+</html>

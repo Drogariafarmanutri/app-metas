@@ -17,3 +17,9 @@ Base do bot/central de atendimento da Farmanutri, nos moldes do BotVendas. Passo
 
 ## Teste atual
 App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), um celular cadastrado como destinatário.
+
+## Triagem do robô e tela do atendente
+- **Robô** (`wa-webhook`): saudação, menu 1 a 5, horário 8:00 às 21:30, respostas automáticas (prazo de entrega, horário e lojas) e encaminhamento para a fila da Televendas. Textos editáveis na tabela `wa_textos`; respostas rápidas em `wa_respostas_rapidas`.
+- **Tela do atendente**: página `atendimento/` (mesmo login dos vendedores: código e senha). Abas Fila, Meus e Outros; assumir, devolver à fila, finalizar, respostas rápidas e aviso sonoro de cliente novo na fila.
+- **`wa-send`** agora também recebe `acao` (`assumir`, `devolver`, `finalizar`) e só envia texto se quem chama é o atendente da conversa e ainda está dentro das 24 h da última mensagem do cliente. Depois de mudar o código, é preciso republicar a função no Supabase (o plano gratuito não publica sozinho).
+- Número em produção: +55 38 3223-1139 (os números do BotVendas continuam separados).
