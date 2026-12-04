@@ -148,7 +148,7 @@ const EXT: Record<string, string> = {
 };
 async function baixarMidia(m: any): Promise<Record<string, string | null>> {
   const info = m[m.type];
-  if (!info?.id || !WA_TOKEN) return {};
+  if (!info?.id || !WA_TOKEN) { console.error("midia sem id/token", m.type); return {}; }
   try {
     const meta = await fetch(`https://graph.facebook.com/v21.0/${info.id}`, { headers: { Authorization: `Bearer ${WA_TOKEN}` } });
     if (!meta.ok) { console.error("midia meta", meta.status, await meta.text()); return {}; }
@@ -157,7 +157,7 @@ async function baixarMidia(m: any): Promise<Record<string, string | null>> {
     if (!arq.ok) { console.error("midia download", arq.status); return {}; }
     const mime = String(mime_type ?? info.mime_type ?? "application/octet-stream").split(";")[0];
     const bytes = new Uint8Array(await arq.arrayBuffer());
-    if (bytes.length > 20 * 1024 * 1024) return {};
+    if (bytes.length > 20 * 1024 * 1024) { console.error("midia grande demais", m.type, bytes.length); return {}; }
     const ext = EXT[mime] ?? (info.filename?.split(".").pop() ?? "bin");
     const path = `${String(m.from).replace(/\D/g, "")}/${m.id.replace(/[^\w.-]/g, "_")}.${ext}`;
     const { error } = await db.storage.from("wa-midia").upload(path, bytes, { contentType: mime, upsert: true });
