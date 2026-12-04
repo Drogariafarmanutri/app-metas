@@ -66,6 +66,8 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .b .quem{display:block;font-size:11px;font-weight:700;color:var(--azul-escuro);margin-bottom:2px}
 .b.falhou .meta{color:var(--vermelho);font-weight:700}
 .b .midia{font-style:italic;color:var(--cinza)}
+.b .foto{display:block;max-width:100%;max-height:320px;border-radius:8px}
+.b audio{display:block;width:240px;max-width:100%}
 .aviso{margin:0;padding:8px 14px;background:#FFF4CC;border-top:1px solid #E4C84A;font-size:13px}
 .rapidas{display:flex;gap:6px;overflow-x:auto;padding:8px 14px 0;background:#fff;border-top:1px solid var(--borda)}
 .rapidas button{flex:0 0 auto;background:var(--gelo);border:1px solid var(--borda);border-radius:14px;padding:5px 11px;font-size:13px;white-space:nowrap}
@@ -170,9 +172,17 @@ async function carregarLista() {
 async function carregarMsgs() {
   if (!S.aberta) return;
   const id = S.aberta;
-  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
+  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em,midia_path,midia_mime,midia_nome").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
   if (error) return console.error(error);
-  if (S.aberta === id) S.msgs = data || [];
+  if (S.aberta !== id) return;
+  S.msgs = data || [];
+  // Links assinados (1 h) para as mídias; guarda no cache para não pedir de novo a cada atualização.
+  S.urls = S.urls || {};
+  const faltam = S.msgs.map((m) => m.midia_path).filter((p) => p && !S.urls[p]);
+  if (faltam.length) {
+    const { data: ass } = await sb.storage.from("wa-midia").createSignedUrls(faltam, 3600);
+    (ass || []).forEach((a) => { if (a.signedUrl) S.urls[a.path] = a.signedUrl; });
+  }
 }
 async function carregarRapidas() {
   const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores").order("atalho");
@@ -255,7 +265,15 @@ function painelHTML() {
   const bolhas = S.msgs.map((m) => {
     const d = dia(m.criado_em); let sep = "";
     if (d !== ultimoDia) { ultimoDia = d; sep = `<div class="meta" style="text-align:center;color:var(--cinza);font-size:12px">${d}</div>`; }
-    const conteudo = m.texto ? esc(m.texto) : `<span class="midia">[${esc(m.tipo)} · abra no WhatsApp para ver]</span>`;
+    const url = m.midia_path && S.urls && S.urls[m.midia_path];
+    const mime = m.midia_mime || "";
+    let anexo = "";
+    if (url && mime.startsWith("image/")) anexo = `<a href="${esc(url)}" target="_blank" rel="noopener"><img class="foto" src="${esc(url)}" alt="Imagem enviada pelo cliente" loading="lazy"></a>`;
+    else if (url && mime.startsWith("audio/")) anexo = `<audio controls preload="none" src="${esc(url)}"></audio>`;
+    else if (url && mime.startsWith("video/")) anexo = `<video class="foto" controls preload="none" src="${esc(url)}"></video>`;
+    else if (url) anexo = `<a href="${esc(url)}" target="_blank" rel="noopener">📎 ${esc(m.midia_nome || "Abrir arquivo")}</a>`;
+    else if (!m.texto) anexo = `<span class="midia">[${esc(m.tipo)} · abra no WhatsApp para ver]</span>`;
+    const conteudo = [anexo, m.texto ? esc(m.texto) : ""].filter(Boolean).join("<br>");
     const st = m.direcao === "saida" ? (m.status_envio === "failed" ? " · não entregue" : m.status_envio === "read" ? " · lida" : m.status_envio === "delivered" ? " · entregue" : "") : "";
     const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : "Atendente"}</span>` : "";
     return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>`;
@@ -284,7 +302,7 @@ async function atualizar(forcar) {
   const okl = await carregarLista();
   await carregarMsgs();
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.msgs.map((m) => [m.id, m.status_envio])]);
+  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])])]);
   if (okl && (forcar || sig !== S.sig)) { S.sig = sig; desenhar(); }
 }
 
