@@ -39,3 +39,10 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 - Também funciona digitando direto no menu: "1 dipirona" ou "quanto custa a dipirona?".
 - Os dados vêm da tabela `wa_produtos` (robô `robos/produtos`). Os textos (`preco_pergunta`, `preco_nao_achou`, `preco_rodape`, `preco_rodape_unico`, `preco_erro` e o `menu`) ficam na tabela `wa_textos` e podem ser editados sem novo deploy. Migração: `20261210_whatsapp_preco_robo.sql`.
 - O preço mostrado é o da Matriz (loja 1, balcão); a disponibilidade soma o estoque das 4 lojas.
+
+### Código do produto e carrinho (migração `20261211_whatsapp_carrinho.sql`)
+- Nas listas, cada produto mostra o **código** (o mesmo do Automatiza). O cliente digita o código para ver a **foto** com os detalhes.
+- Comandos do carrinho (a mensagem inteira): `add` (último produto mostrado) · `add 2` (2 unidades) · `add 54166` · `add 54166 2` · `carrinho` · `remover 1` · `limpar` · `finalizar`.
+- Só entra no carrinho produto com estoque e com valor no catálogo; o valor guardado é o da promoção, se houver. Máximo de 30 itens e 99 unidades por item.
+- `finalizar` manda o resumo do pedido (com total e o aviso de receita) como mensagem do robô, que o atendente vê no histórico, e passa a conversa para a fila do Televendas. Digitar *atendente* (ou escolher 4/5 no menu) também leva o carrinho junto.
+- O estado (último produto e carrinho) fica na coluna `wa_conversas.contexto`.
