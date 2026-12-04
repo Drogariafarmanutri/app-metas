@@ -317,7 +317,9 @@ function agrupar(linhas) {
     if (!m.has(l.product_id)) m.set(l.product_id, { id: l.product_id, titulo: l.titulo, ean: l.ean, tarja: l.tarja, receita: l.receita, lojas: {} });
     m.get(l.product_id).lojas[l.shop_id] = l;
   }
-  return [...m.values()].slice(0, 15);
+  // com estoque primeiro (maior estoque total), depois os sem estoque; empate = ordem alfabética
+  const total = (p) => Object.values(p.lojas).reduce((a, l) => a + Math.max(0, Number(l.estoque) || 0), 0);
+  return [...m.values()].sort((a, b) => (total(b) > 0) - (total(a) > 0) || total(b) - total(a) || String(a.titulo).localeCompare(String(b.titulo), "pt-BR")).slice(0, 15);
 }
 function prodHTML() {
   if (!S.aberta) return "";
@@ -348,7 +350,7 @@ function buscarProduto() {
     let consulta = sb.from("wa_produtos").select("product_id,shop_id,ean,titulo,preco,preco_promo,estoque,tarja,receita");
     if (/^\d{8,14}$/.test(q)) consulta = consulta.eq("ean", q);
     else for (const t of q.split(/\s+/)) consulta = consulta.ilike("busca", `%${t.replace(/[%_\\]/g, "\\$&")}%`);
-    const { data, error } = await consulta.order("titulo").limit(120);
+    const { data, error } = await consulta.order("titulo").limit(480);
     if (seq !== buscaSeq) return;
     P.buscando = false; P.erro = !!error; P.itens = error ? [] : agrupar(data || []);
     if (error) console.error(error);
