@@ -1,5 +1,5 @@
--- Vídeos de clientes são apagados do Storage após 3 dias (função wa-limpeza, todo dia às 03:00 de Brasília).
--- A chave abaixo é a "anon public" (a mesma de config.js, pública por desenho); a função só apaga vídeos vencidos.
+-- Mídia de clientes apagada do Storage: vídeos após 3 dias, fotos e áudios após 14 dias (função wa-limpeza, todo dia às 03:00 de Brasília).
+-- A chave abaixo é a "anon public" (a mesma de config.js, pública por desenho); a função só apaga arquivos vencidos.
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
