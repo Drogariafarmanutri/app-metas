@@ -38,6 +38,10 @@ const TEXTOS_PADRAO: Record<string, string> = {
   pedido_endereco: "Digite o seu *endereço completo*: rua, número, bairro e um ponto de referência (e o CEP, se souber). Pode mandar tudo numa mensagem só.",
   pedido_endereco_anterior: "Entrego no mesmo endereço da última vez?\n📍 {endereco}",
   pedido_endereco_anterior_txt: "Responda *sim* para usar esse endereço ou *outro* para informar um novo.",
+  pedido_cpf: "Quer o *CPF na nota*? É opcional e fica no seu cadastro, assim da próxima vez já saímos direto.",
+  pedido_cpf_txt: "Responda *sim* para informar o CPF ou *não* para seguir sem.",
+  pedido_cpf_digite: "Digite o seu *CPF* (só os números). Se preferir sem CPF, responda *não*.",
+  pedido_cpf_invalido: "Esse CPF não parece válido. Confira os 11 números ou responda *não* para seguir sem CPF.",
   pedido_endereco_curto: "Esse endereço ficou curto. Escreva rua, número e bairro, por favor.",
   pedido_pagamento: "Como você vai pagar? Toque em uma opção.",
   pedido_pagamento_txt: "Como você vai pagar? Digite *pix*, *cartão* ou *dinheiro*.",
@@ -230,7 +234,7 @@ function idDoInterativo(m: any): string | null {
 }
 function acaoDoId(id: string | null): { texto?: string; add?: number; prod?: number; pedido?: string } | null {
   if (!id) return null;
-  if (/^(ped:[er]|end:[sn]|pag:(PIX|CARTAO|DINHEIRO)|troco:nao)$/.test(id)) return { pedido: id };
+  if (/^(ped:[er]|end:[sn]|cpf:[sn]|pag:(PIX|CARTAO|DINHEIRO)|troco:nao)$/.test(id)) return { pedido: id };
   if (Object.prototype.hasOwnProperty.call(IDS_TEXTO, id)) return { texto: IDS_TEXTO[id] };
   const a = id.match(/^add:(\d{1,9})$/); if (a) return { add: Number(a[1]) };
   const p = id.match(/^prod:(\d{1,9})$/); if (p) return { prod: Number(p[1]) };
@@ -253,7 +257,7 @@ function resumoInterativo(i: Interativo): string { // aparece no histórico para
 // ----- pedido: entrega/retirada, endereço e pagamento -----
 type Pagamento = "PIX" | "CARTAO" | "DINHEIRO";
 type EnderecoAnterior = { texto: string; rua?: string | null; numero?: string | null; bairro?: string | null; cep?: string | null; complemento?: string | null; referencia?: string | null; cpf?: string | null; nome?: string | null };
-type PedidoRascunho = { passo: "tipo" | "endereco_antigo" | "endereco" | "pagto" | "troco"; entrega?: boolean; endereco?: string; pagamento?: Pagamento; troco?: number | null; anterior?: EnderecoAnterior; usou?: boolean };
+type PedidoRascunho = { passo: "tipo" | "endereco_antigo" | "endereco" | "pagto" | "troco" | "cpf" | "cpf_digitar"; entrega?: boolean; endereco?: string; pagamento?: Pagamento; troco?: number | null; anterior?: EnderecoAnterior; usou?: boolean; cpf?: string | null };
 const NOME_PAGAMENTO: Record<Pagamento, string> = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
 function pagamentoDoTexto(texto: string): Pagamento | null {
   const n = normalizar(texto);
@@ -270,6 +274,16 @@ function tipoDoTexto(texto: string): boolean | null { // true = entrega, false =
 }
 function simDoTexto(texto: string): boolean { return /^(sim|s|isso|esse|mesmo|o mesmo|esse mesmo|pode|ok|certo|claro|isso mesmo)\b/.test(normalizar(texto)); }
 function outroDoTexto(texto: string): boolean { return /^(outro|outra|nao|n|novo|nova|diferente|mudou|mudei)\b/.test(normalizar(texto)); }
+function cpfValido(texto: string): string | null {
+  const d = texto.replace(/\D/g, "");
+  if (d.length !== 11 || /^(\d)\1+$/.test(d)) return null;
+  for (const n of [9, 10]) {
+    let soma = 0;
+    for (let i = 0; i < n; i++) soma += Number(d[i]) * (n + 1 - i);
+    if (((soma * 10) % 11) % 10 !== Number(d[n])) return null;
+  }
+  return d;
+}
 function semTroco(texto: string): boolean { return /^(nao|n|sem troco|nao preciso|nao precisa|nenhum)\b/.test(normalizar(texto)); }
 function valorDoTexto(texto: string): number | null {
   const m = texto.replace(/\./g, "").replace(",", ".").match(/(\d+(?:\.\d{1,2})?)/);
@@ -291,6 +305,15 @@ async function enderecoAnterior(telefone: string): Promise<EnderecoAnterior | nu
   if (!p) return null;
   const texto = p.rua ? [p.rua + (p.numero ? `, ${p.numero}` : ""), p.bairro].filter(Boolean).join(" - ") : p.endereco_texto;
   return { texto: String(texto).slice(0, 300), rua: p.rua, numero: p.numero, bairro: p.bairro, cep: p.cep, complemento: p.complemento, referencia: p.referencia, cpf: p.cpf, nome: p.nome };
+}
+
+// CPF na nota: só pergunta a quem ainda não é cliente cadastrado e nunca informou CPF. Quem já informou antes não é perguntado de novo.
+async function cpfDoCliente(telefone: string): Promise<{ perguntar: boolean; cpf: string | null }> {
+  const { data: c } = await db.from("wa_clientes").select("automatiza_codigo").eq("telefone", telefone).maybeSingle();
+  if (c?.automatiza_codigo > 1) return { perguntar: false, cpf: null };
+  const { data } = await db.from("wa_pedidos").select("cpf").eq("telefone", telefone).not("cpf", "is", null).order("id", { ascending: false }).limit(1);
+  const cpf = (data as any[] | null)?.[0]?.cpf ?? null;
+  return { perguntar: !cpf, cpf };
 }
 
 async function urlFoto(produtoId: number): Promise<string | null> {
@@ -450,7 +473,9 @@ async function encaminhar(conversaId: number, numeroId: string, telefone: string
 async function triagem(conversa: { id: number; status: string; etapa: string; contexto?: Contexto | null }, numeroId: string, telefone: string, nome: string | null, m: any) {
   if (conversa.status !== "bot") return; // já está na fila ou com vendedor: o bot não interfere
   const textos = await carregarTextos();
-  const vars = { nome: nome ?? "", abre: textos.abre, fecha: textos.fecha };
+  const { data: cli } = await db.from("wa_clientes").select("nome").eq("telefone", telefone).maybeSingle();
+  const nomeConhecido: string | null = cli?.nome ?? null; // cliente já cadastrado no Automatiza: cumprimenta pelo nome
+  const vars = { nome: nomeConhecido ?? nome ?? "", abre: textos.abre, fecha: textos.fecha };
   const acao = acaoDoId(idDoInterativo(m)); // toque em botão/lista
   const t = acao?.texto ?? textoDa(m);
   const comBotoes = (i: Interativo, fb: string) => enviarInterativo(conversa.id, numeroId, telefone, i, () => enviarTexto(conversa.id, numeroId, telefone, fb));
@@ -477,13 +502,22 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     await salvarPedido({ passo: "tipo" });
     await perguntarTipo();
   };
+  // Antes de enviar: pergunta o CPF na nota só a quem nunca informou e ainda não é cliente; quem já informou segue direto.
+  const fechar = async (ped: PedidoRascunho) => {
+    if (ped.cpf !== undefined) { await concluirPedido(ped); return; }
+    const c = await cpfDoCliente(telefone);
+    if (!c.perguntar) { await concluirPedido({ ...ped, cpf: c.cpf }); return; }
+    await salvarPedido({ ...ped, passo: "cpf" });
+    await perguntarCpf();
+  };
+  const perguntarCpf = () => comBotoes({ corpo: textos.pedido_cpf, botoes: [{ id: "cpf:s", title: "Informar CPF" }, { id: "cpf:n", title: "Sem CPF" }] }, textos.pedido_cpf + "\n" + textos.pedido_cpf_txt);
   const concluirPedido = async (ped: PedidoRascunho) => {
     const carrinho = ctx.carrinho ?? [];
     const total = totalCarrinho(carrinho);
     const ant = ped.usou ? ped.anterior : undefined; // endereço reaproveitado: leva também rua, número, bairro, CEP e CPF já conferidos antes
     await db.from("wa_pedidos").insert({
       conversa_id: conversa.id, nome: ant?.nome ?? nome ?? null, telefone, entrega: !!ped.entrega,
-      ...(ant ? { rua: ant.rua ?? null, numero: ant.numero ?? null, bairro: ant.bairro ?? null, cep: ant.cep ?? null, complemento: ant.complemento ?? null, referencia: ant.referencia ?? null, cpf: ant.cpf ?? null } : {}), endereco_texto: ped.entrega ? (ped.endereco ?? null) : null,
+      ...(ant ? { rua: ant.rua ?? null, numero: ant.numero ?? null, bairro: ant.bairro ?? null, cep: ant.cep ?? null, complemento: ant.complemento ?? null, referencia: ant.referencia ?? null } : {}), cpf: ped.cpf ?? ant?.cpf ?? null, endereco_texto: ped.entrega ? (ped.endereco ?? null) : null,
       pagamento: ped.pagamento ?? null, troco_para: ped.troco ?? null, itens: carrinho, total, frete: ped.entrega ? null : 0,
     });
     await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho) + "\n\n" + resumoEntrega(ped) + "\n\n" + textos.carrinho_finalizado);
@@ -527,16 +561,31 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
       const forma = id.startsWith("pag:") ? id.slice(4) as Pagamento : pagamentoDoTexto(txt);
       if (!forma) { await perguntarPagamento(); return; }
       if (forma === "DINHEIRO") { await salvarPedido({ ...ped, passo: "troco", pagamento: forma }); await perguntarTroco(); return; }
-      await concluirPedido({ ...ped, pagamento: forma, troco: null });
+      await fechar({ ...ped, pagamento: forma, troco: null });
+      return;
+    }
+    if (ped.passo === "cpf") {
+      if (id === "cpf:n" || (!id && outroDoTexto(txt))) { await fechar({ ...ped, cpf: null }); return; }
+      if (id === "cpf:s" || (!id && simDoTexto(txt))) { await salvarPedido({ ...ped, passo: "cpf_digitar" }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_cpf_digite); return; }
+      const direto = !id && m.type === "text" ? cpfValido(txt) : null; // já mandou o número
+      if (direto) { await fechar({ ...ped, cpf: direto }); return; }
+      await perguntarCpf();
+      return;
+    }
+    if (ped.passo === "cpf_digitar") {
+      if (!id && outroDoTexto(txt)) { await fechar({ ...ped, cpf: null }); return; }
+      const c = !id && m.type === "text" ? cpfValido(txt) : null;
+      if (!c) { await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_cpf_invalido); return; }
+      await fechar({ ...ped, cpf: c });
       return;
     }
     // troco
-    if (id === "troco:nao" || semTroco(txt)) { await concluirPedido({ ...ped, troco: null }); return; }
+    if (id === "troco:nao" || semTroco(txt)) { await fechar({ ...ped, troco: null }); return; }
     const v = valorDoTexto(txt);
     const total = totalCarrinho(ctx.carrinho ?? []);
     if (v == null) { await perguntarTroco(); return; }
     if (v < total) { await enviarTexto(conversa.id, numeroId, telefone, preencher(textos.pedido_troco_baixo, { total: brl(total) })); return; }
-    await concluirPedido({ ...ped, troco: v > total ? v : null });
+    await fechar({ ...ped, troco: v > total ? v : null });
   };
 
   const mostrarMenu = async (comSaudacao: boolean) => {
