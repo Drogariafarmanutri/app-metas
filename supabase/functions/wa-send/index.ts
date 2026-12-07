@@ -40,7 +40,14 @@ async function adicionarProduto(conversaId: string, produtoId: number, qtd: numb
   const ped = aberto?.[0];
   const agora = new Date().toISOString();
   if (!ped) {
-    const { data: criado, error } = await db.from("wa_pedidos").insert({ conversa_id: conversaId, entrega: true, nome: contato.nome ?? null, telefone: contato.telefone ?? null, itens: [novo], total: soma([novo], null) }).select("id").single();
+    // Cliente que volta: traz do último pedido o endereço, o CPF e o nome já conferidos (o atendente confirma com o cliente antes de liberar).
+    let ant: any = null;
+    if (contato.telefone) {
+      const { data: h } = await db.from("wa_pedidos").select("nome,cpf,rua,numero,bairro,cep,cidade,uf,complemento,referencia,endereco_texto").eq("telefone", contato.telefone).eq("entrega", true).neq("status", "cancelado").order("id", { ascending: false }).limit(5);
+      ant = (h ?? []).find((x: any) => x.rua || x.endereco_texto) ?? null;
+    }
+    const herdado = ant ? { rua: ant.rua, numero: ant.numero, bairro: ant.bairro, cep: ant.cep, cidade: ant.cidade, uf: ant.uf, complemento: ant.complemento, referencia: ant.referencia, endereco_texto: ant.endereco_texto, cpf: ant.cpf } : {};
+    const { data: criado, error } = await db.from("wa_pedidos").insert({ conversa_id: conversaId, entrega: true, ...herdado, nome: ant?.nome ?? contato.nome ?? null, telefone: contato.telefone ?? null, itens: [novo], total: soma([novo], null) }).select("id").single();
     return error || !criado ? { status: 500, corpo: { error: "erro_interno" } } : { status: 200, corpo: { ok: true, pedido_id: criado.id } };
   }
   const itens = ((ped.itens ?? []) as any[]).map((i) => ({ ...i }));
