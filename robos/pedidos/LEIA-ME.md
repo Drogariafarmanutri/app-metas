@@ -52,3 +52,9 @@ FLUSH PRIVILEGES;
 ```
 
 Teste supervisionado: faça um pedido pelo WhatsApp com CPF de teste, confira o cliente criado no Automatiza e depois exclua o cadastro e o pedido de teste.
+
+## Taxa de entrega como item (cupom em vez de NF-e)
+
+O frete NÃO vai no campo Frete do pedido: o robô inclui o item **53325 "ENTREGA 99"** (R$ 1,00 a unidade, quantidade = valor do frete em reais),
+igual ao que os vendedores lançam. Frete no campo Frete faz a venda sair como NF-e (modelo 55) em vez de cupom (NFC-e).
+Frete com centavos (não existe nas opções do painel: 3, 5, 7, 10) continua no campo Frete. O vendedor pode ajustar a quantidade da taxa na separação, como faz hoje.
