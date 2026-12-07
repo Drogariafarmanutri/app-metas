@@ -146,6 +146,12 @@ def criar_cliente(cur, p, fone, filial):
         return None
 
 
+# A taxa de entrega é lançada como item (como os vendedores fazem): produto 53325 "ENTREGA 99", R$ 1,00 a unidade,
+# quantidade = valor do frete em reais. Assim a venda sai como cupom (NFC-e); frete no campo Frete faria sair NF-e.
+TAXA_ENTREGA_CODIGO = 53325
+TAXA_ENTREGA_DESCRICAO = "ENTREGA 99"
+
+
 def gravar(conn, p, filial, canal):
     """Grava um pedido (3 tabelas) numa transação. Devolve (codigo do pedido no Automatiza, código do cliente)."""
     itens = p.get("itens") or []
@@ -157,6 +163,11 @@ def gravar(conn, p, filial, canal):
     desconto = max(Decimal("0"), tabela - liquido)
     frete = dinheiro(p.get("frete")) if entrega else Decimal("0.00")
     total = liquido + frete
+    taxa_qtd = int(frete) if frete > 0 and frete == int(frete) and frete <= 99 else 0  # frete quebrado não cabe no item de R$ 1,00: segue no campo Frete
+    if taxa_qtd:
+        frete_campo = Decimal("0.00")
+    else:
+        frete_campo = frete
     if total <= 0:
         raise ValueError("total inválido")
     forma = p.get("pagamento")
@@ -184,7 +195,7 @@ def gravar(conn, p, filial, canal):
         " peecBairro_Entrega, peecCidade_Entrega, peecUF_Entrega, peecComplemento_Entrega, peecReferencia_Entrega, peecTroco_Pagamento,"
         " peecTransporte_Metodo, peecObservacoes_Entrega, Situacao, Status_Transmissao)"
         " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-        (filial, cliente, int(p["vendedor_id"]), str(OFFSET_CODIGO + int(p["id"])), agora, agora, canal, canal, total, frete, desconto, "Confirmado",
+        (filial, cliente, int(p["vendedor_id"]), str(OFFSET_CODIGO + int(p["id"])), agora, agora, canal, canal, total, frete_campo, desconto, "Confirmado",
          agora.date(), nome, fone, "", "".join(c for c in str(p.get("cpf") or "") if c.isdigit())[:14] or " ",
          "".join(c for c in str(p.get("cep") or "") if c.isdigit())[:8], texto(p.get("rua"), 200, True), texto(p.get("numero"), 20),
          texto(p.get("bairro"), 100, True), texto(p.get("cidade"), 100, True) or "MONTES CLAROS", (texto(p.get("uf"), 2, True) or "MG"),
@@ -202,6 +213,13 @@ def gravar(conn, p, filial, canal):
             " itpeQuantidade, itpeValor, itpeTotalProduto, itpeTotalFrete, itpeTotalDesconto, itpeTotalOutros, itpeTotalLiquido, itpeNome_Pbm, itpeNumero_Autorizacao)"
             " values (%s,%s,%s,%s,%s,%s,%s,0,%s,0,%s,'','')",
             (codigo, filial, int(i["id"]), texto(i["t"], 200), q, valor_tab, valor_tab * q, max(Decimal("0"), valor_tab - valor) * q, valor * q))
+    if taxa_qtd:
+        valor_taxa = Decimal(taxa_qtd)
+        cur.execute(
+            "insert into itens_pedido_ecommerce (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, Codigo_Mercadoria, itpeDescricao_Mercadoria,"
+            " itpeQuantidade, itpeValor, itpeTotalProduto, itpeTotalFrete, itpeTotalDesconto, itpeTotalOutros, itpeTotalLiquido, itpeNome_Pbm, itpeNumero_Autorizacao)"
+            " values (%s,%s,%s,%s,%s,1.00,%s,0,0,0,%s,'','')",
+            (codigo, filial, TAXA_ENTREGA_CODIGO, TAXA_ENTREGA_DESCRICAO, taxa_qtd, valor_taxa, valor_taxa))
     cur.execute(
         "insert into itens_pedido_ecommerce_pagamento (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, ipepPagamento_Realizado, ipepCodigo_Condicao_Pagamento,"
         " ipepForma_Pagamento, ipepDescricao_Pagamento, ipepValor_Total, ipepQuantidade_Parcelas_Pagamento, ipepNSU_Pagamento, ipepBandeira_Pagamento,"
