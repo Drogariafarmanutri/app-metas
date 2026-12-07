@@ -36,6 +36,8 @@ const TEXTOS_PADRAO: Record<string, string> = {
   pedido_tipo: "Para fechar o pedido: como você prefere receber? 🛵 *Entrega* ou 🏪 *Retirada* na loja. O valor do frete é informado pelo atendente conforme o seu bairro.",
   pedido_tipo_txt: "Digite *entrega* ou *retirada*.",
   pedido_endereco: "Digite o seu *endereço completo*: rua, número, bairro e um ponto de referência (e o CEP, se souber). Pode mandar tudo numa mensagem só.",
+  pedido_endereco_anterior: "Entrego no mesmo endereço da última vez?\n📍 {endereco}",
+  pedido_endereco_anterior_txt: "Responda *sim* para usar esse endereço ou *outro* para informar um novo.",
   pedido_endereco_curto: "Esse endereço ficou curto. Escreva rua, número e bairro, por favor.",
   pedido_pagamento: "Como você vai pagar? Toque em uma opção.",
   pedido_pagamento_txt: "Como você vai pagar? Digite *pix*, *cartão* ou *dinheiro*.",
@@ -228,7 +230,7 @@ function idDoInterativo(m: any): string | null {
 }
 function acaoDoId(id: string | null): { texto?: string; add?: number; prod?: number; pedido?: string } | null {
   if (!id) return null;
-  if (/^(ped:[er]|pag:(PIX|CARTAO|DINHEIRO)|troco:nao)$/.test(id)) return { pedido: id };
+  if (/^(ped:[er]|end:[sn]|pag:(PIX|CARTAO|DINHEIRO)|troco:nao)$/.test(id)) return { pedido: id };
   if (Object.prototype.hasOwnProperty.call(IDS_TEXTO, id)) return { texto: IDS_TEXTO[id] };
   const a = id.match(/^add:(\d{1,9})$/); if (a) return { add: Number(a[1]) };
   const p = id.match(/^prod:(\d{1,9})$/); if (p) return { prod: Number(p[1]) };
@@ -250,7 +252,8 @@ function resumoInterativo(i: Interativo): string { // aparece no histórico para
 
 // ----- pedido: entrega/retirada, endereço e pagamento -----
 type Pagamento = "PIX" | "CARTAO" | "DINHEIRO";
-type PedidoRascunho = { passo: "tipo" | "endereco" | "pagto" | "troco"; entrega?: boolean; endereco?: string; pagamento?: Pagamento; troco?: number | null };
+type EnderecoAnterior = { texto: string; rua?: string | null; numero?: string | null; bairro?: string | null; cep?: string | null; complemento?: string | null; referencia?: string | null; cpf?: string | null; nome?: string | null };
+type PedidoRascunho = { passo: "tipo" | "endereco_antigo" | "endereco" | "pagto" | "troco"; entrega?: boolean; endereco?: string; pagamento?: Pagamento; troco?: number | null; anterior?: EnderecoAnterior; usou?: boolean };
 const NOME_PAGAMENTO: Record<Pagamento, string> = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
 function pagamentoDoTexto(texto: string): Pagamento | null {
   const n = normalizar(texto);
@@ -265,6 +268,8 @@ function tipoDoTexto(texto: string): boolean | null { // true = entrega, false =
   if (/\b(retirada|retirar|buscar|busco|vou ai|na loja)\b/.test(n)) return false;
   return null;
 }
+function simDoTexto(texto: string): boolean { return /^(sim|s|isso|esse|mesmo|o mesmo|esse mesmo|pode|ok|certo|claro|isso mesmo)\b/.test(normalizar(texto)); }
+function outroDoTexto(texto: string): boolean { return /^(outro|outra|nao|n|novo|nova|diferente|mudou|mudei)\b/.test(normalizar(texto)); }
 function semTroco(texto: string): boolean { return /^(nao|n|sem troco|nao preciso|nao precisa|nenhum)\b/.test(normalizar(texto)); }
 function valorDoTexto(texto: string): number | null {
   const m = texto.replace(/\./g, "").replace(",", ".").match(/(\d+(?:\.\d{1,2})?)/);
@@ -277,6 +282,16 @@ function resumoEntrega(p: PedidoRascunho): string {
   return [onde, forma].filter(Boolean).join("\n");
 }
 // </preco-puro>
+
+// Endereço (e dados) da última entrega deste telefone: o cliente que volta só confirma, não digita de novo.
+async function enderecoAnterior(telefone: string): Promise<EnderecoAnterior | null> {
+  const { data } = await db.from("wa_pedidos").select("endereco_texto,rua,numero,bairro,cep,complemento,referencia,cpf,nome")
+    .eq("telefone", telefone).eq("entrega", true).neq("status", "cancelado").order("id", { ascending: false }).limit(5);
+  const p = ((data ?? []) as any[]).find((x) => x.rua || (x.endereco_texto && x.endereco_texto.length >= 8));
+  if (!p) return null;
+  const texto = p.rua ? [p.rua + (p.numero ? `, ${p.numero}` : ""), p.bairro].filter(Boolean).join(" - ") : p.endereco_texto;
+  return { texto: String(texto).slice(0, 300), rua: p.rua, numero: p.numero, bairro: p.bairro, cep: p.cep, complemento: p.complemento, referencia: p.referencia, cpf: p.cpf, nome: p.nome };
+}
 
 async function urlFoto(produtoId: number): Promise<string | null> {
   const { data: f } = await db.from("wa_produto_fotos").select("hash").eq("product_id", produtoId).maybeSingle();
@@ -465,8 +480,10 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   const concluirPedido = async (ped: PedidoRascunho) => {
     const carrinho = ctx.carrinho ?? [];
     const total = totalCarrinho(carrinho);
+    const ant = ped.usou ? ped.anterior : undefined; // endereço reaproveitado: leva também rua, número, bairro, CEP e CPF já conferidos antes
     await db.from("wa_pedidos").insert({
-      conversa_id: conversa.id, nome: nome ?? null, telefone, entrega: !!ped.entrega, endereco_texto: ped.entrega ? (ped.endereco ?? null) : null,
+      conversa_id: conversa.id, nome: ant?.nome ?? nome ?? null, telefone, entrega: !!ped.entrega,
+      ...(ant ? { rua: ant.rua ?? null, numero: ant.numero ?? null, bairro: ant.bairro ?? null, cep: ant.cep ?? null, complemento: ant.complemento ?? null, referencia: ant.referencia ?? null, cpf: ant.cpf ?? null } : {}), endereco_texto: ped.entrega ? (ped.endereco ?? null) : null,
       pagamento: ped.pagamento ?? null, troco_para: ped.troco ?? null, itens: carrinho, total, frete: ped.entrega ? null : 0,
     });
     await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho) + "\n\n" + resumoEntrega(ped) + "\n\n" + textos.carrinho_finalizado);
@@ -480,8 +497,24 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     if (ped.passo === "tipo") {
       const entrega = id === "ped:e" ? true : id === "ped:r" ? false : tipoDoTexto(txt);
       if (entrega === null) { await perguntarTipo(); return; }
-      if (entrega) { await salvarPedido({ passo: "endereco", entrega: true }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_endereco); }
+      if (entrega) {
+        const ant = await enderecoAnterior(telefone);
+        if (ant) {
+          await salvarPedido({ passo: "endereco_antigo", entrega: true, anterior: ant });
+          const corpo = preencher(textos.pedido_endereco_anterior, { endereco: ant.texto });
+          await comBotoes({ corpo, botoes: [{ id: "end:s", title: "✅ Sim, esse" }, { id: "end:n", title: "Outro endereço" }] }, corpo + "\n" + textos.pedido_endereco_anterior_txt);
+        } else { await salvarPedido({ passo: "endereco", entrega: true }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_endereco); }
+      }
       else { await salvarPedido({ passo: "pagto", entrega: false }); await perguntarPagamento(); }
+      return;
+    }
+    if (ped.passo === "endereco_antigo") {
+      const ant = ped.anterior;
+      if (ant && (id === "end:s" || (!id && simDoTexto(txt)))) { await salvarPedido({ ...ped, passo: "pagto", endereco: ant.texto, usou: true }); await perguntarPagamento(); return; }
+      if (!ant || id === "end:n" || (!id && outroDoTexto(txt))) { await salvarPedido({ passo: "endereco", entrega: true }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_endereco); return; }
+      if (!id && m.type === "text" && txt.trim().length >= 12) { await salvarPedido({ passo: "pagto", entrega: true, endereco: txt.trim().slice(0, 300) }); await perguntarPagamento(); return; } // escreveu um endereço novo direto
+      const corpo = preencher(textos.pedido_endereco_anterior, { endereco: ant.texto });
+      await comBotoes({ corpo, botoes: [{ id: "end:s", title: "✅ Sim, esse" }, { id: "end:n", title: "Outro endereço" }] }, corpo + "\n" + textos.pedido_endereco_anterior_txt);
       return;
     }
     if (ped.passo === "endereco") {
