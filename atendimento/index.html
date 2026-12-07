@@ -48,6 +48,7 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .item .l1{display:flex;justify-content:space-between;gap:8px;font-weight:700}
 .item .l2{color:var(--cinza);font-size:13px;margin-top:2px}
 .vazio{padding:28px 16px;color:var(--cinza);text-align:center}
+.aviso-end{grid-column:1/-1;margin:0;font-size:12px;color:var(--cinza)}
 .selo-cli{display:inline-block;margin-top:3px;font-size:11px;font-weight:700;padding:1px 8px;border-radius:9px;background:#e3f6ea;color:#14663a}
 .etq{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--gelo);color:var(--azul-escuro);margin-left:4px}
 .etq.espera{background:var(--amarelo);color:var(--tinta)}
@@ -425,7 +426,7 @@ function pedidoHTML(c) {
           <label>Receber<select data-ped-campo="entrega" ${dis}><option value="1" ${entrega ? "selected" : ""}>Entrega</option><option value="0" ${entrega ? "" : "selected"}>Retirada</option></select></label>
           ${campo("nome", "Nome do cliente", 'maxlength="100"')}
           ${campo("cpf", "CPF (se tiver)", 'inputmode="numeric" maxlength="14"')}
-          ${entrega ? `${campo("rua", "Rua", 'maxlength="200"')}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
+          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campo("rua", "Rua", 'maxlength="200"')}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
           <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${FRETES.map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
           <label>Pagamento<select data-ped-campo="pagamento" ${dis}><option value="">Escolha…</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}" ${pag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
