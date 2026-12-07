@@ -95,6 +95,57 @@ def achar_cliente(cur, cpf, fone):
     return 1
 
 
+def cpf_valido(cpf):
+    d = "".join(c for c in str(cpf or "") if c.isdigit())
+    if len(d) != 11 or len(set(d)) == 1:
+        return None
+    for n in (9, 10):
+        soma = sum(int(d[i]) * (n + 1 - i) for i in range(n))
+        if (soma * 10 % 11) % 10 != int(d[n]):
+            return None
+    return d
+
+
+def criar_cliente(cur, p, fone, filial):
+    """Cadastra no Automatiza o cliente novo que informou o CPF (nome do WhatsApp, telefone e endereço do pedido).
+    Só cria quando não existe cliente com esse CPF nem esse telefone. Qualquer falha desfaz só o cadastro
+    (savepoint) e o pedido segue como cliente 1 (BALCAO). Devolve o código do cliente ou None."""
+    cpf = cpf_valido(p.get("cpf"))
+    nome = texto(p.get("nome"), 100, True)
+    if not cpf or not nome or len(fone) < 10:
+        return None
+    cur.execute("savepoint cadastro_cliente")
+    try:
+        cur.execute("select Codigo from cliente where clieCPF_CNPJ_ = %s limit 1", (cpf,))
+        if cur.fetchone():
+            return None  # já existe (achar_cliente não achou pela view: não duplica, o atendente resolve)
+        cur.execute("select coalesce(max(auxCodigo), 0) + 1 from cliente")
+        aux = int(cur.fetchone()[0])
+        bairro = texto(p.get("bairro"), 100, True)
+        cod_bairro = 1
+        if bairro:
+            cur.execute("select Codigo from bairro where upper(bairDescricao) = upper(%s) and Situacao = 'ATIVO' limit 1", (bairro,))
+            r = cur.fetchone()
+            if r:
+                cod_bairro = int(r[0])
+        cep = "".join(c for c in str(p.get("cep") or "") if c.isdigit())[:8]
+        cur.execute(
+            "insert into cliente (auxCodigo, filiCodigo, Codigo_Filial, clieNome_RazaoSocial, clieCPF_CNPJ_, clieTipo_IE, clieTipo_Pessoa, Codigo_Bairro,"
+            " clieEndereco, clieNumero, cliePonto_Referencia, clieCEP, clieCelular, Codigo_Grupo_Cliente, clieData_Cadastro,"
+            " Codigo_Programa_Fidelidade, clieCodigo_RM, clieInscricao_Braseg, clieObservacao)"
+            " values (%s,1,%s,%s,%s,'N','F',%s,%s,%s,%s,%s,%s,4,%s,0,0,'',%s)",
+            (aux, filial, nome.upper(), cpf, cod_bairro, texto(p.get("rua"), 100, True), texto(p.get("numero"), 10),
+             texto(p.get("referencia"), 100), cep, fone, datetime.now().replace(microsecond=0), "Cadastrado pelo BOTFARMANUTRI"))
+        codigo = cur.lastrowid
+        if not codigo:
+            raise RuntimeError("sem código de cliente")
+        return int(codigo)
+    except Exception as e:
+        cur.execute("rollback to savepoint cadastro_cliente")
+        log(f"cadastro de cliente não feito ({e}); pedido segue como cliente 1")
+        return None
+
+
 def gravar(conn, p, filial, canal):
     """Grava um pedido (3 tabelas) numa transação. Devolve (codigo do pedido no Automatiza, código do cliente)."""
     itens = p.get("itens") or []
@@ -123,6 +174,8 @@ def gravar(conn, p, filial, canal):
     ref = texto(p.get("referencia"), 250)
     cur = conn.cursor()
     cliente = achar_cliente(cur, p.get("cpf"), fone)
+    if cliente == 1:
+        cliente = criar_cliente(cur, p, fone, filial) or 1
     nome = texto(p.get("nome"), 100, True) or "CLIENTE WHATSAPP"
     cur.execute(
         "insert into pedido_ecommerce (filiCodigo, Codigo_Cliente, Codigo_Vendedor, peecCodigo_Ecommerce, peecData_Cadastro, peecData_Atualizacao,"

@@ -48,6 +48,16 @@ Deno.serve(async (req: Request) => {
     const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", id).eq("status", "enviando").select("id");
     if (!l?.length) return resp(409, { erro: "pedido_nao_esta_enviando" });
     // O pedido já está gravado: um problema no aviso ao cliente nunca pode desfazer nem travar isso.
+    // Cliente cadastrado (ou já existente) no Automatiza: guarda só código e primeiro nome para reconhecer o telefone na próxima vez.
+    if (r.ok && Number(r.cliente) > 1) {
+      try {
+        const { data: ped } = await db.from("wa_pedidos").select("telefone,nome").eq("id", id).maybeSingle();
+        if (ped?.telefone) {
+          const nome = String(ped.nome ?? "").trim().split(/\s+/)[0]?.slice(0, 40) || null;
+          await db.from("wa_clientes").upsert({ telefone: ped.telefone, automatiza_codigo: Number(r.cliente), nome, atualizado_em: new Date().toISOString() }, { onConflict: "telefone" });
+        }
+      } catch (e) { console.error("cliente", String(e)); }
+    }
     if (r.ok) { try { await pedidoGravado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de separação", String(e)); } }
     return resp(200, { ok: true });
   }

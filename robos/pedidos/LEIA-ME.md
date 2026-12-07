@@ -36,3 +36,19 @@ A lista vem da view `view_botvendas_vendedores` (vendedores, caixas e gerentes).
 
 ## Acompanhamento (a cada execução)
 Depois de gravar os pedidos novos, o robô só **lê** o Automatiza para ver se os pedidos já gravados foram faturados (cupom finalizado) ou cancelados e avisa o Supabase, que manda as mensagens ao cliente. Não precisa de nenhuma permissão a mais.
+
+## Cadastro automático de cliente
+
+Quando o cliente informa o CPF na nota ("Informar CPF" no WhatsApp) e não existe cliente com esse CPF nem esse telefone, o robô cadastra no Automatiza
+(nome do WhatsApp em maiúsculas, CPF, celular, endereço do pedido, grupo 4, observação "Cadastrado pelo BOTFARMANUTRI") e o pedido já sai no nome dele.
+Sem CPF o pedido continua saindo como cliente 1 (BALCAO). Se o cadastro falhar, só ele é desfeito e o pedido segue normalmente.
+O Supabase guarda apenas telefone, código do cliente e primeiro nome (tabela `wa_clientes`), nunca o CPF na tabela de clientes.
+
+Permissão necessária (executar uma vez no MySQL, como administrador):
+
+```sql
+GRANT INSERT ON automatiza.cliente TO 'botfarmaclaude'@'192.168.10.%';
+FLUSH PRIVILEGES;
+```
+
+Teste supervisionado: faça um pedido pelo WhatsApp com CPF de teste, confira o cliente criado no Automatiza e depois exclua o cadastro e o pedido de teste.
