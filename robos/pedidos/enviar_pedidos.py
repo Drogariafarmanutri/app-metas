@@ -152,7 +152,7 @@ TAXA_ENTREGA_CODIGO = 53325
 TAXA_ENTREGA_DESCRICAO = "ENTREGA 99"
 
 
-def gravar(conn, p, filial, canal):
+def gravar(conn, p, filial, canal, parceiro=0):
     """Grava um pedido (3 tabelas) numa transação. Devolve (codigo do pedido no Automatiza, código do cliente)."""
     itens = p.get("itens") or []
     if not itens:
@@ -193,14 +193,14 @@ def gravar(conn, p, filial, canal):
         " peecCanal, peecParceiro, peecValor_Total, peecValor_Frete, peecValor_Desconto, peecUltimo_Evento, peecData_Entrega, peecNome_Cliente,"
         " peecTelefone_Cliente, peecEmail_Cliente, peecDocumento_Cliente, peecCep_Entrega, peecLogradouro_Entrega, peecNumero_Entrega,"
         " peecBairro_Entrega, peecCidade_Entrega, peecUF_Entrega, peecComplemento_Entrega, peecReferencia_Entrega, peecTroco_Pagamento,"
-        " peecTransporte_Metodo, peecObservacoes_Entrega, Situacao, Status_Transmissao)"
-        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+        " peecTransporte_Metodo, peecObservacoes_Entrega, Situacao, Status_Transmissao, Codigo_Parceiro_Ecommerce)"
+        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
         (filial, cliente, int(p["vendedor_id"]), str(OFFSET_CODIGO + int(p["id"])), agora, agora, canal, canal, total, frete_campo, desconto, "Confirmado",
          agora.date(), nome, fone, "", "".join(c for c in str(p.get("cpf") or "") if c.isdigit())[:14] or " ",
          "".join(c for c in str(p.get("cep") or "") if c.isdigit())[:8], texto(p.get("rua"), 200, True), texto(p.get("numero"), 20),
          texto(p.get("bairro"), 100, True), texto(p.get("cidade"), 100, True) or "MONTES CLAROS", (texto(p.get("uf"), 2, True) or "MG"),
          texto(p.get("complemento"), 150), ref, troco_para if (troco_para and troco_para > total) else total,
-         "Delivery" if entrega else "Retirada", obs[:500], "ATIVO", "N"))
+         "Delivery" if entrega else "Retirada", obs[:500], "ATIVO", "N", int(parceiro or 0)))
     codigo = cur.lastrowid
     if not codigo:
         raise RuntimeError("o Automatiza não devolveu o código do pedido")
@@ -354,6 +354,7 @@ def main():
     token = cfg["supabase"]["sync_token"]
     filial = int(cfg.get("pedidos", "filial", fallback="1"))
     canal = cfg.get("pedidos", "canal", fallback="BOTFARMANUTRI")
+    parceiro = cfg.getint("pedidos", "parceiro_codigo", fallback=15)  # código em parceiro_ecommerce (define NFC-e/NF-e)
 
     reenviar_pendentes(url, token)
     conn = conectar(cfg)
@@ -365,7 +366,7 @@ def main():
         pedidos = enviar(url, token, {"pedidos": True}).get("itens", [])
         for p in pedidos:
             try:
-                codigo, cliente = gravar(conn, p, filial, canal)
+                codigo, cliente = gravar(conn, p, filial, canal, parceiro)
                 conn.commit()
             except Exception as e:
                 conn.rollback()

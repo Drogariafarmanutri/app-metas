@@ -17,6 +17,8 @@ sync_token = COLE_AQUI
 filial = 1
 ; nome do canal que aparece no Automatiza
 canal = BOTFARMANUTRI
+; código do parceiro BOTFARMANUTRI na tabela parceiro_ecommerce do Automatiza (modelo 65 = cupom). Se não existir, o pedido vira NF-e.
+parceiro_codigo = 15
 ; funcionários que também podem ser "vendedor" do pedido mas não saem na lista automática (códigos do Automatiza, separados por vírgula).
 ; Ex.: diretoria com permissão de vendas. 3 = Flávio.
 vendedores_extras = 3
