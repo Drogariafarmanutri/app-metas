@@ -12,12 +12,12 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const TEXTOS_PADRAO: Record<string, string> = {
   abre: "08:00", fecha: "21:30",
   saudacao: "Olá {nome}! Aqui é a Farmanutri. Como posso te ajudar hoje?",
-  menu: "Digite o número da opção:\n1 Consultar preço com Robô (você digita o nome do produto)\n2 Entrega: prazo e taxa\n3 Horário e lojas\n4 Exames e serviços\n5 Falar com um atendente",
+  menu: "Digite o número da opção:\n1 Consultar preço com Robô (você digita o nome do produto)\n2 Falar com um atendente",
   prazo_entrega: "Nosso prazo de entrega é de 50 a 60 minutos. Para a taxa do seu endereço, digite 5.",
   lojas: "Atendemos das {abre} às {fecha}.",
   transfere: "Estou te transferindo para a equipe responsável.",
   fora_horario: "Estamos fora do horário ({abre} às {fecha}). Respondemos assim que abrirmos.",
-  invalida: "Não entendi. Digite um número de 1 a 5.",
+  invalida: "Não entendi. Digite 1 para consultar preço ou 2 para falar com um atendente.",
   preco_pergunta: "Qual produto você procura?\nDigite o *nome* (ex.: dipirona 1g) ou o *código de barras*.\n\nPara voltar ao início digite *menu*; para falar com uma pessoa, *atendente*.",
   preco_nao_achou: "Não encontrei esse produto. Confira o nome ou digite o código de barras.\n\nPara falar com uma pessoa digite *atendente*; para voltar ao início, *menu*.",
   preco_rodape: "Para ver a *foto*, digite o *código* do produto (ex.: 54166). Para pôr no carrinho: *add código* (ex.: add 54166). Veja seus itens com *carrinho*. Outro produto? É só digitar o nome. *menu* volta ao início.",
@@ -26,8 +26,8 @@ const TEXTOS_PADRAO: Record<string, string> = {
   carrinho_rodape: "Digite o nome de outro produto para continuar, *remover 1* para tirar o item 1, *limpar* para esvaziar ou *finalizar* para enviar o pedido ao atendente.",
   carrinho_finalizado: "Pedido enviado! 🛒 Um atendente vai confirmar a disponibilidade, o endereço e a forma de pagamento. Os valores são os do nosso catálogo e podem ser ajustados na confirmação.",
   carrinho_ajuda: "Para pôr um produto no carrinho, primeiro consulte o produto e depois digite *add* (ou *add código*, ex.: add 54166; *add 54166 2* para 2 unidades).",
-  menu_corpo: "Como posso te ajudar? Toque em *Ver opções* e escolha. 💚",
-  invalida_btn: "Não entendi. 🤔 Toque em *Ver opções* e escolha.",
+  menu_corpo: "Como posso te ajudar? Toque em uma opção abaixo. 💚",
+  invalida_btn: "Não entendi. 🤔 Toque em uma das opções abaixo.",
   preco_pergunta_btn: "Qual produto você procura? Digite o *nome* (ex.: dipirona 1g) ou o *código de barras*.",
   preco_nao_achou_btn: "Não encontrei esse produto. 🤔 Confira o nome ou digite o *código de barras*, ou escolha uma opção abaixo.",
   preco_unico_rodape_btn: "Outro produto? É só digitar o nome.",
@@ -196,13 +196,7 @@ const B = {
   preco: { id: "m1", title: "Consultar preço" },
 };
 function interativoMenu(corpo: string): Interativo {
-  return { corpo, lista: { botao: "Ver opções", linhas: [
-    { id: "m1", title: "Consultar preço", description: "Robô: você digita o nome do produto" },
-    { id: "m2", title: "Entrega: prazo e taxa" },
-    { id: "m3", title: "Horário e lojas" },
-    { id: "m4", title: "Exames e serviços" },
-    { id: "m5", title: "Falar com atendente" },
-  ] } };
+  return { corpo, botoes: [{ id: "m1", title: "Consultar preço" }, { id: "m5", title: "Falar c/ atendente" }] };
 }
 function precoLinha(p: Produto): string {
   const preco = p.preco == null || p.preco <= 0 ? "consulte" : brl(p.promo ?? p.preco);
@@ -228,7 +222,7 @@ function interativoPreco(prods: Produto[], t: Record<string, string>): Interativ
     lista: { botao: "Ver produtos", linhas: prods.slice(0, 10).map((p) => ({ id: `prod:${p.id}`, title: p.titulo, description: precoLinha(p) })) } };
 }
 // Resposta de um toque: vira o mesmo texto que o cliente digitaria, ou uma ação com código de produto.
-const IDS_TEXTO: Record<string, string> = { m1: "1", m2: "2", m3: "3", m4: "4", m5: "5", menu: "menu", cart: "carrinho", fin: "finalizar", lim: "limpar" };
+const IDS_TEXTO: Record<string, string> = { m1: "1", m5: "5", menu: "menu", cart: "carrinho", fin: "finalizar", lim: "limpar" };
 function idDoInterativo(m: any): string | null {
   return m?.type === "interactive" ? (m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null) : null;
 }
@@ -454,12 +448,12 @@ async function tratarComando(c: Comando, conversaId: number, numeroId: string, t
 
 function opcaoDoMenu(texto: string | null): string | null {
   const t = (texto ?? "").trim().toLowerCase();
-  if (/^[1-5]\b/.test(t)) return t[0];
+  if (/^1\b/.test(t)) return "1";
+  if (/^[25]\b/.test(t)) return "5";
   if (/\b(atendente|humano|vendedor|pessoa)\b/.test(t)) return "5";
+  // Entrega/taxa, horário e exames: quem responde é uma pessoa.
+  if (/\b(entrega|taxa|frete|hor[aá]rio|abre|aberto|endere[cç]o|loja|exame|teste|covid|servi[cç]o|beta)\b/.test(t)) return "5";
   if (/\b(pre[cç]o|valor|quanto|produto|tem )/.test(t)) return "1";
-  if (/\b(entrega|taxa|frete)\b/.test(t)) return "2";
-  if (/\b(hor[aá]rio|abre|aberto|endere[cç]o|loja)\b/.test(t)) return "3";
-  if (/\b(exame|teste|covid|servi[cç]o|beta)\b/.test(t)) return "4";
   return null;
 }
 
@@ -647,12 +641,8 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
       }
       break;
     }
-    case "4": case "5":
+    case "5":
       await passarParaPessoa(); break;
-    case "2":
-      await comBotoes({ corpo: textos.prazo_entrega, botoes: [B.preco, B.atendente, B.menu] }, textos.prazo_entrega); break;
-    case "3":
-      await comBotoes({ corpo: preencher(textos.lojas, vars), botoes: [B.preco, B.atendente, B.menu] }, preencher(textos.lojas, vars)); break;
     default:
       await comBotoes(interativoMenu(textos.invalida_btn), textos.invalida + "\n\n" + textos.menu);
   }
