@@ -389,7 +389,7 @@ function painelHTML() {
 }
 
 // ---------------------------------------------------------------- pedido (revisão antes de ir para o Automatiza)
-const FRETES = [3, 5, 7, 10];
+const FRETES = [3, 5, 7, 10, 12, 15];
 const FORMAS = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
 const statusPed = (p) => p.status === "enviado" && p.fase === "faturado" ? "cupom finalizado, saiu para entrega" : p.status === "enviado" && p.fase === "entregue" ? "entregue" : p.status === "enviado" ? "gravado no Automatiza, em separação" : STATUS_PED[p.status] || p.status;
 const STATUS_PED = { aguardando: "aguardando revisão", liberado: "liberado, o robô grava em instantes", enviando: "enviando ao Automatiza…", enviado: "gravado no Automatiza", erro: "erro ao enviar" };
