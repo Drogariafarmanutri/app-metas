@@ -1,13 +1,17 @@
 // Ações do atendente sobre as conversas do WhatsApp. Só vendedores logados no Supabase podem chamar.
 // Segredo: WA_TOKEN (token permanente da Meta).
 // Corpo: { conversa_id, acao: "assumir" | "assumir_robo" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
+//   Atalho de encarte (só gerente): { acao: "atalho_imagem", atalho, base64, mime, ordem } | "atalho_salvar" (atalho, texto, imagens[], setores[], valida_ate) | "atalho_apagar" (atalho).
+//   Enviar atalho com imagens: { conversa_id, texto, imagens: ["pasta/arquivo.jpg", ...] }
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sugerirResposta } from "./ia.ts";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
-const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://drogariafarmanutri.github.io").split(",").map((s) => s.trim());
+// O painel do Farmanutri TV (rede local da loja) também cria atalhos de encarte e precisa passar pelo CORS.
+const PAINEL_TV = "http://192.168.10.25:8080";
+const ALLOWED = [...new Set([...(Deno.env.get("ALLOWED_ORIGINS") ?? "https://drogariafarmanutri.github.io").split(",").map((s) => s.trim()), PAINEL_TV])];
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
 // Brasil: o WhatsApp entrega o número do cliente sem o 9º dígito (55 + DDD + 8 dígitos), mas a Meta
@@ -108,6 +112,49 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
   return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
 }
 
+// ---- atalhos de encarte (só gerente): imagens no bucket wa-atalhos + resposta rápida com imagens
+const BUCKET_ATALHOS = "wa-atalhos";
+const CAMINHO_ATALHO = /^[a-z0-9_-]{1,40}\/[A-Za-z0-9._-]{1,80}$/;
+const pastaDe = (nome: string) => nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "atalho";
+async function acaoAtalho(c: any, eu: string): Promise<{ status: number; corpo: unknown }> {
+  const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", eu).maybeSingle();
+  if (g?.gestor !== true || g.bloqueado) return { status: 403, corpo: { error: "so_gerente" } };
+  const atalho = txt(c.atalho, 60);
+  if (!atalho) return { status: 400, corpo: { error: "atalho_invalido" } };
+  const arquivos = db.storage.from(BUCKET_ATALHOS);
+
+  if (c.acao === "atalho_imagem") {
+    const mime = c.mime === "image/png" ? "image/png" : c.mime === "image/jpeg" ? "image/jpeg" : "";
+    if (!mime || typeof c.base64 !== "string") return { status: 400, corpo: { error: "imagem_invalida" } };
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(c.base64), (ch) => ch.charCodeAt(0)); } catch { return { status: 400, corpo: { error: "imagem_invalida" } }; }
+    if (!bytes.length || bytes.length > 1_900_000) return { status: 413, corpo: { error: "imagem_grande_demais" } };
+    const caminho = `${pastaDe(atalho)}/${Date.now()}-${Math.min(99, Math.max(1, Number(c.ordem) || 1))}.${mime === "image/png" ? "png" : "jpg"}`;
+    const { error } = await arquivos.upload(caminho, bytes, { contentType: mime, upsert: true });
+    if (error) return { status: 502, corpo: { error: "falha_no_upload", detalhe: error.message } };
+    return { status: 200, corpo: { ok: true, caminho } };
+  }
+
+  const { data: atual } = await db.from("wa_respostas_rapidas").select("imagens").eq("atalho", atalho).maybeSingle();
+  const antigas: string[] = atual?.imagens ?? [];
+  if (c.acao === "atalho_apagar") {
+    await db.from("wa_respostas_rapidas").delete().eq("atalho", atalho);
+    if (antigas.length) await arquivos.remove(antigas);
+    return { status: 200, corpo: { ok: true } };
+  }
+  if (c.acao !== "atalho_salvar") return { status: 400, corpo: { error: "acao_invalida" } };
+  const texto = txt(c.texto, 3800);
+  const imagens: string[] = Array.isArray(c.imagens) ? c.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
+  if (!texto && !imagens.length) return { status: 400, corpo: { error: "atalho_vazio" } };
+  const setores = (Array.isArray(c.setores) ? c.setores : []).filter((x: unknown) => x === "televendas" || x === "iqnus");
+  const valida = typeof c.valida_ate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(c.valida_ate) ? c.valida_ate : null;
+  const { error } = await db.from("wa_respostas_rapidas").upsert({ atalho, texto: texto || atalho, setores, imagens, valida_ate: valida }, { onConflict: "atalho" });
+  if (error) return { status: 500, corpo: { error: "falha_ao_salvar", detalhe: error.message } };
+  const sobras = antigas.filter((p) => !imagens.includes(p));
+  if (sobras.length) await arquivos.remove(sobras);
+  return { status: 200, corpo: { ok: true, imagens: imagens.length } };
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin") ?? "";
   const cors = {
@@ -123,7 +170,13 @@ Deno.serve(async (req: Request) => {
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return json(401, { error: "login_necessario" });
 
-  const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd } = await req.json().catch(() => ({}));
+  const corpo = await req.json().catch(() => ({}));
+  if (typeof corpo.acao === "string" && corpo.acao.startsWith("atalho_")) {
+    const r = await acaoAtalho(corpo, u.user.id);
+    return json(r.status, r.corpo);
+  }
+  const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd } = corpo;
+  const imagensAtalho: string[] = Array.isArray(corpo.imagens) ? corpo.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
   if (!conversa_id) return json(400, { error: "dados_invalidos" });
 
   const { data: conv } = await db.from("wa_conversas").select("numero_id, status, vendedor_id, ultima_msg_cliente_em, wa_contatos(telefone, nome)").eq("id", conversa_id).single();
@@ -179,15 +232,37 @@ Deno.serve(async (req: Request) => {
     if (!f) return json(409, { error: "sem_foto" });
     foto = { id: f.product_id, hash: f.hash };
   }
+  const urlAtalho = (p: string) => `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${BUCKET_ATALHOS}/${p}`;
+  const enviarMeta = (corpoMeta: unknown) => fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${WA_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), ...(corpoMeta as object) }),
+    signal: AbortSignal.timeout(20000),
+  });
+  // Atalho de encarte: cada imagem vai como uma mensagem (a primeira leva o texto como legenda; texto longo vai à parte).
+  if (imagensAtalho.length) {
+    const legenda = texto.length <= 1000 ? texto : "";
+    for (let i = 0; i < imagensAtalho.length; i++) {
+      const r = await enviarMeta({ type: "image", image: { link: urlAtalho(imagensAtalho[i]), ...(i === 0 && legenda ? { caption: legenda } : {}) } });
+      const resp = await r.json().catch(() => ({}));
+      if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
+      await db.from("wa_mensagens").insert({
+        conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "image", texto: i === 0 && legenda ? legenda : null,
+        status_envio: "sent", midia_path: `atalho/${imagensAtalho[i]}`, midia_mime: "image/jpeg",
+      });
+    }
+    if (!legenda) {
+      const r = await enviarMeta({ type: "text", text: { body: texto } });
+      const resp = await r.json().catch(() => ({}));
+      if (r.ok) await db.from("wa_mensagens").insert({ conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "text", texto, status_envio: "sent" });
+    }
+    await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
+    return json(200, { ok: true });
+  }
   const corpoMeta = foto
     ? { type: "image", image: { link: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${foto.id}.jpg?v=${foto.hash.slice(0, 8)}`, caption: texto.slice(0, 1000) } }
     : { type: "text", text: { body: texto } };
-  const r = await fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${WA_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), ...corpoMeta }),
-    signal: AbortSignal.timeout(20000),
-  });
+  const r = await enviarMeta(corpoMeta);
   const resp = await r.json().catch(() => ({}));
   if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
 
