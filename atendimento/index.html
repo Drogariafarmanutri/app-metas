@@ -148,7 +148,7 @@ const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: false, filaAnterior: null, ocupado: false, rascunhos: {},
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set() },
-  anexo: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
+  anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -227,8 +227,11 @@ async function carregarMsgs() {
   S.msgs = data || [];
   // Links assinados (1 h) para as mídias; guarda no cache para não pedir de novo a cada atualização.
   S.urls = S.urls || {};
-  S.msgs.forEach((m) => { if (m.midia_path?.startsWith("produto/")) S.urls[m.midia_path] = `${FOTOS_URL}/${m.midia_path.slice(8)}`; });
-  const faltam = S.msgs.map((m) => m.midia_path).filter((p) => p && !p.startsWith("produto/") && !S.urls[p]);
+  S.msgs.forEach((m) => {
+    if (m.midia_path?.startsWith("produto/")) S.urls[m.midia_path] = `${FOTOS_URL}/${m.midia_path.slice(8)}`;
+    else if (m.midia_path?.startsWith("atalho/")) S.urls[m.midia_path] = `${ATALHO_URL}/${m.midia_path.slice(7)}`;
+  });
+  const faltam = S.msgs.map((m) => m.midia_path).filter((p) => p && !p.startsWith("produto/") && !p.startsWith("atalho/") && !S.urls[p]);
   if (faltam.length) {
     const { data: ass } = await sb.storage.from("wa-midia").createSignedUrls(faltam, 3600);
     (ass || []).forEach((a) => { if (a.signedUrl) S.urls[a.path] = a.signedUrl; });
@@ -264,8 +267,9 @@ async function carregarVendedores() {
   } catch (e) { S.fretes = null; }
 }
 async function carregarRapidas() {
-  const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores").order("atalho");
-  S.rapidas = (data || []).filter((r) => !r.setores?.length || r.setores.includes("televendas"));
+  const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores,imagens,valida_ate").order("atalho");
+  const hoje = new Date().toISOString().slice(0, 10);   // atalho de encarte vencido some sozinho
+  S.rapidas = (data || []).filter((r) => (!r.setores?.length || r.setores.includes("televendas")) && !(r.valida_ate && r.valida_ate < hoje));
 }
 async function chamar(corpo) {
   const { data } = await sb.auth.getSession();
@@ -387,8 +391,9 @@ function painelHTML() {
     ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
     ${prodHTML()}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
-    ${pode ? `<div class="rapidas" aria-label="Respostas rápidas"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}">${esc(r.atalho)}</button>`).join("")}</div>` : ""}
-    ${pode && S.anexo[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
+    ${pode ? `<div class="rapidas" aria-label="Respostas rápidas"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("")}</div>` : ""}
+    ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
+    ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
       <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>`;
@@ -455,6 +460,7 @@ function dadosPedido(p) {
 
 // ---------------------------------------------------------------- busca de produto/preço (catálogo do Automatiza)
 const FOTOS_URL = `${CFG.SUPABASE_URL}/storage/v1/object/public/wa-produtos`;
+const ATALHO_URL = `${CFG.SUPABASE_URL}/storage/v1/object/public/wa-atalhos`;
 const LOJAS = { 1: "Matriz", 3: "Maracanã", 4: "Interlagos", 6: "UPA" };
 const brl = (v) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const semAcento = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -571,6 +577,7 @@ raiz.addEventListener("click", async (ev) => {
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
   if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
+  if (t.id === "b-tirar-atalho") { delete S.atalhoImg[S.aberta]; desenhar(); return; }
   if (t.dataset.addPedido != null) {
     if (S.ocupado) return;
     if (!minhas(atual() || {})) { toast("Assuma a conversa para montar o pedido."); return; }
@@ -623,7 +630,11 @@ raiz.addEventListener("click", async (ev) => {
   if (t.dataset.rapida != null) {
     const r = S.rapidas[Number(t.dataset.rapida)];
     const box = document.getElementById("texto");
-    if (r && box) { box.value = box.value ? box.value + "\n" + r.texto : r.texto; box.focus(); S.rascunhos[S.aberta] = box.value; }
+    if (r && box) {
+      box.value = box.value ? box.value + "\n" + r.texto : r.texto; S.rascunhos[S.aberta] = box.value;
+      if (r.imagens?.length) { S.atalhoImg[S.aberta] = { atalho: r.atalho, paths: r.imagens }; delete S.anexo[S.aberta]; desenhar(); }   // atalho de encarte: as imagens vão junto
+      document.getElementById("texto")?.focus();
+    }
   }
 });
 raiz.addEventListener("submit", async (ev) => {
@@ -635,10 +646,10 @@ raiz.addEventListener("submit", async (ev) => {
   const id = S.aberta;
   S.ocupado = true; box.disabled = true;
   try {
-    await chamar({ conversa_id: id, texto, ...(S.anexo[id] ? { produto_id: S.anexo[id].id } : {}) });
+    await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths } : S.anexo[id] ? { produto_id: S.anexo[id].id } : {}) });
     // Limpa a caixa que está na tela agora (ela pode ter sido redesenhada durante o envio); sem isso o texto antigo volta como rascunho.
     const atual = document.getElementById("texto"); if (atual) atual.value = ""; box.value = "";
-    delete S.rascunhos[id]; delete S.anexo[id];
+    delete S.rascunhos[id]; delete S.anexo[id]; delete S.atalhoImg[id];
   } catch (e) { console.error(e); toast(msgErro(e)); S.rascunhos[id] = texto; }
   S.ocupado = false;
   await atualizar(true);

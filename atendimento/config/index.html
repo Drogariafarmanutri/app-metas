@@ -144,7 +144,7 @@ function telaBloqueio() {
 async function carregar() {
   const [t, r, c] = await Promise.all([
     sb.from("wa_textos").select("chave,texto"),
-    sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores").order("atalho"),
+    sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
   ]);
   if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
@@ -197,11 +197,13 @@ function htmlHorario() {
 function htmlRapidas() {
   const SETORES = [["televendas", "Televendas"], ["iqnus", "Iqnus"]];
   const cartao = (r) => `<div class="cartao" data-rap="${r.id ?? "novo"}">
-    <label>Atalho<input type="text" data-r-atalho value="${esc(r.atalho)}" maxlength="60"></label>
+    ${r.imagens?.length ? `<div class="linha"><span class="etq alt">🖼 Encarte · ${r.imagens.length} imagem(ns)</span>${r.valida_ate ? `<span class="dica">válido até ${esc(String(r.valida_ate).split("-").reverse().join("/"))}</span>` : ""}</div>
+      <div class="linha">${r.imagens.slice(0, 4).map((p) => `<img src="${esc(CFG.SUPABASE_URL)}/storage/v1/object/public/wa-atalhos/${esc(p)}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--borda)">`).join("")}</div>` : ""}
+    <label>Atalho<input type="text" data-r-atalho value="${esc(r.atalho)}" maxlength="60" ${r.imagens?.length ? "readonly" : ""}></label>
     <label>Texto<textarea data-r-texto>${esc(r.texto)}</textarea></label>
     <div class="setores"><span style="font-weight:600">Setores:</span>${SETORES.map(([k, n]) => `<label><input type="checkbox" data-r-setor="${k}" ${r.setores?.includes(k) ? "checked" : ""}>${n}</label>`).join("")}<span class="dica">(nenhum marcado = todos)</span></div>
     <div class="linha"><button class="primario" type="button" data-r-salvar="${r.id ?? "novo"}">${r.id ? "Salvar" : "Adicionar"}</button>${r.id ? `<button class="perigo" type="button" data-r-apagar="${r.id}">Apagar</button>` : ""}</div></div>`;
-  return `<p class="dica" style="margin-bottom:10px">Textos prontos que o atendente insere com um toque na conversa. Use {nome} para o nome do cliente.</p>
+  return `<p class="dica" style="margin-bottom:10px">Textos prontos que o atendente insere com um toque na conversa. Use {nome} para o nome do cliente. Os atalhos de encarte (🖼) são criados no painel do Farmanutri TV, em Encartes → <b>📲 Atalho</b>; aqui você pode ajustar o texto ou apagar.</p>
     <h2 style="margin:6px 0 8px;font-size:15px;color:var(--cinza)">Nova resposta</h2>${cartao({ atalho: "", texto: "", setores: ["televendas", "iqnus"] })}
     <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Cadastradas (${S.rapidas.length})</h2>${S.rapidas.map(cartao).join("") || '<div class="nada">Nenhuma ainda.</div>'}`;
 }
@@ -251,7 +253,9 @@ document.addEventListener("click", async (ev) => {
     }
     if (b.dataset.rApagar) {
       if (!confirm("Apagar esta resposta rápida?")) return;
-      const { error } = await sb.from("wa_respostas_rapidas").delete().eq("id", b.dataset.rApagar); if (error) throw error;
+      const r = S.rapidas.find((x) => String(x.id) === b.dataset.rApagar);
+      if (r?.imagens?.length) await chamarFn({ acao: "atalho_apagar", atalho: r.atalho });   // apaga também as imagens do encarte
+      else { const { error } = await sb.from("wa_respostas_rapidas").delete().eq("id", b.dataset.rApagar); if (error) throw error; }
       await carregar(); toast("Apagada."); return desenhar();
     }
   } catch (e) {
@@ -260,6 +264,12 @@ document.addEventListener("click", async (ev) => {
   }
 });
 
+async function chamarFn(corpo) {
+  const { data } = await sb.auth.getSession();
+  const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-send`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: JSON.stringify(corpo) });
+  if (!r.ok) throw new Error("falha");
+  return r.json();
+}
 async function iniciar() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return telaLogin();
