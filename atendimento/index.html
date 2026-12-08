@@ -267,7 +267,7 @@ async function carregarVendedores() {
   } catch (e) { S.fretes = null; }
 }
 async function carregarRapidas() {
-  const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores,imagens,valida_ate").order("atalho");
+  const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores,imagens,produtos,valida_ate").order("atalho");
   const hoje = new Date().toISOString().slice(0, 10);   // atalho de encarte vencido some sozinho
   S.rapidas = (data || []).filter((r) => (!r.setores?.length || r.setores.includes("televendas")) && !(r.valida_ate && r.valida_ate < hoje));
 }
@@ -392,7 +392,7 @@ function painelHTML() {
     ${prodHTML()}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
     ${pode ? `<div class="rapidas" aria-label="Respostas rápidas"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("")}</div>` : ""}
-    ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
+    ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
@@ -632,7 +632,7 @@ raiz.addEventListener("click", async (ev) => {
     const box = document.getElementById("texto");
     if (r && box) {
       box.value = box.value ? box.value + "\n" + r.texto : r.texto; S.rascunhos[S.aberta] = box.value;
-      if (r.imagens?.length) { S.atalhoImg[S.aberta] = { atalho: r.atalho, paths: r.imagens }; delete S.anexo[S.aberta]; desenhar(); }   // atalho de encarte: as imagens vão junto
+      if (r.imagens?.length) { S.atalhoImg[S.aberta] = { atalho: r.atalho, paths: r.imagens, produtos: r.produtos || [] }; delete S.anexo[S.aberta]; desenhar(); }   // atalho de encarte: as imagens vão junto
       document.getElementById("texto")?.focus();
     }
   }
@@ -646,7 +646,7 @@ raiz.addEventListener("submit", async (ev) => {
   const id = S.aberta;
   S.ocupado = true; box.disabled = true;
   try {
-    await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths } : S.anexo[id] ? { produto_id: S.anexo[id].id } : {}) });
+    await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id } : {}) });
     // Limpa a caixa que está na tela agora (ela pode ter sido redesenhada durante o envio); sem isso o texto antigo volta como rascunho.
     const atual = document.getElementById("texto"); if (atual) atual.value = ""; box.value = "";
     delete S.rascunhos[id]; delete S.anexo[id]; delete S.atalhoImg[id];
