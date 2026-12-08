@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Configurações do BOTFARMANUTRI · Farmanutri</title>
+<meta name="theme-color" content="#0E70AA">
+<link rel="icon" href="../../icones/icone-192.png">
+<style>
+:root{--azul:#1978BC;--azul-escuro:#0E70AA;--gelo:#EAF3FD;--verde:#32753D;--amarelo:#FEDF34;--vermelho:#C62828;--tinta:#141414;--cinza:#4A5560;--borda:#D5E3F1;--campo:#8A99A8}
+*{box-sizing:border-box;margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);background:#F4F8FC;font-size:15px;line-height:1.4}
+button,input,textarea,select{font:inherit}
+.topo{background:var(--azul-escuro);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;z-index:5}
+.topo h1{font-size:18px}
+.topo button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+.abas{display:flex;gap:4px;background:#fff;border-bottom:1px solid var(--borda);padding:0 8px;overflow-x:auto;position:sticky;top:46px;z-index:4}
+.abas button{background:#fff;border:0;border-bottom:3px solid transparent;padding:12px 12px;font-weight:600;color:var(--cinza);white-space:nowrap;cursor:pointer}
+.abas button[aria-selected=true]{color:var(--azul-escuro);border-bottom-color:var(--azul)}
+main{max-width:820px;margin:0 auto;padding:14px}
+.cartao{background:#fff;border:1px solid var(--borda);border-radius:14px;padding:14px;margin-bottom:12px;display:grid;gap:8px}
+.cartao h2{font-size:16px;color:var(--azul-escuro)}
+.dica{font-size:13px;color:var(--cinza)}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+textarea,input[type=text],input[type=time]{padding:10px;border:1.5px solid var(--campo);border-radius:10px;width:100%;background:#fff}
+textarea{min-height:92px;resize:vertical}
+.linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.primario{background:var(--azul);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}
+.primario:disabled{opacity:.5;cursor:default}
+.sec{background:#fff;color:var(--azul-escuro);border:1.5px solid var(--azul);border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer}
+.perigo{background:#fff;color:var(--vermelho);border:1.5px solid var(--vermelho);border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer}
+.etq{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:9px;background:var(--gelo);color:var(--azul-escuro)}
+.etq.alt{background:var(--amarelo);color:var(--tinta)}
+.erro{color:var(--vermelho);font-size:14px;min-height:18px}
+.login,.bloqueio{max-width:380px;margin:12vh auto;padding:24px;background:#fff;border:1px solid var(--borda);border-radius:16px;display:grid;gap:12px}
+.login h1,.bloqueio h1{font-size:22px;color:var(--azul-escuro)}
+.login input{padding:12px;border:1.5px solid var(--campo);border-radius:10px;font-size:16px}
+.setores{display:flex;gap:14px;flex-wrap:wrap;font-weight:500}
+.setores label{display:flex;gap:6px;align-items:center;font-weight:500}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;z-index:20}
+.nada{padding:40px;text-align:center;color:var(--cinza)}
+</style>
+</head>
+<body>
+<div id="raiz"><div class="nada">Carregando…</div></div>
+<script src="../../config.js"></script>
+<script type="module">
+const CFG = window.APP_CONFIG || {};
+const DOMINIO_EMAIL = "vendedor.farmanutri.app";
+const raiz = document.getElementById("raiz");
+const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+// Mesma chave de sessão do painel de atendimento: quem já entrou lá não precisa entrar de novo.
+const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const S = { eu: null, aba: "msg", textos: {}, rapidas: [], fretes: "" };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
+
+// Mensagens que o robô envia (a chave é a mesma usada pelo robô). Sem texto salvo, vale o texto padrão do robô.
+const MENSAGENS = [
+  ["Início da conversa", [
+    ["saudacao", "Saudação", "{nome}, {abre}, {fecha}"],
+    ["menu", "Menu (modo texto)", ""],
+    ["menu_corpo", "Menu (com botões)", ""],
+    ["invalida", "Opção inválida (modo texto)", ""],
+    ["invalida_btn", "Opção inválida (com botões)", ""],
+  ]],
+  ["Atendimento e horário", [
+    ["transfere", "Transferência para o atendente", ""],
+    ["fora_horario", "Fora do horário", "{abre}, {fecha}"],
+    ["lojas", "Lojas e horário", "{abre}, {fecha}"],
+    ["prazo_entrega", "Prazo de entrega", ""],
+  ]],
+  ["Consulta de preço", [
+    ["preco_pergunta", "Pergunta do produto (texto)", ""],
+    ["preco_pergunta_btn", "Pergunta do produto (botões)", ""],
+    ["preco_nao_achou", "Produto não encontrado (texto)", ""],
+    ["preco_nao_achou_btn", "Produto não encontrado (botões)", ""],
+    ["preco_rodape", "Rodapé da lista de produtos", ""],
+    ["preco_rodape_unico", "Rodapé de um produto (texto)", ""],
+    ["preco_unico_rodape_btn", "Rodapé de um produto (botões)", ""],
+    ["preco_lista_rodape", "Rodapé da lista com botão", ""],
+    ["preco_erro", "Erro na consulta", ""],
+  ]],
+  ["Carrinho", [
+    ["carrinho_vazio", "Carrinho vazio", ""],
+    ["carrinho_rodape", "Rodapé do carrinho (texto)", ""],
+    ["carrinho_rodape_btn", "Rodapé do carrinho (botões)", ""],
+    ["carrinho_ajuda", "Ajuda para adicionar", ""],
+    ["carrinho_finalizado", "Pedido enviado", ""],
+    ["info_botoes", "O que deseja fazer agora?", ""],
+  ]],
+  ["Fechamento do pedido", [
+    ["pedido_tipo", "Entrega ou retirada", ""],
+    ["pedido_tipo_txt", "Entrega ou retirada (texto)", ""],
+    ["pedido_endereco", "Pedir endereço", ""],
+    ["pedido_endereco_anterior", "Confirmar endereço anterior", "{endereco}"],
+    ["pedido_endereco_anterior_txt", "Confirmar endereço anterior (texto)", ""],
+    ["pedido_endereco_curto", "Endereço curto demais", ""],
+    ["pedido_cpf", "Perguntar CPF na nota", ""],
+    ["pedido_cpf_txt", "Perguntar CPF (texto)", ""],
+    ["pedido_cpf_digite", "Pedir o CPF", ""],
+    ["pedido_cpf_invalido", "CPF inválido", ""],
+    ["pedido_pagamento", "Forma de pagamento", ""],
+    ["pedido_pagamento_txt", "Forma de pagamento (texto)", ""],
+    ["pedido_troco", "Pedir troco", ""],
+    ["pedido_troco_baixo", "Troco menor que o total", "{total}"],
+  ]],
+];
+const CHAVES_MSG = new Set(MENSAGENS.flatMap(([, l]) => l.map((x) => x[0])));
+
+// ---------------------------------------------------------------- acesso
+function telaLogin(erro = "") {
+  raiz.innerHTML = `
+    <form class="login" id="f-login" autocomplete="on">
+      <h1>Configurações do BOTFARMANUTRI</h1>
+      <p class="dica">Área restrita ao gerente.</p>
+      <label>Seu código<input name="codigo" inputmode="numeric" autocomplete="username" required></label>
+      <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+      <p class="erro" role="alert">${esc(erro)}</p>
+      <button class="primario" type="submit">Entrar</button>
+    </form>`;
+  document.getElementById("f-login").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const { error } = await sb.auth.signInWithPassword({ email: `${String(f.get("codigo")).trim()}@${DOMINIO_EMAIL}`, password: String(f.get("senha")) });
+    if (error) return telaLogin("Código ou senha incorretos.");
+    iniciar();
+  });
+}
+function telaBloqueio() {
+  raiz.innerHTML = `
+    <div class="bloqueio">
+      <h1>Acesso restrito</h1>
+      <p>Esta área é só para o gerente. Se você precisa mudar algo no robô, fale com a gerência.</p>
+      <a class="sec" style="text-align:center;text-decoration:none" href="../">Voltar ao atendimento</a>
+      <button class="sec" id="b-sair2" type="button">Sair</button>
+    </div>`;
+  document.getElementById("b-sair2").onclick = async () => { await sb.auth.signOut(); telaLogin(); };
+}
+
+// ---------------------------------------------------------------- dados
+async function carregar() {
+  const [t, r, c] = await Promise.all([
+    sb.from("wa_textos").select("chave,texto"),
+    sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores").order("atalho"),
+    sb.from("wa_config").select("chave,valor"),
+  ]);
+  if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
+  S.textos = Object.fromEntries((t.data || []).map((x) => [x.chave, x.texto]));
+  S.rapidas = r.data || [];
+  S.fretes = (c.data || []).find((x) => x.chave === "fretes")?.valor ?? "3,5,7,10,12,15";
+}
+async function salvarTexto(chave, texto) {
+  const { error } = await sb.from("wa_textos").upsert({ chave, texto, atualizado_em: new Date().toISOString() }, { onConflict: "chave" });
+  if (error) throw error;
+  S.textos[chave] = texto;
+}
+
+// ---------------------------------------------------------------- telas
+function desenhar() {
+  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"]];
+  raiz.innerHTML = `
+    <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
+    <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
+    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : htmlRapidas()}</main>`;
+}
+function htmlMensagens() {
+  const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
+  const bloco = (chave, rotulo, vars) => {
+    const salvo = chave in S.textos;
+    return `<div class="cartao" data-msg="${esc(chave)}">
+      <label>${esc(rotulo)} ${salvo ? '<span class="etq alt">personalizada</span>' : '<span class="etq">texto padrão do robô</span>'}
+        <textarea data-txt="${esc(chave)}" placeholder="${salvo ? "" : "Sem texto salvo: o robô usa o texto padrão. Escreva aqui para personalizar."}">${esc(S.textos[chave] ?? "")}</textarea></label>
+      ${vars ? `<p class="dica">Pode usar: ${esc(vars)}</p>` : ""}
+      <div class="linha"><button class="primario" type="button" data-salvar="${esc(chave)}">Salvar</button>${salvo ? `<button class="sec" type="button" data-padrao="${esc(chave)}">Voltar ao padrão</button>` : ""}</div>
+    </div>`;
+  };
+  return `<p class="dica" style="margin-bottom:10px">As mudanças valem na próxima mensagem do robô, sem precisar publicar nada. Use *asteriscos* para negrito no WhatsApp.</p>` +
+    MENSAGENS.map(([titulo, lista]) => `<h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">${esc(titulo)}</h2>${lista.map(([c, r, v]) => bloco(c, r, v)).join("")}`).join("") +
+    (extras.length ? `<h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Outras</h2>${extras.map((c) => bloco(c, c, "")).join("")}` : "");
+}
+function htmlHorario() {
+  return `
+    <div class="cartao"><h2>Horário de atendimento</h2>
+      <p class="dica">Fora desse horário o robô avisa o cliente que a mensagem ficou registrada.</p>
+      <div class="linha"><label>Abre<input type="time" id="i-abre" value="${esc(S.textos.abre || "08:00")}"></label>
+      <label>Fecha<input type="time" id="i-fecha" value="${esc(S.textos.fecha || "21:30")}"></label></div>
+      <div class="linha"><button class="primario" type="button" id="b-hor">Salvar horário</button></div></div>
+    <div class="cartao"><h2>Opções de frete (R$)</h2>
+      <p class="dica">Valores que aparecem para o atendente escolher no pedido. Separe por vírgula, de 1 a 99 (ex.: 3, 5, 7, 10, 12, 15). O robô lança o frete no Automatiza como o produto 53325, uma unidade por real.</p>
+      <label>Valores<input type="text" id="i-fretes" inputmode="decimal" value="${esc(S.fretes)}"></label>
+      <p class="erro" id="e-fretes"></p>
+      <div class="linha"><button class="primario" type="button" id="b-fretes">Salvar frete</button></div></div>`;
+}
+function htmlRapidas() {
+  const SETORES = [["televendas", "Televendas"], ["iqnus", "Iqnus"]];
+  const cartao = (r) => `<div class="cartao" data-rap="${r.id ?? "novo"}">
+    <label>Atalho<input type="text" data-r-atalho value="${esc(r.atalho)}" maxlength="60"></label>
+    <label>Texto<textarea data-r-texto>${esc(r.texto)}</textarea></label>
+    <div class="setores"><span style="font-weight:600">Setores:</span>${SETORES.map(([k, n]) => `<label><input type="checkbox" data-r-setor="${k}" ${r.setores?.includes(k) ? "checked" : ""}>${n}</label>`).join("")}<span class="dica">(nenhum marcado = todos)</span></div>
+    <div class="linha"><button class="primario" type="button" data-r-salvar="${r.id ?? "novo"}">${r.id ? "Salvar" : "Adicionar"}</button>${r.id ? `<button class="perigo" type="button" data-r-apagar="${r.id}">Apagar</button>` : ""}</div></div>`;
+  return `<p class="dica" style="margin-bottom:10px">Textos prontos que o atendente insere com um toque na conversa. Use {nome} para o nome do cliente.</p>
+    <h2 style="margin:6px 0 8px;font-size:15px;color:var(--cinza)">Nova resposta</h2>${cartao({ atalho: "", texto: "", setores: ["televendas", "iqnus"] })}
+    <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Cadastradas (${S.rapidas.length})</h2>${S.rapidas.map(cartao).join("") || '<div class="nada">Nenhuma ainda.</div>'}`;
+}
+
+// ---------------------------------------------------------------- ações
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button"); if (!b || !S.eu) return;
+  try {
+    if (b.dataset.ir === "voltar") return (location.href = "../");
+    if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; return desenhar(); }
+    if (b.dataset.salvar) {
+      const chave = b.dataset.salvar, texto = document.querySelector(`[data-txt="${CSS.escape(chave)}"]`).value.trim();
+      if (!texto) return toast("Escreva o texto ou use “Voltar ao padrão”.");
+      b.disabled = true; await salvarTexto(chave, texto); toast("Salvo."); return desenhar();
+    }
+    if (b.dataset.padrao) {
+      if (!confirm("Voltar ao texto padrão do robô? O texto personalizado será apagado.")) return;
+      const { error } = await sb.from("wa_textos").delete().eq("chave", b.dataset.padrao); if (error) throw error;
+      delete S.textos[b.dataset.padrao]; toast("Voltou ao padrão."); return desenhar();
+    }
+    if (b.id === "b-hor") {
+      const ab = document.getElementById("i-abre").value, fe = document.getElementById("i-fecha").value;
+      if (!ab || !fe) return toast("Informe os dois horários.");
+      b.disabled = true; await salvarTexto("abre", ab); await salvarTexto("fecha", fe); toast("Horário salvo."); return desenhar();
+    }
+    if (b.id === "b-fretes") {
+      const lista = document.getElementById("i-fretes").value.split(",").map((x) => x.trim().replace(",", ".")).filter(Boolean).map(Number);
+      const e = document.getElementById("e-fretes");
+      if (!lista.length || lista.some((n) => !Number.isFinite(n) || n < 1 || n > 99 || !Number.isInteger(n))) { e.textContent = "Use só números inteiros de 1 a 99, separados por vírgula."; return; }
+      e.textContent = "";
+      const valor = [...new Set(lista)].sort((a, c) => a - c).join(",");
+      b.disabled = true;
+      const { error } = await sb.from("wa_config").upsert({ chave: "fretes", valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu }, { onConflict: "chave" });
+      if (error) throw error;
+      S.fretes = valor; toast("Frete salvo. Os atendentes veem ao recarregar a tela."); return desenhar();
+    }
+    if (b.dataset.rSalvar) {
+      const c = b.closest("[data-rap]"), id = b.dataset.rSalvar;
+      const atalho = c.querySelector("[data-r-atalho]").value.trim(), texto = c.querySelector("[data-r-texto]").value.trim();
+      const setores = [...c.querySelectorAll("[data-r-setor]:checked")].map((x) => x.dataset.rSetor);
+      if (!atalho || !texto) return toast("Preencha o atalho e o texto.");
+      b.disabled = true;
+      const { error } = id === "novo" ? await sb.from("wa_respostas_rapidas").insert({ atalho, texto, setores }) : await sb.from("wa_respostas_rapidas").update({ atalho, texto, setores }).eq("id", id);
+      if (error) { b.disabled = false; return toast(error.code === "23505" ? "Já existe uma resposta com esse atalho." : "Não consegui salvar."); }
+      await carregar(); toast("Salvo."); return desenhar();
+    }
+    if (b.dataset.rApagar) {
+      if (!confirm("Apagar esta resposta rápida?")) return;
+      const { error } = await sb.from("wa_respostas_rapidas").delete().eq("id", b.dataset.rApagar); if (error) throw error;
+      await carregar(); toast("Apagada."); return desenhar();
+    }
+  } catch (e) {
+    console.error(e); b.disabled = false;
+    toast(e?.code === "42501" || /row-level security/i.test(e?.message || "") ? "Sem permissão: só o gerente pode alterar." : "Não consegui salvar. Tente de novo.");
+  }
+});
+
+async function iniciar() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return telaLogin();
+  S.eu = data.session.user.id;
+  raiz.innerHTML = `<div class="nada">Carregando…</div>`;
+  // A tela só abre para o gerente; o banco também recusa qualquer gravação de quem não for (RLS).
+  const { data: v } = await sb.from("vendedores").select("gestor").eq("user_id", S.eu).maybeSingle();
+  if (v?.gestor !== true) { S.eu = null; return telaBloqueio(); }
+  S.eu = data.session.user.id;
+  await carregar();
+  desenhar();
+}
+iniciar();
+</script>
+</body>
+</html>
