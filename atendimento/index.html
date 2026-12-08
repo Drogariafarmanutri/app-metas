@@ -55,6 +55,30 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 
 
 .painel{display:flex;flex-direction:column;min-width:0;min-height:0}
+.chat{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
+.info{min-width:0;display:flex;flex-direction:column}
+.cli-card{display:none}
+/* atalhos recolhidos: só a barra aparece; a lista abre quando o mouse passa (ou ao tocar/focar) */
+.atalhos{position:relative;background:#fff;border-top:1px solid var(--borda)}
+.atalhos-barra{display:flex;align-items:center;gap:10px;padding:5px 14px;min-height:34px}
+.atalhos-barra .ia{background:#EEF0FF;border:1px solid #B9C0F5;color:#2D3A9E;font-weight:600;border-radius:14px;padding:4px 11px;font-size:13px}
+.atalhos-rot{font-size:12px;color:var(--cinza);cursor:default}
+.atalhos .atalhos-pop{display:none;position:absolute;left:0;right:0;bottom:100%;flex-wrap:wrap;overflow:visible;max-height:40vh;overflow-y:auto;padding:10px 14px;background:#fff;border:1px solid var(--borda);border-bottom:0;box-shadow:0 -6px 16px rgba(0,0,0,.12);border-radius:12px 12px 0 0;z-index:5}
+.atalhos:hover .atalhos-pop,.atalhos:focus-within .atalhos-pop{display:flex}
+@media (min-width:1240px){
+  .painel{flex-direction:row}
+  .info{width:340px;flex:none;overflow:auto;background:#fff;border-left:1px solid var(--borda)}
+  .info .cli-card{display:grid;gap:3px;padding:12px 14px;border-bottom:1px solid var(--borda)}
+  .info .cli-card h3{margin:0 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--cinza)}
+  .info .cli-card strong{font-size:16px}.info .cli-card span{color:var(--cinza);font-size:13px}
+  .info .cli-card .selo-cli{color:#14663a;justify-self:start}.dica-cli{font-size:12px}
+  .info .ped-corpo{max-height:none}
+  .cab .selo-cli{display:none}
+}
+@media (max-width:1239px){
+  .chat,.info{display:contents}
+  .cab{order:1}.pedido{order:2}.msgs{order:3}.aviso{order:4}.prod,.barra-prod{order:5}.sugestao{order:6}.atalhos{order:7}.anexo{order:8}.compor{order:9}
+}
 .painel .cab{background:#fff;border-bottom:1px solid var(--borda);padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .painel .cab .quem{flex:1;min-width:140px}
 .painel .cab .quem strong{display:block;font-size:16px}
@@ -383,20 +407,24 @@ function painelHTML() {
     const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : "Atendente"}</span>` : "";
     return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>`;
   }).join("");
-  return `
+  return `<div class="chat">
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
       <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${botoes}</div>
-    ${pedidoHTML(c)}
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
-    ${prodHTML()}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
-    ${pode ? `<div class="rapidas" aria-label="Respostas rápidas"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("")}</div>` : ""}
+    ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button><span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
-      <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>`;
+      <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>
+  </div>
+  <aside class="info" aria-label="Cliente e pedido">
+    <div class="cli-card"><h3>Cliente</h3><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : `<span class="dica-cli">Sem cadastro no Automatiza</span>`}</div>
+    ${pedidoHTML(c)}
+    ${prodHTML()}
+  </aside>`;
 }
 
 // ---------------------------------------------------------------- pedido (revisão antes de ir para o Automatiza)
