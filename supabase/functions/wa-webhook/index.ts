@@ -496,7 +496,8 @@ async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, 
     if (!l?.length) { await dizer("Seu pedido já foi enviado. O atendente confirma os próximos itens com você. 💚"); return; }
   }
   const total = itens.reduce((a, i) => a + i.p * i.q, 0);
-  await dizer(`✅ Incluí *${p.titulo}* (${brl(preco)}) no seu pedido.\nItens: ${itens.reduce((a, i) => a + i.q, 0)} · Total parcial: ${brl(total)}\n\nO atendente já vê e continua com você. Pode escolher mais itens ou me dizer o que falta. 💚`);
+  const linhasPedido = itens.map((i) => `• ${i.q}x ${i.t} — ${brl(i.p * i.q)}`).join("\n");
+  await dizer(`✅ Incluí *${p.titulo}* no seu pedido.\n\n🛒 *Seu pedido até agora*\n${linhasPedido}\n\n*Total parcial: ${brl(total)}* (o frete, se houver, o atendente informa)\n\nO atendente já vê e continua com você. Pode escolher mais itens ou me dizer o que falta. 💚`);
 }
 
 async function triagem(conversa: { id: number; status: string; etapa: string; contexto?: Contexto | null }, numeroId: string, telefone: string, nome: string | null, m: any) {
