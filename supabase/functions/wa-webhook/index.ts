@@ -464,8 +464,47 @@ async function encaminhar(conversaId: number, numeroId: string, telefone: string
   await enviarTexto(conversaId, numeroId, telefone, msg);
 }
 
+// Cliente em atendimento (fila ou com vendedor) tocou em "Quero este"/lista de produtos: o item entra no pedido em revisão do atendente
+// (mesmas regras de preço do atendente: promoção quando houver, estoque somado das lojas) e o cliente recebe a confirmação.
+async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, telefone: string, nome: string | null, produtoId: number) {
+  const dizer = (x: string) => enviarTexto(conversaId, numeroId, telefone, x);
+  const { data: linhas } = await db.from("wa_produtos").select(COLS).eq("product_id", produtoId);
+  const p = agrupar((linhas ?? []) as Linha[]).find((x) => x.id === produtoId);
+  if (!p) { await dizer("Não achei esse produto agora. Um atendente vai te ajudar. 💚"); return; }
+  const preco = precoDoCarrinho(p);
+  if (preco == null) { await dizer(`*${p.titulo}* está sem valor no catálogo. O atendente confirma com você. 💚`); return; }
+  if (p.estoque <= 0) { await dizer(`⛔ *${p.titulo}* está sem estoque no momento. O atendente pode sugerir outra opção.`); return; }
+  const novo = { id: p.id, t: p.titulo, p: preco, q: 1, r: p.receita, pt: p.preco ?? preco };
+  const soma = (itens: any[], frete: number | null) => (itens.reduce((a, i) => a + Math.round(i.p * 100) * i.q, 0) + Math.round((frete ?? 0) * 100)) / 100;
+  const { data: aberto } = await db.from("wa_pedidos").select("id,itens,frete").eq("conversa_id", conversaId).in("status", ["aguardando", "erro"]).order("id", { ascending: false }).limit(1);
+  const ped = aberto?.[0];
+  const agora = new Date().toISOString();
+  let itens: any[];
+  if (!ped) {
+    const { data: h } = await db.from("wa_pedidos").select("nome,cpf,rua,numero,bairro,cep,cidade,uf,complemento,referencia,endereco_texto").eq("telefone", telefone).eq("entrega", true).neq("status", "cancelado").order("id", { ascending: false }).limit(5);
+    const ant: any = (h ?? []).find((x: any) => x.rua || x.endereco_texto) ?? null;
+    const herdado = ant ? { rua: ant.rua, numero: ant.numero, bairro: ant.bairro, cep: ant.cep, cidade: ant.cidade, uf: ant.uf, complemento: ant.complemento, referencia: ant.referencia, endereco_texto: ant.endereco_texto, cpf: ant.cpf } : {};
+    itens = [novo];
+    const { error } = await db.from("wa_pedidos").insert({ conversa_id: conversaId, entrega: true, ...herdado, nome: ant?.nome ?? nome ?? null, telefone, itens, total: soma(itens, null) });
+    if (error) { console.error("pedido do cliente", error.message); await dizer("Não consegui incluir agora. O atendente já vai te ajudar. 💚"); return; }
+  } else {
+    itens = ((ped.itens ?? []) as any[]).map((i) => ({ ...i }));
+    const ex = itens.find((i) => i.id === p.id);
+    if (ex) ex.q = Math.min(99, ex.q + 1);
+    else { if (itens.length >= 30) { await dizer("Seu pedido já está grande. O atendente continua daqui. 💚"); return; } itens.push(novo); }
+    const { data: l } = await db.from("wa_pedidos").update({ itens, total: soma(itens, ped.frete != null ? Number(ped.frete) : null), atualizado_em: agora }).eq("id", ped.id).in("status", ["aguardando", "erro"]).select("id");
+    if (!l?.length) { await dizer("Seu pedido já foi enviado. O atendente confirma os próximos itens com você. 💚"); return; }
+  }
+  const total = itens.reduce((a, i) => a + i.p * i.q, 0);
+  await dizer(`✅ Incluí *${p.titulo}* (${brl(preco)}) no seu pedido.\nItens: ${itens.reduce((a, i) => a + i.q, 0)} · Total parcial: ${brl(total)}\n\nO atendente já vê e continua com você. Pode escolher mais itens ou me dizer o que falta. 💚`);
+}
+
 async function triagem(conversa: { id: number; status: string; etapa: string; contexto?: Contexto | null }, numeroId: string, telefone: string, nome: string | null, m: any) {
-  if (conversa.status !== "bot") return; // já está na fila ou com vendedor: o bot não interfere
+  if (conversa.status !== "bot") { // já está na fila ou com vendedor: o bot só trata o toque em "Quero este"/lista de produtos
+    const a = acaoDoId(idDoInterativo(m));
+    if (a?.add != null) await incluirNoPedidoDoAtendente(conversa.id, numeroId, telefone, nome, a.add);
+    return;
+  }
   const textos = await carregarTextos();
   const { data: cli } = await db.from("wa_clientes").select("nome").eq("telefone", telefone).maybeSingle();
   const nomeConhecido: string | null = cli?.nome ?? null; // cliente já cadastrado no Automatiza: cumprimenta pelo nome

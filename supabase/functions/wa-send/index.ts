@@ -2,7 +2,7 @@
 // Segredo: WA_TOKEN (token permanente da Meta).
 // Corpo: { conversa_id, acao: "assumir" | "assumir_robo" | "devolver" | "finalizar" }  ou  { conversa_id, texto } (envia; exige ser o atendente)
 //   Atalho de encarte (só gerente): { acao: "atalho_imagem", atalho, base64, mime, ordem } | "atalho_salvar" (atalho, texto, imagens[], setores[], valida_ate) | "atalho_apagar" (atalho).
-//   Enviar atalho com imagens: { conversa_id, texto, imagens: ["pasta/arquivo.jpg", ...] }
+//   Enviar atalho com imagens: { conversa_id, texto, imagens: ["pasta/arquivo.jpg", ...], produtos: [códigos] (lista "Escolher produtos" para o cliente pôr no pedido) }
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -112,6 +112,22 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
   return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
 }
 
+// ---- carrinho pelo WhatsApp: botão/lista que o cliente toca para pôr o produto no pedido (o webhook trata o id "add:<código>")
+const brl = (v: number) => "R$ " + v.toFixed(2).replace(".", ",");
+const corte = (t: string, n: number) => (t.length <= n ? t : t.slice(0, n - 1).trimEnd() + "…");
+async function linhasDeProdutos(ids: number[]): Promise<{ id: string; title: string; description: string }[]> {
+  const { data } = await db.from("wa_produtos").select("product_id,titulo,preco,preco_promo,estoque").in("product_id", ids);
+  const por = new Map<number, any>();
+  for (const l of data ?? []) {
+    const x = por.get(l.product_id) ?? { titulo: l.titulo, preco: l.preco, promo: l.preco_promo, estoque: 0 };
+    x.estoque += Math.max(0, Number(l.estoque) || 0); por.set(l.product_id, x);
+  }
+  return ids.filter((i) => por.has(i) && por.get(i).estoque > 0 && Number(por.get(i).preco) > 0).map((i) => {
+    const x = por.get(i), promo = x.promo != null && Number(x.promo) > 0 && Number(x.promo) < Number(x.preco);
+    return { id: `add:${i}`, title: corte(String(x.titulo), 24), description: promo ? `${brl(Number(x.promo))} (de ${brl(Number(x.preco))})` : brl(Number(x.preco)) };
+  });
+}
+
 // ---- atalhos de encarte (só gerente): imagens no bucket wa-atalhos + resposta rápida com imagens
 const BUCKET_ATALHOS = "wa-atalhos";
 const CAMINHO_ATALHO = /^[a-z0-9_-]{1,40}\/[A-Za-z0-9._-]{1,80}$/;
@@ -144,11 +160,12 @@ async function acaoAtalho(c: any, eu: string): Promise<{ status: number; corpo: 
   }
   if (c.acao !== "atalho_salvar") return { status: 400, corpo: { error: "acao_invalida" } };
   const texto = txt(c.texto, 3800);
+  const produtos: number[] = [...new Set((Array.isArray(c.produtos) ? c.produtos : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0 && n < 1e9))].slice(0, 10);
   const imagens: string[] = Array.isArray(c.imagens) ? c.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
   if (!texto && !imagens.length) return { status: 400, corpo: { error: "atalho_vazio" } };
   const setores = (Array.isArray(c.setores) ? c.setores : []).filter((x: unknown) => x === "televendas" || x === "iqnus");
   const valida = typeof c.valida_ate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(c.valida_ate) ? c.valida_ate : null;
-  const { error } = await db.from("wa_respostas_rapidas").upsert({ atalho, texto: texto || atalho, setores, imagens, valida_ate: valida }, { onConflict: "atalho" });
+  const { error } = await db.from("wa_respostas_rapidas").upsert({ atalho, texto: texto || atalho, setores, imagens, produtos, valida_ate: valida }, { onConflict: "atalho" });
   if (error) return { status: 500, corpo: { error: "falha_ao_salvar", detalhe: error.message } };
   const sobras = antigas.filter((p) => !imagens.includes(p));
   if (sobras.length) await arquivos.remove(sobras);
@@ -177,6 +194,7 @@ Deno.serve(async (req: Request) => {
   }
   const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd } = corpo;
   const imagensAtalho: string[] = Array.isArray(corpo.imagens) ? corpo.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
+  const produtosAtalho: number[] = [...new Set((Array.isArray(corpo.produtos) ? corpo.produtos : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0 && n < 1e9))].slice(0, 10);
   if (!conversa_id) return json(400, { error: "dados_invalidos" });
 
   const { data: conv } = await db.from("wa_conversas").select("numero_id, status, vendedor_id, ultima_msg_cliente_em, wa_contatos(telefone, nome)").eq("id", conversa_id).single();
@@ -256,14 +274,33 @@ Deno.serve(async (req: Request) => {
       const resp = await r.json().catch(() => ({}));
       if (r.ok) await db.from("wa_mensagens").insert({ conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "text", texto, status_envio: "sent" });
     }
+    // Lista "Escolher produtos": o cliente toca e o item entra no pedido. Falha aqui não desfaz as imagens já enviadas.
+    let lista = false;
+    if (produtosAtalho.length) {
+      const linhas = await linhasDeProdutos(produtosAtalho);
+      if (linhas.length) {
+        const corpoLista = "Toque em *Escolher produtos* para incluir no seu pedido 🛒";
+        const r = await enviarMeta({ type: "interactive", interactive: { type: "list", body: { text: corpoLista }, action: { button: "Escolher produtos", sections: [{ title: "Produtos", rows: linhas }] } } });
+        const resp = await r.json().catch(() => ({}));
+        if (r.ok) {
+          lista = true;
+          await db.from("wa_mensagens").insert({ conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "interactive", texto: `${corpoLista}\n\n▫ Lista: ${linhas.map((l) => l.title).join(" · ")}`, status_envio: "sent" });
+        } else console.error("lista de produtos recusada", resp?.error?.message);
+      }
+    }
     await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
-    return json(200, { ok: true });
+    return json(200, { ok: true, lista });
   }
   const corpoMeta = foto
     ? { type: "image", image: { link: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${foto.id}.jpg?v=${foto.hash.slice(0, 8)}`, caption: texto.slice(0, 1000) } }
     : { type: "text", text: { body: texto } };
-  const r = await enviarMeta(corpoMeta);
-  const resp = await r.json().catch(() => ({}));
+  // Produto com foto: vai com o botão "Quero este" (o cliente toca e o item entra no pedido). Se a Meta recusar, vai a foto simples.
+  let r: Response, resp: any;
+  if (foto && texto.length <= 1000) {
+    r = await enviarMeta({ type: "interactive", interactive: { type: "button", header: { type: "image", image: { link: (corpoMeta as any).image.link } }, body: { text: texto }, action: { buttons: [{ type: "reply", reply: { id: `add:${foto.id}`, title: "🛒 Quero este" } }] } } });
+    resp = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error("botão do produto recusado", resp?.error?.message); r = await enviarMeta(corpoMeta); resp = await r.json().catch(() => ({})); }
+  } else { r = await enviarMeta(corpoMeta); resp = await r.json().catch(() => ({})); }
   if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
 
   await db.from("wa_mensagens").insert({
