@@ -256,7 +256,12 @@ async function carregarVendedores() {
   const { data } = await sb.from("wa_vendedores").select("id,nome,atividade,filial").order("nome");
   S.vendedores = data || [];
   // O código do atendente no app de metas é o mesmo código do vendedor no Automatiza.
-  try { const { data: eu } = await sb.from("vendedores").select("codigo").eq("user_id", S.eu).maybeSingle(); S.meuCodigo = eu?.codigo ?? null; } catch (e) { S.meuCodigo = null; }
+  try { const { data: eu } = await sb.from("vendedores").select("codigo,gestor").eq("user_id", S.eu).maybeSingle(); S.meuCodigo = eu?.codigo ?? null; S.gerente = eu?.gestor === true; } catch (e) { S.meuCodigo = null; S.gerente = false; }
+  try {
+    const { data: f } = await sb.from("wa_config").select("valor").eq("chave", "fretes").maybeSingle();
+    const l = String(f?.valor || "").split(",").map((x) => Number(x.trim().replace(",", "."))).filter((x) => x > 0 && x <= 99);
+    S.fretes = l.length ? [...new Set(l)].sort((a, b) => a - b) : null;
+  } catch (e) { S.fretes = null; }
 }
 async function carregarRapidas() {
   const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores").order("atalho");
@@ -313,6 +318,7 @@ function desenhar() {
   <div class="app ${S.aberta ? "com-conversa" : ""}">
     <section class="lateral" aria-label="Conversas">
       <div class="topo"><h1>Atendimento</h1><div class="acoes">
+        ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
         <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
         <button type="button" id="b-sair">Sair</button></div></div>
       <div class="abas" role="tablist">
@@ -389,7 +395,8 @@ function painelHTML() {
 }
 
 // ---------------------------------------------------------------- pedido (revisão antes de ir para o Automatiza)
-const FRETES = [3, 5, 7, 10, 12, 15];
+const FRETES_PADRAO = [3, 5, 7, 10, 12, 15];
+const fretes = () => (S.fretes?.length ? S.fretes : FRETES_PADRAO);
 const FORMAS = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
 const statusPed = (p) => p.status === "enviado" && p.fase === "faturado" ? "cupom finalizado, saiu para entrega" : p.status === "enviado" && p.fase === "entregue" ? "entregue" : p.status === "enviado" ? "gravado no Automatiza, em separação" : STATUS_PED[p.status] || p.status;
 const STATUS_PED = { aguardando: "aguardando revisão", liberado: "liberado, o robô grava em instantes", enviando: "enviando ao Automatiza…", enviado: "gravado no Automatiza", erro: "erro ao enviar" };
@@ -411,7 +418,7 @@ function pedidoHTML(c) {
     const aberto = S.pedAberto[p.id] ?? (p.status === "aguardando" || p.status === "erro");
     const campo = (k, rotulo, extra = "") => `<label>${rotulo}<input data-ped-campo="${k}" value="${esc(val(p, k))}" ${dis} ${extra}></label>`;
     const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade"></label>`).join("");
-    const frete = FRETES.includes(Number(val(p, "frete"))) || val(p, "frete") === "" || val(p, "frete") === null ? "" : `<option value="${esc(val(p, "frete"))}" selected>R$ ${esc(val(p, "frete"))}</option>`;
+    const frete = fretes().includes(Number(val(p, "frete"))) || val(p, "frete") === "" || val(p, "frete") === null ? "" : `<option value="${esc(val(p, "frete"))}" selected>R$ ${esc(val(p, "frete"))}</option>`;
     const pag = val(p, "pagamento", "");
     const vendSel = String(val(p, "vendedor_id", "") || vend());
     return `<details class="pedido ${p.status === "enviado" ? "ok" : p.status === "erro" ? "falha" : ""}" data-ped="${p.id}" ${aberto ? "open" : ""}>
@@ -427,7 +434,7 @@ function pedidoHTML(c) {
           ${campo("nome", "Nome do cliente", 'maxlength="100"')}
           ${campo("cpf", "CPF (se tiver)", 'inputmode="numeric" maxlength="14"')}
           ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campo("rua", "Rua", 'maxlength="200"')}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
-          <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${FRETES.map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
+          <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${fretes().map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
           <label>Pagamento<select data-ped-campo="pagamento" ${dis}><option value="">Escolha…</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}" ${pag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
           <label>Vendedor<select data-ped-campo="vendedor_id" ${dis}><option value="">Escolha seu nome…</option>${S.vendedores.map((v) => `<option value="${v.id}" ${String(v.id) === vendSel ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label>
@@ -542,6 +549,7 @@ raiz.addEventListener("click", async (ev) => {
   switch (t.id) {
     case "b-voltar": S.aberta = null; return desenhar();
     case "b-sair": await sb.auth.signOut(); S.eu = null; return telaLogin();
+    case "b-config": location.href = "config/"; return;
     case "b-som": S.som = !S.som; if (S.som) bip(); return desenhar();
     case "b-assumir-robo":
       if (!confirm("O cliente ainda está com o robô. Assumir esta conversa agora?")) return;
