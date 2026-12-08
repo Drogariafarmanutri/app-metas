@@ -413,7 +413,7 @@ function painelHTML() {
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
-    ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button><span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
+    ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
@@ -440,6 +440,15 @@ function totalPedido(p) {
   const itens = (p.itens || []).reduce((a, i) => a + Math.round(i.p * 100) * qtd(p, i), 0) / 100;
   const entrega = String(val(p, "entrega", true)) !== "false" && String(val(p, "entrega", true)) !== "0";
   return itens + (entrega ? Number(val(p, "frete", 0)) || 0 : 0);
+}
+function pedidoAberto() { return (S.pedidos || []).slice().reverse().find((p) => p.status === "aguardando" || p.status === "erro" || p.status === "liberado") || null; }
+// Texto com os itens, o frete (se já escolhido) e o total do pedido atual, para o atendente enviar ao cliente.
+function textoCarrinho() {
+  const p = pedidoAberto(); if (!p) return "";
+  const itens = (p.itens || []).filter((i) => Number(i.q) > 0);
+  const linhas = itens.map((i) => `• ${i.q}x ${i.t} — ${brl(i.p * i.q)}`).join("\n");
+  const frete = p.frete != null && p.frete !== "" ? Number(p.frete) : null;
+  return (`🛒 *Seu pedido até agora*\n${linhas}\n` + (frete != null ? `Entrega: ${brl(frete)}\n` : "") + `\n*Total: ${brl(totalPedido(p))}*`).replace(/\u00a0/g, " ");
 }
 function pedidoHTML(c) {
   if (!S.pedidos.length) return "";
@@ -604,6 +613,11 @@ raiz.addEventListener("click", async (ev) => {
     });
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
+  if (t.id === "b-carrinho") {
+    const box = document.getElementById("texto"), tx = textoCarrinho();
+    if (box && tx) { box.value = box.value ? box.value + "\n\n" + tx : tx; S.rascunhos[S.aberta] = box.value; box.focus(); box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 140) + "px"; }
+    return;
+  }
   if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
   if (t.id === "b-tirar-atalho") { delete S.atalhoImg[S.aberta]; desenhar(); return; }
   if (t.dataset.addPedido != null) {
