@@ -4,6 +4,8 @@
 //   Atalho de encarte (só gerente): { acao: "atalho_imagem", atalho, base64, mime, ordem } | "atalho_salvar" (atalho, texto, imagens[], setores[], valida_ate) | "atalho_apagar" (atalho).
 //   Enviar atalho com imagens: { conversa_id, texto, imagens: ["pasta/arquivo.jpg", ...], produtos: [códigos] (lista "Escolher produtos" para o cliente pôr no pedido) }
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
+//   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
+//   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { sugerirResposta } from "./ia.ts";
@@ -19,6 +21,49 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 function numeroParaEnvio(tel: string): string {
   const d = tel.replace(/\D/g, "");
   return /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+}
+
+// ---- gerente, lista de atendentes, transferência e cancelamento
+async function ehGerente(eu: string): Promise<boolean> {
+  const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", eu).maybeSingle();
+  return g?.gestor === true && !g.bloqueado;
+}
+async function listaAtendentes(): Promise<{ user_id: string; codigo: number | null; nome: string }[]> {
+  const { data } = await db.from("vendedores").select("user_id, codigo, nome, ativo, bloqueado").not("user_id", "is", null).limit(500);
+  return (data ?? []).filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id).map((v: any) => ({ user_id: v.user_id, codigo: v.codigo ?? null, nome: String(v.nome ?? "") })).sort((a: { nome: string }, b: { nome: string }) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+const ABERTAS = ["bot", "fila", "atendendo"];
+async function acaoTransferir(conv: any, conversaId: string, eu: string, para: string, obs: string): Promise<{ status: number; corpo: unknown }> {
+  const dono = conv.status === "atendendo" && conv.vendedor_id === eu;
+  if (!dono && !(await ehGerente(eu))) return { status: 403, corpo: { error: "nao_e_sua" } };
+  if (!ABERTAS.includes(conv.status)) return { status: 409, corpo: { error: "conversa_encerrada" } };
+  if (!para || para === conv.vendedor_id) return { status: 409, corpo: { error: "mesmo_atendente" } };
+  if (!(await listaAtendentes()).some((a) => a.user_id === para)) return { status: 400, corpo: { error: "atendente_invalido" } };
+  const agora = new Date().toISOString();
+  // A conversa passa direto para o outro atendente. Se ainda estava com o robô, segue a regra do "assumir do robô" (Televendas).
+  const upd: Record<string, unknown> = { status: "atendendo", vendedor_id: para, ultima_msg_em: agora, ...(conv.status === "bot" ? { setor: "televendas", etapa: "encaminhada" } : {}) };
+  let q = db.from("wa_conversas").update(upd).eq("id", conversaId).eq("status", conv.status);   // o filtro evita transferir duas vezes ao mesmo tempo
+  q = conv.vendedor_id ? q.eq("vendedor_id", conv.vendedor_id) : q.is("vendedor_id", null);
+  const { data: l } = await q.select("id");
+  if (!l?.length) return { status: 409, corpo: { error: "conversa_mudou" } };
+  await db.from("wa_transferencias").insert({ conversa_id: conversaId, de_vendedor: conv.vendedor_id ?? null, para_vendedor: para, por: eu, obs: obs || null });
+  return { status: 200, corpo: { ok: true } };
+}
+async function acaoCancelar(conv: any, conversaId: string, eu: string, motivo: string, obs: string): Promise<{ status: number; corpo: unknown }> {
+  const dono = conv.status === "atendendo" && conv.vendedor_id === eu;
+  if (!dono && !(await ehGerente(eu))) return { status: 403, corpo: { error: "nao_e_sua" } };
+  if (!ABERTAS.includes(conv.status)) return { status: 409, corpo: { error: "conversa_encerrada" } };
+  const { data: m } = await db.from("wa_motivos_cancelamento").select("nome, requer_obs").eq("nome", motivo).eq("ativo", true).maybeSingle();
+  if (!m) return { status: 400, corpo: { error: "motivo_invalido" } };
+  if (m.requer_obs && obs.length < 3) return { status: 400, corpo: { error: "motivo_pede_obs" } };
+  // Pedido já liberado ou gravado no Automatiza não se cancela por aqui (use Finalizar).
+  const { data: andamento } = await db.from("wa_pedidos").select("id").eq("conversa_id", conversaId).in("status", ["liberado", "enviando", "enviado"]).limit(1);
+  if (andamento?.length) return { status: 409, corpo: { error: "pedido_em_andamento" } };
+  const agora = new Date().toISOString();
+  const { data: l } = await db.from("wa_conversas").update({ status: "fechada", cancelada_motivo: m.nome, cancelada_obs: obs || null, cancelada_por: eu, cancelada_em: agora }).eq("id", conversaId).eq("status", conv.status).select("id");
+  if (!l?.length) return { status: 409, corpo: { error: "conversa_mudou" } };
+  await db.from("wa_pedidos").update({ status: "cancelado", atualizado_em: agora }).eq("conversa_id", conversaId).in("status", ["aguardando", "erro"]);   // rascunho de pedido some junto
+  return { status: 200, corpo: { ok: true } };
 }
 
 // ---- pedido (revisão do atendente antes de ir para o Automatiza)
@@ -133,8 +178,7 @@ const BUCKET_ATALHOS = "wa-atalhos";
 const CAMINHO_ATALHO = /^[a-z0-9_-]{1,40}\/[A-Za-z0-9._-]{1,80}$/;
 const pastaDe = (nome: string) => nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "atalho";
 async function acaoAtalho(c: any, eu: string): Promise<{ status: number; corpo: unknown }> {
-  const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", eu).maybeSingle();
-  if (g?.gestor !== true || g.bloqueado) return { status: 403, corpo: { error: "so_gerente" } };
+  if (!(await ehGerente(eu))) return { status: 403, corpo: { error: "so_gerente" } };
   const atalho = txt(c.atalho, 60);
   if (!atalho) return { status: 400, corpo: { error: "atalho_invalido" } };
   const arquivos = db.storage.from(BUCKET_ATALHOS);
@@ -192,6 +236,7 @@ Deno.serve(async (req: Request) => {
     const r = await acaoAtalho(corpo, u.user.id);
     return json(r.status, r.corpo);
   }
+  if (corpo.acao === "atendentes") return json(200, { atendentes: await listaAtendentes(), gerente: await ehGerente(u.user.id) });
   const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd } = corpo;
   const imagensAtalho: string[] = Array.isArray(corpo.imagens) ? corpo.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
   const produtosAtalho: number[] = [...new Set((Array.isArray(corpo.produtos) ? corpo.produtos : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0 && n < 1e9))].slice(0, 10);
@@ -201,6 +246,15 @@ Deno.serve(async (req: Request) => {
   const telefone = (conv as any)?.wa_contatos?.telefone;
   if (!conv || !telefone) return json(404, { error: "conversa_nao_encontrada" });
   const eu = u.user.id;
+
+  if (acao === "transferir") {
+    const r = await acaoTransferir(conv, conversa_id, eu, String(corpo.para ?? ""), txt(corpo.obs, 300));
+    return json(r.status, r.corpo);
+  }
+  if (acao === "cancelar") {
+    const r = await acaoCancelar(conv, conversa_id, eu, txt(corpo.motivo, 120), txt(corpo.obs, 300));
+    return json(r.status, r.corpo);
+  }
 
   if (acao === "ia_sugerir") {
     if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });

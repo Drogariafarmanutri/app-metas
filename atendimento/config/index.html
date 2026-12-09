@@ -53,7 +53,7 @@ const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/su
 // Mesma chave de sessão do painel de atendimento: quem já entrou lá não precisa entrar de novo.
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
-const S = { eu: null, aba: "msg", textos: {}, rapidas: [], fretes: "" };
+const S = { eu: null, aba: "msg", textos: {}, rapidas: [], fretes: "", motivos: [] };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
 
@@ -142,11 +142,13 @@ function telaBloqueio() {
 
 // ---------------------------------------------------------------- dados
 async function carregar() {
-  const [t, r, c] = await Promise.all([
+  const [t, r, c, mo] = await Promise.all([
     sb.from("wa_textos").select("chave,texto"),
     sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,produtos,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
+    sb.from("wa_motivos_cancelamento").select("id,nome,requer_obs,ativo,ordem").order("ordem").order("id"),
   ]);
+  S.motivos = mo.data || [];
   if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
   S.textos = Object.fromEntries((t.data || []).map((x) => [x.chave, x.texto]));
   S.rapidas = r.data || [];
@@ -160,11 +162,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"]];
+  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : htmlRapidas()}</main>`;
+    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : htmlRapidas()}</main>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -193,6 +195,15 @@ function htmlHorario() {
       <label>Valores<input type="text" id="i-fretes" inputmode="decimal" value="${esc(S.fretes)}"></label>
       <p class="erro" id="e-fretes"></p>
       <div class="linha"><button class="primario" type="button" id="b-fretes">Salvar frete</button></div></div>`;
+}
+function htmlMotivos() {
+  const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
+    <label>Motivo<input type="text" data-m-nome value="${esc(m.nome)}" maxlength="80"></label>
+    <div class="setores"><label><input type="checkbox" data-m-obs ${m.requer_obs ? "checked" : ""}>Obriga o atendente a escrever uma observação</label>${m.id ? `<label><input type="checkbox" data-m-ativo ${m.ativo ? "checked" : ""}>Aparece para o atendente</label>` : ""}</div>
+    <div class="linha"><button class="primario" type="button" data-m-salvar="${m.id ?? "novo"}">${m.id ? "Salvar" : "Adicionar"}</button></div></div>`;
+  return `<p class="dica" style="margin-bottom:10px">Motivos que o atendente escolhe ao cancelar uma conversa (cliente parou de responder, sem interesse etc.). Motivos já usados não são apagados: desmarque “Aparece para o atendente” para tirar da lista.</p>
+    <h2 style="margin:6px 0 8px;font-size:15px;color:var(--cinza)">Novo motivo</h2>${linha({ nome: "", requer_obs: false, ativo: true })}
+    <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Cadastrados (${S.motivos.length})</h2>${S.motivos.map(linha).join("")}`;
 }
 function htmlRapidas() {
   const SETORES = [["televendas", "Televendas"], ["iqnus", "Iqnus"]];
@@ -249,6 +260,15 @@ document.addEventListener("click", async (ev) => {
       b.disabled = true;
       const { error } = id === "novo" ? await sb.from("wa_respostas_rapidas").insert({ atalho, texto, setores }) : await sb.from("wa_respostas_rapidas").update({ atalho, texto, setores }).eq("id", id);
       if (error) { b.disabled = false; return toast(error.code === "23505" ? "Já existe uma resposta com esse atalho." : "Não consegui salvar."); }
+      await carregar(); toast("Salvo."); return desenhar();
+    }
+    if (b.dataset.mSalvar) {
+      const c = b.closest("[data-mot]"), id = b.dataset.mSalvar;
+      const nome = c.querySelector("[data-m-nome]").value.trim(), requer_obs = c.querySelector("[data-m-obs]").checked;
+      if (!nome) return toast("Escreva o motivo.");
+      b.disabled = true;
+      const { error } = id === "novo" ? await sb.from("wa_motivos_cancelamento").insert({ nome, requer_obs, ordem: 5 }) : await sb.from("wa_motivos_cancelamento").update({ nome, requer_obs, ativo: c.querySelector("[data-m-ativo]").checked }).eq("id", id);
+      if (error) { b.disabled = false; return toast(error.code === "23505" ? "Já existe um motivo com esse nome." : "Não consegui salvar."); }
       await carregar(); toast("Salvo."); return desenhar();
     }
     if (b.dataset.rApagar) {

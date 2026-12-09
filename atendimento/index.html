@@ -161,6 +161,17 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .ped-erro{margin:0;color:var(--vermelho);font-weight:700;font-size:14px}.ped-ok{margin:0;color:var(--verde);font-weight:700;font-size:14px}
 .ped-total{margin:0;font-size:16px;font-weight:700}
 .ped-acoes{display:flex;gap:8px;flex-wrap:wrap}
+/* encaminhar / cancelar */
+.dlg-fundo{position:fixed;inset:0;background:rgba(20,20,20,.5);z-index:30;display:flex;align-items:center;justify-content:center;padding:14px}
+.dlg{background:#fff;border-radius:16px;padding:18px;width:min(440px,100%);display:grid;gap:10px;max-height:90vh;overflow:auto}
+.dlg h2{font-size:18px;color:var(--azul-escuro)}
+.dlg label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.dlg select,.dlg textarea{padding:10px;border:1.5px solid var(--campo);border-radius:10px;font:inherit;width:100%;background:#fff}
+.dlg .linha{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.dlg .dica{font-size:13px;color:var(--cinza);margin:0}
+.perigo{background:#fff;color:var(--vermelho);border:1.5px solid var(--vermelho);border-radius:10px;padding:8px 12px;font-weight:600}
+.etq.canc{background:#FBE3E3;color:var(--vermelho)}
+.aviso.leitura{background:#EAF3FD;border-top-color:var(--azul)}
 </style>
 </head>
 <body>
@@ -178,6 +189,7 @@ const S = {
   som: false, filaAnterior: null, ocupado: false, rascunhos: {},
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set() },
   anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
+  equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null,
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -242,10 +254,27 @@ async function carregarLista() {
   const fila = S.conversas.filter((c) => c.status === "fila").length;
   if (S.filaAnterior != null && fila > S.filaAnterior) bip();
   S.filaAnterior = fila;
+  const meus = new Set(S.conversas.filter(minhas).map((c) => c.id));
+  if (S.minhasVistas) { const novas = [...meus].filter((i) => !S.minhasVistas.has(i)); if (novas.length) { bip(); toast(novas.length > 1 ? "Você recebeu conversas encaminhadas." : "Uma conversa foi encaminhada para você."); } }
+  S.minhasVistas = meus;
   if (S.aberta && !S.conversas.some((c) => c.id === S.aberta)) {
     // a conversa saiu das abertas (finalizada): continua visível até o atendente sair dela
   }
   return true;
+}
+const nomeAtendente = (uid) => S.equipe.find((a) => a.user_id === uid)?.nome || "outro atendente";
+async function carregarEquipe() {
+  try { const r = await chamar({ acao: "atendentes" }); S.equipe = r.atendentes || []; } catch (e) { console.error(e); }
+  try { const { data } = await sb.from("wa_motivos_cancelamento").select("nome,requer_obs").eq("ativo", true).order("ordem").order("id"); S.motivos = data || []; } catch (e) { console.error(e); }
+}
+// Só o gerente: últimas conversas encerradas (finalizadas ou canceladas) para consultar o conteúdo.
+async function carregarEncerradas() {
+  if (!S.gerente) return;
+  const { data, error } = await sb.from("wa_conversas")
+    .select("id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,cancelada_motivo,cancelada_obs,cancelada_em,wa_contatos(nome,telefone)")
+    .eq("status", "fechada").order("ultima_msg_em", { ascending: false }).limit(60);
+  if (error) return console.error(error);
+  S.encerradas = data || [];
 }
 async function carregarMsgs() {
   if (!S.aberta) return;
@@ -333,20 +362,27 @@ const ERROS = {
   pedido_ja_enviado: "Este pedido já foi enviado ou cancelado. Atualize a tela.",
   pedido_nao_encontrado: "Pedido não encontrado.",
   login_necessario: "Sua sessão expirou. Entre de novo.",
+  mesmo_atendente: "Escolha outro atendente: a conversa já está com esse.",
+  atendente_invalido: "Esse atendente não pode receber conversas. Atualize a página.",
+  conversa_encerrada: "Esta conversa já foi encerrada.",
+  conversa_mudou: "A conversa mudou enquanto você mexia. Atualize e tente de novo.",
+  motivo_invalido: "Escolha o motivo do cancelamento.",
+  motivo_pede_obs: "Escreva uma observação para esse motivo.",
+  pedido_em_andamento: "Há um pedido já liberado ou enviado ao Automatiza. Use Finalizar em vez de Cancelar.",
 };
 const CAMPOS_PED = { itens: "pelo menos 1 produto", pagamento: "a forma de pagamento", vendedor: "o vendedor (escolha seu nome)", rua: "a rua", numero: "o número", bairro: "o bairro", frete: "o frete" };
 const msgErro = (e) => (e.message === "pedido_incompleto" ? `Falta preencher: ${CAMPOS_PED[e.detalhe] || e.detalhe}.` : ERROS[e.message]) || "Não deu certo. Confira a internet e tente de novo.";
 
 // ---------------------------------------------------------------- tela
-const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" && c.setor !== "separacao" : a === "sep" ? c.status === "fila" && c.setor === "separacao" : a === "meus" ? minhas(c) : c.status === "bot" || (c.status === "atendendo" && !minhas(c))));
-const atual = () => S.conversas.find((c) => c.id === S.aberta) || null;
+const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" && c.setor !== "separacao" : a === "sep" ? c.status === "fila" && c.setor === "separacao" : a === "meus" ? minhas(c) : a === "equipe" ? (S.gerente && c.status === "atendendo" && !minhas(c)) : c.status === "bot"));
+const atual = () => S.conversas.find((c) => c.id === S.aberta) || S.encerradas.find((c) => c.id === S.aberta) || null;
 
 function desenhar() {
   const foco = document.activeElement?.id;
   const rasc = document.getElementById("texto")?.value;
   if (S.aberta && rasc != null) S.rascunhos[S.aberta] = rasc;
   const nFila = porAba("fila").length, nMeus = porAba("meus").length, nBot = porAba("bot").length, nSep = porAba("sep").length;
-  const lista = porAba(S.aba);
+  const lista = S.aba === "equipe" ? [...porAba("equipe"), ...S.encerradas] : porAba(S.aba);
   raiz.innerHTML = `
   <div class="app ${S.aberta ? "com-conversa" : ""}">
     <section class="lateral" aria-label="Conversas">
@@ -358,22 +394,44 @@ function desenhar() {
         <button role="tab" data-aba="fila" aria-selected="${S.aba === "fila"}">Fila<span class="n ${nFila ? "alerta" : ""}">${nFila}</span></button>
         <button role="tab" data-aba="sep" aria-selected="${S.aba === "sep"}">Separação<span class="n ${nSep ? "alerta" : ""}">${nSep}</span></button>
         <button role="tab" data-aba="meus" aria-selected="${S.aba === "meus"}">Meus<span class="n">${nMeus}</span></button>
-        <button role="tab" data-aba="bot" aria-selected="${S.aba === "bot"}">Outros<span class="n">${nBot}</span></button>
+        <button role="tab" data-aba="bot" aria-selected="${S.aba === "bot"}">Robô<span class="n">${nBot}</span></button>
+        ${S.gerente ? `<button role="tab" data-aba="equipe" aria-selected="${S.aba === "equipe"}">Equipe<span class="n">${porAba("equipe").length}</span></button>` : ""}
       </div>
-      <div class="lista">${lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "sep" ? "Nenhum pedido esperando separação." : S.aba === "meus" ? "Você não está atendendo ninguém." : "Nenhuma conversa com o robô ou com outro atendente."}</div>`}</div>
+      <div class="lista">${lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "sep" ? "Nenhum pedido esperando separação." : S.aba === "meus" ? "Você não está atendendo ninguém." : S.aba === "equipe" ? "Nenhum atendimento em andamento nem encerrado." : "Nenhuma conversa com o robô."}</div>`}</div>
     </section>
     <section class="painel" aria-label="Conversa">${painelHTML()}</section>
-  </div>`;
+  </div>${dialogoHTML()}`;
   const m = document.getElementById("msgs");
   if (m) m.scrollTop = m.scrollHeight;
   const t = document.getElementById("texto");
   if (foco === "q-prod") { const qp = document.getElementById("q-prod"); if (qp) { qp.focus(); qp.setSelectionRange(qp.value.length, qp.value.length); } }
   if (t) { t.value = S.rascunhos[S.aberta] || ""; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; if (foco === "texto") { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
 }
+function dialogoHTML() {
+  const d = S.dialogo, c = atual();
+  if (!d || !c) return "";
+  if (d.tipo === "transferir") {
+    const alvos = S.equipe.filter((a) => a.user_id !== c.vendedor_id);
+    return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Encaminhar conversa">
+      <h2>${minhas(c) ? "Encaminhar" : "Redirecionar"} conversa</h2>
+      <p class="dica">${esc(nomeDe(c))} passa direto para o atendente escolhido, que será avisado. O histórico da conversa vai junto.</p>
+      <label>Para quem?<select id="d-para"><option value="">Escolha o atendente…</option>${alvos.map((a) => `<option value="${esc(a.user_id)}" ${d.para === a.user_id ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</select></label>
+      <label>Recado para ele (opcional)<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
+      <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${d.para ? "" : "disabled"}>${minhas(c) ? "Encaminhar" : "Redirecionar"}</button></div></div></div>`;
+  }
+  const m = S.motivos.find((x) => x.nome === d.motivo);
+  const falta = !m || (m.requer_obs && d.obs.trim().length < 3);
+  return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Cancelar conversa">
+    <h2>Cancelar conversa</h2>
+    <p class="dica">Use quando o cliente não responde mais ou não é caso para a farmácia. O cliente não recebe mensagem; se escrever de novo, volta ao robô. Pedidos ainda em revisão são descartados.</p>
+    <label>Motivo<select id="d-motivo"><option value="">Escolha o motivo…</option>${S.motivos.map((x) => `<option value="${esc(x.nome)}" ${d.motivo === x.nome ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select></label>
+    <label>Observação${m?.requer_obs ? " (obrigatória)" : " (opcional)"}<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
+    <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="perigo" id="b-dlg-ok" ${falta ? "disabled" : ""}>Cancelar conversa</button></div></div></div>`;
+}
 function itemHTML(c) {
   const espera = c.status === "fila" ? `<span class="etq espera">espera ${ha(c.ultima_msg_cliente_em || c.ultima_msg_em)}</span>` : "";
   const sep = c.status === "fila" && c.setor === "separacao" ? `<span class="etq">separação</span>` : "";
-  const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" && !minhas(c) ? `<span class="etq">outro atendente</span>` : "";
+  const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" && !minhas(c) ? `<span class="etq">${esc(nomeAtendente(c.vendedor_id))}</span>` : c.status === "fechada" ? (c.cancelada_em ? `<span class="etq canc">cancelada</span>` : `<span class="etq">finalizada</span>`) + (c.vendedor_id ? `<span class="etq">${esc(nomeAtendente(c.vendedor_id))}</span>` : "") : "";
   return `<button class="item" data-id="${c.id}" ${c.id === S.aberta ? 'aria-current="true"' : ""}>
     <div class="l1"><span>${esc(nomeDe(c))}</span><span>${ha(c.ultima_msg_em)}</span></div>
     <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${espera}${sep}${quem}</div></button>`;
@@ -386,12 +444,14 @@ function painelHTML() {
   let botoes = "";
   if (c.status === "fila") botoes = `<button class="primario" id="b-assumir">Assumir</button>`;
   else if (c.status === "bot") botoes = `<button class="primario" id="b-assumir-robo">Assumir do robô</button>`;
-  else if (dono) botoes = `<button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
+  else if (dono) botoes = `<button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
+  if (S.gerente && !dono && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="sec" id="b-transferir">Redirecionar</button>` + (c.status === "atendendo" ? `<button class="perigo" id="b-cancelar">Cancelar conversa</button>` : "");
   const aberta = janelaAberta(c);
   let aviso = "";
-  if (c.status === "bot") aviso = "O robô está atendendo este cliente. Aguarde ele pedir um atendente ou toque em Assumir do robô.";
+  if (c.status === "fechada") aviso = c.cancelada_em ? `Conversa cancelada${c.cancelada_motivo ? `: ${c.cancelada_motivo}` : ""}${c.cancelada_obs ? ` — ${c.cancelada_obs}` : ""}. Somente leitura.` : "Conversa finalizada. Somente leitura.";
+  else if (c.status === "bot") aviso = "O robô está atendendo este cliente. Aguarde ele pedir um atendente ou toque em Assumir do robô.";
   else if (c.status === "fila") aviso = "Toque em Assumir para responder este cliente.";
-  else if (!dono) aviso = "Esta conversa está com outro atendente.";
+  else if (!dono) aviso = S.gerente ? `Você está vendo a conversa de ${nomeAtendente(c.vendedor_id)} (somente leitura). Use Redirecionar para passar a outro atendente.` : "Esta conversa está com outro atendente.";
   else if (!aberta) aviso = "Passaram 24 h da última mensagem do cliente: só dá para enviar mensagem modelo (ainda não disponível aqui).";
   const pode = dono && aberta;
   let ultimoDia = "";
@@ -416,7 +476,7 @@ function painelHTML() {
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
       <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${botoes}</div>
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
-    ${aviso ? `<p class="aviso">${esc(aviso)}</p>` : ""}
+    ${aviso ? `<p class="aviso ${S.gerente && !dono ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
     ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
@@ -578,19 +638,20 @@ async function executar(corpo, ok) {
 async function atualizar(forcar) {
   if (document.hidden && !forcar) return;
   const okl = await carregarLista();
+  if (S.gerente && S.aba === "equipe") await carregarEncerradas();
   await carregarMsgs();
   await carregarPedidos();
   if (S.aberta && !S.cliente) await carregarCliente();
-  const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q]");
+  const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
+  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 
 raiz.addEventListener("click", async (ev) => {
   const t = ev.target.closest("button");
   if (!t) return;
-  if (t.dataset.aba) { S.aba = t.dataset.aba; return desenhar(); }
+  if (t.dataset.aba) { S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
   if (t.classList.contains("item")) {
     S.aberta = t.dataset.id; S.msgs = []; S.pedidos = []; S.cliente = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
   }
@@ -601,8 +662,21 @@ raiz.addEventListener("click", async (ev) => {
     case "b-som": S.som = !S.som; if (S.som) bip(); return desenhar();
     case "b-assumir-robo":
       if (!confirm("O cliente ainda está com o robô. Assumir esta conversa agora?")) return;
-      return executar({ conversa_id: S.aberta, acao: "assumir_robo" }, () => { S.aba = "meus"; });
-    case "b-assumir": return executar({ conversa_id: S.aberta, acao: "assumir" }, () => { S.aba = "meus"; });
+      return executar({ conversa_id: S.aberta, acao: "assumir_robo" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
+    case "b-assumir": return executar({ conversa_id: S.aberta, acao: "assumir" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
+    case "b-transferir": S.dialogo = { tipo: "transferir", para: "", obs: "" }; return desenhar();
+    case "b-cancelar": S.dialogo = { tipo: "cancelar", motivo: "", obs: "" }; return desenhar();
+    case "b-dlg-fechar": S.dialogo = null; return desenhar();
+    case "b-dlg-ok": {
+      const d = S.dialogo, c = atual();
+      if (!d || !c) return;
+      if (d.tipo === "transferir") {
+        if (!d.para) return;
+        const nome = nomeAtendente(d.para), eraMinha = minhas(c);
+        return executar({ conversa_id: c.id, acao: "transferir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; if (eraMinha) S.aberta = null; toast(`Conversa encaminhada para ${nome}.`); });
+      }
+      return executar({ conversa_id: c.id, acao: "cancelar", motivo: d.motivo, obs: d.obs.trim() }, () => { S.dialogo = null; S.aberta = null; S.encerradas = []; toast("Conversa cancelada."); });
+    }
     case "b-devolver": return executar({ conversa_id: S.aberta, acao: "devolver" }, () => { S.aba = "fila"; S.aberta = null; });
     case "b-finalizar":
       if (!confirm("Finalizar este atendimento? O cliente volta ao robô se escrever de novo.")) return;
@@ -718,12 +792,16 @@ function editarPedido(ev) {
   return true;
 }
 raiz.addEventListener("change", (ev) => {
+  const d = S.dialogo;
+  if (d && ev.target.id === "d-para") { d.para = ev.target.value; return desenhar(); }
+  if (d && ev.target.id === "d-motivo") { d.motivo = ev.target.value; return desenhar(); }
   if (!editarPedido(ev)) return;
   // Trocar entrega/retirada ou a forma de pagamento muda os campos que aparecem.
   if (ev.target.dataset.pedCampo === "entrega" || ev.target.dataset.pedCampo === "pagamento") desenhar();
 });
 raiz.addEventListener("toggle", (ev) => { const d = ev.target; if (d?.dataset?.ped) S.pedAberto[d.dataset.ped] = d.open; }, true);
 raiz.addEventListener("input", (ev) => {
+  if (S.dialogo && ev.target.id === "d-obs") { S.dialogo.obs = ev.target.value; if (S.dialogo.tipo === "cancelar") { const b = document.getElementById("b-dlg-ok"), m = S.motivos.find((x) => x.nome === S.dialogo.motivo); if (b) b.disabled = !m || (m.requer_obs && S.dialogo.obs.trim().length < 3); } return; }
   if (editarPedido(ev)) return;
   if (ev.target.id === "q-prod") { S.prod.q = ev.target.value; return buscarProduto(); }
   if (ev.target.id === "texto") { const e = ev.target; e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight, 140) + "px"; S.rascunhos[S.aberta] = e.value; }
@@ -736,7 +814,7 @@ async function iniciar() {
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
-  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores()]);
+  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe()]);
   desenhar();
   assinarTempoReal();
   clearInterval(timer);

@@ -77,3 +77,11 @@ App Meta "Farmanutri Atendimento", número de teste da Meta (+1 555 161 2626), u
 
 ### Montar o pedido pela busca do atendente
 Na busca de produtos da tela de atendimento, cada produto tem o botão **🛒 Adicionar ao pedido** (+1 a cada toque; a quantidade se ajusta no painel Pedido). Usa o pedido em revisão da conversa ou abre um novo, com o mesmo preço do robô (promoção quando houver) e recusa produto sem estoque ou sem preço. Depois é só preencher entrega, frete, pagamento e vendedor e tocar em **Enviar ao Automatiza**.
+
+### Encaminhar, cancelar e supervisão do gerente (migração `20261216_whatsapp_transferir_cancelar.sql`)
+- **Encaminhar** (botão no cabeçalho da conversa): o atendente passa a conversa direto para outro atendente (com recado opcional). O outro recebe um aviso sonoro na tela. Fica registrado em `wa_transferencias`.
+- **Cancelar conversa**: o atendente escolhe um motivo (lista em `wa_motivos_cancelamento`, editável pelo gerente em Configurações › Cancelamento; "Outro" exige observação). A conversa fecha **sem mensagem ao cliente** (se ele escrever de novo, volta ao robô) e guarda motivo, observação, quem e quando em `wa_conversas.cancelada_*`. Pedidos ainda em revisão são descartados; se já houver pedido liberado/enviado ao Automatiza, o cancelamento é recusado (use Finalizar).
+- **Gerente**: aba **Equipe** mostra os atendimentos de outros atendentes e as últimas 60 conversas encerradas (finalizadas ou canceladas), com o conteúdo das mensagens em modo leitura, e o botão **Redirecionar** passa a conversa para outro atendente (também vale para conversas na fila ou com o robô).
+- **Quem vê o conteúdo**: a migração troca a leitura de `wa_mensagens` e `wa_pedidos` para `wa_pode_ver_conversa()` — o atendente vê só as conversas do robô, da fila e as próprias; o gerente vê todas. Vale no banco, não só na tela.
+- **Ações novas da `wa-send`**: `transferir` (`para`, `obs`), `cancelar` (`motivo`, `obs`) e `atendentes` (lista quem pode receber). Para publicar: rodar a migração no SQL Editor e republicar a função `wa-send`.
+- A aba "Outros" virou **Robô** (só conversas com o robô).
