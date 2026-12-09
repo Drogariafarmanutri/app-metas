@@ -85,3 +85,4 @@ Na busca de produtos da tela de atendimento, cada produto tem o botão **🛒 Ad
 - **Quem vê o conteúdo**: a migração troca a leitura de `wa_mensagens` e `wa_pedidos` para `wa_pode_ver_conversa()` — o atendente vê só as conversas do robô, da fila e as próprias; o gerente vê todas. Vale no banco, não só na tela.
 - **Ações novas da `wa-send`**: `transferir` (`para`, `obs`), `cancelar` (`motivo`, `obs`) e `atendentes` (lista quem pode receber). Para publicar: rodar a migração no SQL Editor e republicar a função `wa-send`.
 - A aba "Outros" virou **Robô** (só conversas com o robô).
+- **Conversa redirecionada (migração `20261217_whatsapp_transferida_do_dia.sql`)**: depois de um encaminhamento/redirecionamento, todos os atendentes veem as mensagens **de hoje** dessa conversa (aba Equipe, só leitura), para o novo atendente não perguntar de novo ao cliente. Mensagens de dias anteriores e conversas não redirecionadas continuam restritas ao dono e ao gerente.

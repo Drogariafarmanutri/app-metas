@@ -189,7 +189,7 @@ const S = {
   som: false, filaAnterior: null, ocupado: false, rascunhos: {},
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set() },
   anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
-  equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null,
+  equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(),
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -268,6 +268,13 @@ async function carregarEquipe() {
   try { const { data } = await sb.from("wa_motivos_cancelamento").select("nome,requer_obs").eq("ativo", true).order("ordem").order("id"); S.motivos = data || []; } catch (e) { console.error(e); }
 }
 // Só o gerente: últimas conversas encerradas (finalizadas ou canceladas) para consultar o conteúdo.
+// Conversas redirecionadas hoje: todos os atendentes podem ler as mensagens de hoje delas (o banco também garante).
+async function carregarTransHoje() {
+  const ini = new Date(new Date().toLocaleDateString("sv", { timeZone: "America/Sao_Paulo" }) + "T00:00:00-03:00").toISOString();
+  const { data, error } = await sb.from("wa_transferencias").select("conversa_id").gte("criado_em", ini).limit(500);
+  if (error) return console.error(error);
+  S.transHoje = new Set((data || []).map((x) => x.conversa_id));
+}
 async function carregarEncerradas() {
   if (!S.gerente) return;
   const { data, error } = await sb.from("wa_conversas")
@@ -374,7 +381,7 @@ const CAMPOS_PED = { itens: "pelo menos 1 produto", pagamento: "a forma de pagam
 const msgErro = (e) => (e.message === "pedido_incompleto" ? `Falta preencher: ${CAMPOS_PED[e.detalhe] || e.detalhe}.` : ERROS[e.message]) || "Não deu certo. Confira a internet e tente de novo.";
 
 // ---------------------------------------------------------------- tela
-const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" && c.setor !== "separacao" : a === "sep" ? c.status === "fila" && c.setor === "separacao" : a === "meus" ? minhas(c) : a === "equipe" ? (S.gerente && c.status === "atendendo" && !minhas(c)) : c.status === "bot"));
+const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" && c.setor !== "separacao" : a === "sep" ? c.status === "fila" && c.setor === "separacao" : a === "meus" ? minhas(c) : a === "equipe" ? (c.status === "atendendo" && !minhas(c) && (S.gerente || S.transHoje.has(c.id))) : c.status === "bot"));
 const atual = () => S.conversas.find((c) => c.id === S.aberta) || S.encerradas.find((c) => c.id === S.aberta) || null;
 
 function desenhar() {
@@ -395,7 +402,7 @@ function desenhar() {
         <button role="tab" data-aba="sep" aria-selected="${S.aba === "sep"}">Separação<span class="n ${nSep ? "alerta" : ""}">${nSep}</span></button>
         <button role="tab" data-aba="meus" aria-selected="${S.aba === "meus"}">Meus<span class="n">${nMeus}</span></button>
         <button role="tab" data-aba="bot" aria-selected="${S.aba === "bot"}">Robô<span class="n">${nBot}</span></button>
-        ${S.gerente ? `<button role="tab" data-aba="equipe" aria-selected="${S.aba === "equipe"}">Equipe<span class="n">${porAba("equipe").length}</span></button>` : ""}
+        ${S.gerente || S.transHoje.size ? `<button role="tab" data-aba="equipe" aria-selected="${S.aba === "equipe"}">Equipe<span class="n">${porAba("equipe").length}</span></button>` : ""}
       </div>
       <div class="lista">${lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "sep" ? "Nenhum pedido esperando separação." : S.aba === "meus" ? "Você não está atendendo ninguém." : S.aba === "equipe" ? "Nenhum atendimento em andamento nem encerrado." : "Nenhuma conversa com o robô."}</div>`}</div>
     </section>
@@ -451,6 +458,7 @@ function painelHTML() {
   if (c.status === "fechada") aviso = c.cancelada_em ? `Conversa cancelada${c.cancelada_motivo ? `: ${c.cancelada_motivo}` : ""}${c.cancelada_obs ? ` — ${c.cancelada_obs}` : ""}. Somente leitura.` : "Conversa finalizada. Somente leitura.";
   else if (c.status === "bot") aviso = "O robô está atendendo este cliente. Aguarde ele pedir um atendente ou toque em Assumir do robô.";
   else if (c.status === "fila") aviso = "Toque em Assumir para responder este cliente.";
+  else if (!dono && !S.gerente && S.transHoje.has(c.id)) aviso = `Conversa redirecionada hoje (atendente: ${nomeAtendente(c.vendedor_id)}). Você vê as mensagens de hoje, só para leitura.`;
   else if (!dono) aviso = S.gerente ? `Você está vendo a conversa de ${nomeAtendente(c.vendedor_id)} (somente leitura). Use Redirecionar para passar a outro atendente.` : "Esta conversa está com outro atendente.";
   else if (!aberta) aviso = "Passaram 24 h da última mensagem do cliente: só dá para enviar mensagem modelo (ainda não disponível aqui).";
   const pode = dono && aberta;
@@ -476,7 +484,7 @@ function painelHTML() {
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
       <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${botoes}</div>
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
-    ${aviso ? `<p class="aviso ${S.gerente && !dono ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
+    ${aviso ? `<p class="aviso ${!dono && (S.gerente || S.transHoje.has(c.id)) ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
     ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
@@ -638,13 +646,14 @@ async function executar(corpo, ok) {
 async function atualizar(forcar) {
   if (document.hidden && !forcar) return;
   const okl = await carregarLista();
+  await carregarTransHoje();
   if (S.gerente && S.aba === "equipe") await carregarEncerradas();
   await carregarMsgs();
   await carregarPedidos();
   if (S.aberta && !S.cliente) await carregarCliente();
   const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
+  const sig = JSON.stringify([S.aba, S.aberta, S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 
@@ -814,7 +823,7 @@ async function iniciar() {
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
-  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe()]);
+  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje()]);
   desenhar();
   assinarTempoReal();
   clearInterval(timer);
