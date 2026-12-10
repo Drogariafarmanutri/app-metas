@@ -563,7 +563,7 @@ async function campanhaNovoCliente(conversaId: number, numeroId: string, telefon
   ]);
   if ((cli?.automatiza_codigo ?? 0) > 1 || ped?.length || jog?.length) return false; // já é cliente (ou já jogou): segue o atendimento normal
   const { data: jj, error } = await db.from("wa_jogadas").insert({ jogo_id: jogo.id, telefone, conversa_id: conversaId, origem: "novo_cliente" }).select("id").single();
-  if (error || !jj) return false;
+  if (error || !jj) { console.error("campanhaNovoCliente: falha ao gravar jogada", error?.message); return false; }
   const corpo = `Olá${nome ? ", " + nome.split(/\s+/)[0] : ""}! Seja bem-vindo(a) à Farmanutri! 💚\n🎁 Você ganhou uma jogada na *Caixa Surpresa*: escolha uma das 3 caixas e pode levar um desconto na sua primeira compra!`;
   await enviarInterativo(conversaId, numeroId, telefone, { corpo, botoes: [1, 2, 3].map((n) => ({ id: `jogo:${jj.id}:${n}`, title: `📦 Caixa ${n}` })) }, () => enviarTexto(conversaId, numeroId, telefone, corpo + "\n\n(Se os botões não aparecerem, um atendente já vai te ajudar.)"));
   await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversaId);
