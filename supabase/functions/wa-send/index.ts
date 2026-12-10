@@ -288,7 +288,7 @@ Deno.serve(async (req: Request) => {
     const d = String(telefone).replace(/\D/g, ""), para = /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
     const { data: jog, error: ej } = await db.from("wa_jogadas").insert({ jogo_id: jogo.id, telefone, conversa_id }).select("id").single();
     if (ej || !jog) return json(500, { error: "jogo_falhou" });
-    const corpoMsg = "🎁 Você ganhou uma jogada na *Caixa Surpresa* da Farmanutri!\nEscolha uma das 3 caixas: pode ter um desconto de " + String(Number(jogo.pct)).replace(".", ",") + "% na sua próxima compra! 🍀";
+    const corpoMsg = "🎁 Você ganhou uma jogada na *Caixa Surpresa* da Farmanutri!\nEscolha uma das 3 caixas: pode ter um desconto na sua próxima compra! 🍀";
     const r = await fetch(`https://graph.facebook.com/v21.0/${(conv as any).numero_id}/messages`, {
       method: "POST", headers: { Authorization: `Bearer ${Deno.env.get("WA_TOKEN") ?? ""}`, "Content-Type": "application/json" },
       body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "interactive", interactive: { type: "button", body: { text: corpoMsg }, action: { buttons: [1, 2, 3].map((n) => ({ type: "reply", reply: { id: `jogo:${jog.id}:${n}`, title: `📦 Caixa ${n}` } })) } } }),
