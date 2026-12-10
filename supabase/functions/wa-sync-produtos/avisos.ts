@@ -69,7 +69,7 @@ export async function pedidoFaturado(db: any, pedidoId: number, waToken: string,
 // Convite do jogo das caixas: vai depois do aviso de separação, uma vez por pedido, se houver campanha ativa com prêmios e a janela de 24 h estiver aberta.
 export async function convidarJogo(db: any, pedidoId: number, waToken: string, chamar: typeof fetch = fetch): Promise<{ ok: boolean; motivo?: string }> {
   const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
-  const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,pct,venda_minima,inicio,fim").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
+  const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,pct,venda_minima,inicio,fim").eq("tipo", "pos_pedido").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
   if (!jogo || jogo.premios_dados >= jogo.premios) return { ok: false, motivo: "sem_campanha" };
   const { data: ped } = await db.from("wa_pedidos").select("id,conversa_id,telefone").eq("id", pedidoId).maybeSingle();
   if (!ped) return { ok: false, motivo: "pedido_nao_encontrado" };

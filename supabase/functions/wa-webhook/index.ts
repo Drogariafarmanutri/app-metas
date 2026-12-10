@@ -524,23 +524,58 @@ function dataBr(iso: string): string { return iso.split("-").reverse().join("/")
 async function jogarCaixa(conversaId: number, numeroId: string, telefone: string, id: string) {
   const mt = id.match(/^jogo:(\d{1,12}):([123])$/); if (!mt) return;
   const dizer = (x: string) => enviarTexto(conversaId, numeroId, telefone, x);
-  const { data: j } = await db.from("wa_jogadas").select("id,telefone,status,ganhou").eq("id", Number(mt[1])).maybeSingle();
+  const { data: j } = await db.from("wa_jogadas").select("id,telefone,status,ganhou,origem").eq("id", Number(mt[1])).maybeSingle();
   if (!j || j.telefone !== telefone) return;
-  if (j.status === "jogado") { await dizer("Você já abriu a sua caixa dessa vez. 😉 Na próxima compra você ganha outra chance!"); return; }
+  const novo = j.origem === "novo_cliente";
+  if (j.status === "jogado") { await dizer(novo ? "Você já abriu a sua caixa. 😉 Se ganhou, o cupom vale na sua compra por aqui!" : "Você já abriu a sua caixa dessa vez. 😉 Na próxima compra você ganha outra chance!"); return; }
   const { data: r, error } = await db.rpc("wa_jogo_jogar", { p_jogada: j.id, p_caixa: Number(mt[2]) });
   if (error || !r || r.erro) { console.error("jogo", error?.message ?? r?.erro); await dizer("Não consegui abrir a caixa agora. Tente de novo em instantes. 💚"); return; }
+  const ret = { novo };
   if (r.ganhou) {
     const pct = String(Number(r.pct)).replace(".", ",");
-    await enviarVideoJogo(conversaId, numeroId, telefone, Number.isInteger(Number(r.pct)) && Number(r.pct) >= 1 && Number(r.pct) <= 30 && ![21,22,23,24,26,27,28,29].includes(Number(r.pct)) ? `ganhou-${Number(r.pct)}` : "ganhou", `🎉 *PARABÉNS!* A caixa ${mt[2]} tinha um prêmio: *${pct}% de desconto* na sua próxima compra aqui pelo WhatsApp!\n\n✅ Válido até ${dataBr(r.validade)}\n🛒 Compras a partir de ${brl(Number(r.venda_minima))} (fraldas e leites não entram)\n\nO desconto é aplicado automaticamente quando o atendente fechar o seu pedido. 💚`);
+    await enviarVideoJogo(conversaId, numeroId, telefone, Number.isInteger(Number(r.pct)) && Number(r.pct) >= 1 && Number(r.pct) <= 30 && ![21,22,23,24,26,27,28,29].includes(Number(r.pct)) ? `ganhou-${Number(r.pct)}` : "ganhou", `🎉 *PARABÉNS!* A caixa ${mt[2]} tinha um prêmio: *${pct}% de desconto* ${novo ? "na sua primeira compra aqui pelo WhatsApp" : "na sua próxima compra aqui pelo WhatsApp"}!\n\n✅ Válido até ${dataBr(r.validade)}\n🛒 Compras a partir de ${brl(Number(r.venda_minima))} (fraldas e leites não entram)\n\n${novo ? "Já pode fazer o seu pedido agora mesmo: o desconto é aplicado quando o atendente fechar o pedido. 💚" : "O desconto é aplicado automaticamente quando o atendente fechar o seu pedido. 💚"}`);
   } else {
     if (r.encerrado) await dizer("Essa promoção já foi encerrada. 💚 Obrigado por participar!");
     else await enviarVideoJogo(conversaId, numeroId, telefone, "vazia", `😅 A caixa ${mt[2]} estava vazia desta vez... Mas toda compra dá uma nova chance. Até a próxima! 💚`);
   }
+  return ret;
+}
+
+// Menu inicial (usado depois do jogo do cliente novo, para ele já poder comprar).
+async function menuInicial(conversaId: number, numeroId: string, telefone: string) {
+  const textos = await carregarTextos();
+  await enviarInterativo(conversaId, numeroId, telefone, interativoMenu(textos.menu_corpo), () => enviarTexto(conversaId, numeroId, telefone, textos.menu));
+  await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversaId);
+}
+
+// Campanha de cliente novo: a 1ª mensagem (vinda do QR code) abre o jogo das caixas. Devolve true se tratou a mensagem.
+async function campanhaNovoCliente(conversaId: number, numeroId: string, telefone: string, nome: string | null, texto: string | null): Promise<boolean> {
+  const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+  const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,palavra_chave,validade_dias").eq("tipo", "novo_cliente").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
+  if (!jogo || jogo.premios_dados >= jogo.premios) return false;
+  const chave = normalizar(jogo.palavra_chave ?? "");
+  if (chave && !normalizar(texto ?? "").includes(chave)) return false;
+  const [{ data: cli }, { data: ped }, { data: jog }] = await Promise.all([
+    db.from("wa_clientes").select("automatiza_codigo").eq("telefone", telefone).maybeSingle(),
+    db.from("wa_pedidos").select("id").eq("telefone", telefone).neq("status", "cancelado").limit(1),
+    db.from("wa_jogadas").select("id").eq("jogo_id", jogo.id).eq("telefone", telefone).eq("origem", "novo_cliente").limit(1),
+  ]);
+  if ((cli?.automatiza_codigo ?? 0) > 1 || ped?.length || jog?.length) return false; // já é cliente (ou já jogou): segue o atendimento normal
+  const { data: jj, error } = await db.from("wa_jogadas").insert({ jogo_id: jogo.id, telefone, conversa_id: conversaId, origem: "novo_cliente" }).select("id").single();
+  if (error || !jj) return false;
+  const corpo = `Olá${nome ? ", " + nome.split(/\s+/)[0] : ""}! Seja bem-vindo(a) à Farmanutri! 💚\n🎁 Você ganhou uma jogada na *Caixa Surpresa*: escolha uma das 3 caixas e pode levar um desconto na sua primeira compra!`;
+  await enviarInterativo(conversaId, numeroId, telefone, { corpo, botoes: [1, 2, 3].map((n) => ({ id: `jogo:${jj.id}:${n}`, title: `📦 Caixa ${n}` })) }, () => enviarTexto(conversaId, numeroId, telefone, corpo + "\n\n(Se os botões não aparecerem, um atendente já vai te ajudar.)"));
+  await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversaId);
+  return true;
 }
 
 async function triagem(conversa: { id: number; status: string; etapa: string; contexto?: Contexto | null }, numeroId: string, telefone: string, nome: string | null, m: any) {
   const idJogo = idDoInterativo(m);
-  if (idJogo && idJogo.startsWith("jogo:")) { await jogarCaixa(conversa.id, numeroId, telefone, idJogo); return; }
+  if (idJogo && idJogo.startsWith("jogo:")) {
+    const r = await jogarCaixa(conversa.id, numeroId, telefone, idJogo);
+    if (r?.novo && conversa.status === "bot") await menuInicial(conversa.id, numeroId, telefone); // cliente novo: depois da caixa já aparece o menu para comprar
+    return;
+  }
   if (conversa.status !== "bot") { // já está na fila ou com vendedor: o bot só trata o toque em "Quero este"/lista de produtos
     const a = acaoDoId(idDoInterativo(m));
     if (a?.add != null) await incluirNoPedidoDoAtendente(conversa.id, numeroId, telefone, nome, a.add);
@@ -671,6 +706,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
   };
 
+  if (conversa.etapa === "novo" && m.type === "text" && await campanhaNovoCliente(conversa.id, numeroId, telefone, nome, t)) return;
   if (conversa.etapa === "novo") {
     if (!dentroDoHorario(textos.abre, textos.fecha)) {
       const aviso = cumprimento + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n";
