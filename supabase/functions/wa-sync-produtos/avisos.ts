@@ -52,7 +52,9 @@ export async function pedidoGravado(db: any, pedidoId: number, waToken: string, 
   if (!ped) return;
   await db.from("wa_conversas").update({ status: "fila", setor: "separacao", etapa: "encaminhada", vendedor_id: null, ultima_msg_em: new Date().toISOString() })
     .eq("id", ped.conversa_id).neq("status", "fechada");
-  return enviarAviso(db, pedidoId, "separacao", waToken, chamar);
+  const r = await enviarAviso(db, pedidoId, "separacao", waToken, chamar);
+  if (r?.ok) { try { await convidarJogo(db, pedidoId, waToken, chamar); } catch (e) { console.error("convite do jogo", String(e)); } }
+  return r;
 }
 
 // O cupom foi finalizado no caixa: avisa que saiu para entrega (ou está pronto para retirada) e encerra o atendimento.
@@ -62,4 +64,28 @@ export async function pedidoFaturado(db: any, pedidoId: number, waToken: string,
   const r = await enviarAviso(db, pedidoId, "saida", waToken, chamar);
   await db.from("wa_conversas").update({ status: "fechada", vendedor_id: null }).eq("id", ped.conversa_id).neq("status", "fechada");
   return r;
+}
+
+// Convite do jogo das caixas: vai depois do aviso de separação, uma vez por pedido, se houver campanha ativa com prêmios e a janela de 24 h estiver aberta.
+export async function convidarJogo(db: any, pedidoId: number, waToken: string, chamar: typeof fetch = fetch): Promise<{ ok: boolean; motivo?: string }> {
+  const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+  const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,pct,venda_minima,inicio,fim").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
+  if (!jogo || jogo.premios_dados >= jogo.premios) return { ok: false, motivo: "sem_campanha" };
+  const { data: ped } = await db.from("wa_pedidos").select("id,conversa_id,telefone").eq("id", pedidoId).maybeSingle();
+  if (!ped) return { ok: false, motivo: "pedido_nao_encontrado" };
+  const { data: conv } = await db.from("wa_conversas").select("id,numero_id,ultima_msg_cliente_em").eq("id", ped.conversa_id).maybeSingle();
+  if (!conv || !ped.telefone) return { ok: false, motivo: "conversa_nao_encontrada" };
+  if (!conv.ultima_msg_cliente_em || Date.now() - Date.parse(conv.ultima_msg_cliente_em) > JANELA_MS) return { ok: false, motivo: "janela_24h" };
+  if (!waToken) return { ok: false, motivo: "sem_token" };
+  const { data: jog, error } = await db.from("wa_jogadas").insert({ jogo_id: jogo.id, telefone: ped.telefone, conversa_id: conv.id, pedido_id: pedidoId }).select("id").single();
+  if (error || !jog) return { ok: false, motivo: "ja_convidado" }; // índice único: um convite por pedido
+  const texto = "🎁 Obrigado pela compra! Você ganhou uma jogada na *Caixa Surpresa* da Farmanutri.\nEscolha uma das 3 caixas: pode ter um desconto de " + String(Number(jogo.pct)).replace(".", ",") + "% na sua próxima compra! 🍀";
+  const r = await chamar(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(ped.telefone), type: "interactive", interactive: { type: "button", body: { text: texto }, action: { buttons: [1, 2, 3].map((n) => ({ type: "reply", reply: { id: `jogo:${jog.id}:${n}`, title: `📦 Caixa ${n}` } })) } } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("convite do jogo falhou", r.status, JSON.stringify(j)); await db.from("wa_jogadas").delete().eq("id", jog.id); return { ok: false, motivo: `meta_${r.status}` }; }
+  await db.from("wa_mensagens").insert({ conversa_id: conv.id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "text", texto: texto + "\n\n▫ Botões: 📦 Caixa 1 · 📦 Caixa 2 · 📦 Caixa 3", status_envio: "sent" });
+  return { ok: true };
 }

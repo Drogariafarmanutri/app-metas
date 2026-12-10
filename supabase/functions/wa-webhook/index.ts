@@ -500,7 +500,27 @@ async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, 
   await dizer(`✅ Incluí *${p.titulo}* no seu pedido.\n\n🛒 *Seu pedido até agora*\n${linhasPedido}\n\n*Total parcial: ${brl(total)}* (o frete, se houver, o atendente informa)\n\nO atendente já vê e continua com você. Pode escolher mais itens ou me dizer o que falta. 💚`);
 }
 
+// ----- jogo das caixas: o cliente toca numa caixa (id "jogo:<jogada>:<caixa>") e o banco sorteia -----
+function dataBr(iso: string): string { return iso.split("-").reverse().join("/"); }
+async function jogarCaixa(conversaId: number, numeroId: string, telefone: string, id: string) {
+  const mt = id.match(/^jogo:(\d{1,12}):([123])$/); if (!mt) return;
+  const dizer = (x: string) => enviarTexto(conversaId, numeroId, telefone, x);
+  const { data: j } = await db.from("wa_jogadas").select("id,telefone,status,ganhou").eq("id", Number(mt[1])).maybeSingle();
+  if (!j || j.telefone !== telefone) return;
+  if (j.status === "jogado") { await dizer("Você já abriu a sua caixa dessa vez. 😉 Na próxima compra você ganha outra chance!"); return; }
+  const { data: r, error } = await db.rpc("wa_jogo_jogar", { p_jogada: j.id, p_caixa: Number(mt[2]) });
+  if (error || !r || r.erro) { console.error("jogo", error?.message ?? r?.erro); await dizer("Não consegui abrir a caixa agora. Tente de novo em instantes. 💚"); return; }
+  if (r.ganhou) {
+    const pct = String(Number(r.pct)).replace(".", ",");
+    await dizer(`🎉 *PARABÉNS!* A caixa ${mt[2]} tinha um prêmio: *${pct}% de desconto* na sua próxima compra aqui pelo WhatsApp!\n\n✅ Válido até ${dataBr(r.validade)}\n🛒 Compras a partir de ${brl(Number(r.venda_minima))} (fraldas e leites não entram)\n\nO desconto é aplicado automaticamente quando o atendente fechar o seu pedido. 💚`);
+  } else {
+    await dizer(r.encerrado ? "Essa promoção já foi encerrada. 💚 Obrigado por participar!" : `😅 A caixa ${mt[2]} estava vazia desta vez... Mas toda compra dá uma nova chance. Até a próxima! 💚`);
+  }
+}
+
 async function triagem(conversa: { id: number; status: string; etapa: string; contexto?: Contexto | null }, numeroId: string, telefone: string, nome: string | null, m: any) {
+  const idJogo = idDoInterativo(m);
+  if (idJogo && idJogo.startsWith("jogo:")) { await jogarCaixa(conversa.id, numeroId, telefone, idJogo); return; }
   if (conversa.status !== "bot") { // já está na fila ou com vendedor: o bot só trata o toque em "Quero este"/lista de produtos
     const a = acaoDoId(idDoInterativo(m));
     if (a?.add != null) await incluirNoPedidoDoAtendente(conversa.id, numeroId, telefone, nome, a.add);
@@ -554,7 +574,10 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
       ...(ant ? { rua: ant.rua ?? null, numero: ant.numero ?? null, bairro: ant.bairro ?? null, cep: ant.cep ?? null, complemento: ant.complemento ?? null, referencia: ant.referencia ?? null } : {}), cpf: ped.cpf ?? ant?.cpf ?? null, endereco_texto: ped.entrega ? (ped.endereco ?? null) : null,
       pagamento: ped.pagamento ?? null, troco_para: ped.troco ?? null, itens: carrinho, total, frete: ped.entrega ? null : 0,
     });
-    await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho) + "\n\n" + resumoEntrega(ped) + "\n\n" + textos.carrinho_finalizado);
+    const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+    const { data: cup } = await db.from("wa_cupons").select("pct,venda_minima").eq("telefone", telefone).eq("status", "disponivel").gte("validade", hoje).order("validade").limit(1);
+    const avisoCupom = cup?.length ? `\n\n🎟 Você tem um *cupom de ${String(Number(cup[0].pct)).replace(".", ",")}%*! O atendente aplica no fechamento (compras a partir de ${brl(Number(cup[0].venda_minima))}, exceto fraldas e leites).` : "";
+    await enviarTexto(conversa.id, numeroId, telefone, textoPedido(carrinho) + "\n\n" + resumoEntrega(ped) + "\n\n" + textos.carrinho_finalizado + avisoCupom);
     delete ctx.pedido; ctx.carrinho = [];
     await gravarContexto(conversa.id, { ...ctx, carrinho: [], pedido: undefined });
     await encaminhar(conversa.id, numeroId, telefone, textos, vars);

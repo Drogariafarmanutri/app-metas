@@ -8,6 +8,7 @@
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
 import { sugerirResposta } from "./ia.ts";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
@@ -62,7 +63,9 @@ async function acaoCancelar(conv: any, conversaId: string, eu: string, motivo: s
   const agora = new Date().toISOString();
   const { data: l } = await db.from("wa_conversas").update({ status: "fechada", cancelada_motivo: m.nome, cancelada_obs: obs || null, cancelada_por: eu, cancelada_em: agora }).eq("id", conversaId).eq("status", conv.status).select("id");
   if (!l?.length) return { status: 409, corpo: { error: "conversa_mudou" } };
+  const { data: rasc } = await db.from("wa_pedidos").select("id").eq("conversa_id", conversaId).in("status", ["aguardando", "erro"]);
   await db.from("wa_pedidos").update({ status: "cancelado", atualizado_em: agora }).eq("conversa_id", conversaId).in("status", ["aguardando", "erro"]);   // rascunho de pedido some junto
+  await devolverCupom(db, (rasc ?? []).map((x: any) => x.id));
   return { status: 200, corpo: { ok: true } };
 }
 
@@ -115,6 +118,7 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
 
   if (acao === "pedido_cancelar") {
     const { data: l } = await db.from("wa_pedidos").update({ status: "cancelado", atualizado_em: agora }).eq("id", pedidoId).in("status", ["aguardando", "erro", "liberado"]).select("id");
+    if (l?.length) await devolverCupom(db, [pedidoId]);
     return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
   }
   if (acao === "pedido_reabrir") {
@@ -152,9 +156,13 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
       if (frete == null) return falta("frete");
     }
   }
-  const upd: Record<string, unknown> = { ...campos, ...(acao === "pedido_liberar" ? { status: "liberado", liberado_por: eu, erro: null } : {}) };
+  // Cupom do jogo: aplica depois das validações (assim um erro nunca deixa o cupom preso); liberar marca como usado.
+  const rc = await aplicarCupomNoPedido(db, ped.telefone ?? null, pedidoId, campos.itens as Item[], acao === "pedido_liberar");
+  campos.itens = rc.itens as typeof campos.itens;
+  campos.total = rc.itens.reduce((a, i) => a + cents(i.p) * i.q, 0) / 100 + (frete ?? 0);
+  const upd: Record<string, unknown> = { ...campos, cupom_id: rc.aplicado ? rc.cupom?.id ?? null : null, cupom_desconto: rc.aplicado ? rc.desconto : null, ...(acao === "pedido_liberar" ? { status: "liberado", liberado_por: eu, erro: null } : {}) };
   const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", pedidoId).in("status", ["aguardando", "erro"]).select("id");
-  return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
+  return l?.length ? { status: 200, corpo: { ok: true, cupom: rc.cupom ? { pct: Number(rc.cupom.pct), aplicado: rc.aplicado, desconto: rc.desconto, falta: rc.minimoFaltando } : null } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
 }
 
 // ---- carrinho pelo WhatsApp: botão/lista que o cliente toca para pôr o produto no pedido (o webhook trata o id "add:<código>")
@@ -268,6 +276,27 @@ Deno.serve(async (req: Request) => {
     if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
     const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome });
     return json(r.status, r.corpo);
+  }
+
+  if (acao === "jogo_convidar") { // o atendente manda o jogo das caixas para este cliente (precisa de campanha ativa; vale a janela de 24 h)
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
+    if (Date.now() - ult > (24 * 60 - 5) * 60 * 1000) return json(409, { error: "janela_24h" });
+    const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+    const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,pct").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
+    if (!jogo || jogo.premios_dados >= jogo.premios) return json(409, { error: "sem_campanha" });
+    const d = String(telefone).replace(/\D/g, ""), para = /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+    const { data: jog, error: ej } = await db.from("wa_jogadas").insert({ jogo_id: jogo.id, telefone, conversa_id }).select("id").single();
+    if (ej || !jog) return json(500, { error: "jogo_falhou" });
+    const corpoMsg = "🎁 Você ganhou uma jogada na *Caixa Surpresa* da Farmanutri!\nEscolha uma das 3 caixas: pode ter um desconto de " + String(Number(jogo.pct)).replace(".", ",") + "% na sua próxima compra! 🍀";
+    const r = await fetch(`https://graph.facebook.com/v21.0/${(conv as any).numero_id}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${Deno.env.get("WA_TOKEN") ?? ""}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "interactive", interactive: { type: "button", body: { text: corpoMsg }, action: { buttons: [1, 2, 3].map((n) => ({ type: "reply", reply: { id: `jogo:${jog.id}:${n}`, title: `📦 Caixa ${n}` } })) } } }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { await db.from("wa_jogadas").delete().eq("id", jog.id); console.error("jogo_convidar", r.status, JSON.stringify(j)); return json(502, { error: "meta_recusou" }); }
+    await db.from("wa_mensagens").insert({ conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "interactive", texto: corpoMsg + "\n\n▫ Botões: 📦 Caixa 1 · 📦 Caixa 2 · 📦 Caixa 3", status_envio: "sent" });
+    return json(200, { ok: true });
   }
 
   if (typeof acao === "string" && acao.startsWith("pedido_")) {
