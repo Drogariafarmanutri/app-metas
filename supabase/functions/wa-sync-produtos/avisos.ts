@@ -79,7 +79,7 @@ export async function convidarJogo(db: any, pedidoId: number, waToken: string, c
   if (!waToken) return { ok: false, motivo: "sem_token" };
   const { data: jog, error } = await db.from("wa_jogadas").insert({ jogo_id: jogo.id, telefone: ped.telefone, conversa_id: conv.id, pedido_id: pedidoId }).select("id").single();
   if (error || !jog) return { ok: false, motivo: "ja_convidado" }; // índice único: um convite por pedido
-  const texto = "🎁 Obrigado pela compra! Você ganhou uma jogada na *Caixa Surpresa* da Farmanutri.\nEscolha uma das 3 caixas: pode ter um desconto de " + String(Number(jogo.pct)).replace(".", ",") + "% na sua próxima compra! 🍀";
+  const texto = "🎁 Obrigado pela compra! Você ganhou uma jogada na *Caixa Surpresa* da Farmanutri.\nEscolha uma das 3 caixas: pode ter um desconto na sua próxima compra! 🍀";
   const r = await chamar(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
     method: "POST", headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(ped.telefone), type: "interactive", interactive: { type: "button", body: { text: texto }, action: { buttons: [1, 2, 3].map((n) => ({ type: "reply", reply: { id: `jogo:${jog.id}:${n}`, title: `📦 Caixa ${n}` } })) } } }),
