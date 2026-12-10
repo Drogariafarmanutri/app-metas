@@ -121,7 +121,10 @@ def gerar(nome, ganhou, linha1="Você ganhou desconto", linha2="na próxima comp
         texto_central(d,"FARMANUTRI",448,F_P,CREME,False) if not ganhou else None if t>=1.2 or True else None
         img.convert("RGB").save(f"{dest}/f{f:04d}.png")
     out=f"{nome}.mp4"
-    subprocess.run(["ffmpeg","-y","-loglevel","error","-framerate",str(FPS),"-i",f"{dest}/f%04d.png","-vf","format=yuv420p","-c:v","libx264","-profile:v","baseline","-level","3.0","-crf","30","-preset","slow","-movflags","+faststart","-an",out],check=True)
+    subprocess.run(["ffmpeg","-y","-loglevel","error","-framerate",str(FPS),"-i",f"{dest}/f%04d.png","-vf","format=yuv420p","-c:v","libx264","-profile:v","baseline","-level","3.0","-crf","30","-preset","slow","-movflags","+faststart","-an","_mudo.mp4"],check=True)
+    import gerar_som; gerar_som.gerar_wav(ganhou,"_som.wav",total/FPS)   # trilha sonora sintetizada
+    subprocess.run(["ffmpeg","-y","-loglevel","error","-i","_mudo.mp4","-i","_som.wav","-c:v","copy","-c:a","aac","-b:a","64k","-ar","44100","-ac","1","-shortest","-movflags","+faststart",out],check=True)
+    os.remove("_mudo.mp4"); os.remove("_som.wav")
     shutil.rmtree(dest, ignore_errors=True)
     print(out, os.path.getsize(out)//1024,"KB")
 import sys
