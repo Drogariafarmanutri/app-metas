@@ -1,5 +1,5 @@
 """Trilha sonora sintetizada (sem arquivos externos) para as animações da caixa surpresa."""
-import numpy as np, wave
+import numpy as np, wave, os, subprocess
 SR = 44100
 rng = np.random.default_rng(7)
 
@@ -27,13 +27,24 @@ def _ruido(dur, f0, f1, g=1.0):          # "whoosh": ruído filtrado com varredu
     env = np.sin(np.pi * t) ** 1.5
     return y / (np.abs(y).max() + 1e-9) * env * g
 
+MUSICA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "farmanutri-playback.mp3")
+
+def _musica():   # refrão "FARMANUTRI" enviado pela loja (mono, 44,1 kHz)
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", MUSICA, "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.int16).astype(float) / 32768
+
 def gerar_wav(ganhou, caminho, dur):
+    usa_musica = ganhou and os.path.exists(MUSICA)
     buf = np.zeros(int(dur * SR))
     for k in range(5):                                   # balanço da caixa
         _mix(buf, _baque(85 + 8*k), .12 + k*.21, .55 + .08*k)
     _mix(buf, _baque(140, .12), 1.0, .9)                 # estalo da tampa
     _mix(buf, _ruido(.55, 500, 3500, .45), 1.0)
-    if ganhou:
+    if usa_musica:                                       # jingle entra com a tampa e termina junto com o vídeo
+        m = _musica(); m = m[:int((dur - .5) * SR)]
+        _mix(buf, m * np.minimum(1, np.arange(len(m)) / (.03 * SR)), .5, 1.0)
+        buf[:int(1.0 * SR)] *= .6                        # balanço mais baixo
+    elif ganhou:
         t = np.arange(int(.9*SR)) / SR                   # brilho subindo
         _mix(buf, np.sin(2*np.pi*(500 + 1100*t/.9)**1 * t) * np.sin(np.pi*t/.9) * .18, 1.5)
         for i, f in enumerate([523.25, 659.25, 783.99, 1046.5]):   # fanfarra C-E-G-C
@@ -51,7 +62,7 @@ def gerar_wav(ganhou, caminho, dur):
         s = (np.sin(ph) + .4*np.sin(2*ph)) * np.minimum(t/.05, 1) * np.exp(-t/1.1)
         _mix(buf, s, 1.5, .5)
         _mix(buf, _baque(70, .3), 2.9, .5)
-    buf = np.tanh(buf * 1.3) * .8
+    buf = np.tanh(buf * 1.1) * .85
     fade = np.minimum(1, np.linspace(0, 1, len(buf))[::-1] * 40)   # fecha o final sem estalo
     buf *= fade
     with wave.open(caminho, "wb") as w:
