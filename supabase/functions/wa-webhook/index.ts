@@ -549,11 +549,12 @@ async function menuInicial(conversaId: number, numeroId: string, telefone: strin
 }
 
 // Campanha de cliente novo: a 1ª mensagem (vinda do QR code) abre o jogo das caixas. Devolve true se tratou a mensagem.
-async function campanhaNovoCliente(conversaId: number, numeroId: string, telefone: string, nome: string | null, texto: string | null): Promise<boolean> {
+async function campanhaNovoCliente(conversaId: number, numeroId: string, telefone: string, nome: string | null, texto: string | null, soComChave = false): Promise<boolean> {
   const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
   const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,palavra_chave,validade_dias").eq("tipo", "novo_cliente").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
   if (!jogo || jogo.premios_dados >= jogo.premios) return false;
   const chave = normalizar(jogo.palavra_chave ?? "");
+  if (soComChave && !chave) return false; // conversa já em andamento: só abre com a palavra do QR
   if (chave && !normalizar(texto ?? "").includes(chave)) return false;
   const [{ data: cli }, { data: ped }, { data: jog }] = await Promise.all([
     db.from("wa_clientes").select("automatiza_codigo").eq("telefone", telefone).maybeSingle(),
@@ -576,6 +577,8 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     if (r?.novo && conversa.status === "bot") await menuInicial(conversa.id, numeroId, telefone); // cliente novo: depois da caixa já aparece o menu para comprar
     return;
   }
+  // Cliente novo vindo do QR: abre o jogo mesmo que já exista conversa aberta (só com a palavra-chave se a conversa não for nova)
+  if (m.type === "text" && await campanhaNovoCliente(conversa.id, numeroId, telefone, nome, textoDa(m), conversa.etapa !== "novo")) return;
   if (conversa.status !== "bot") { // já está na fila ou com vendedor: o bot só trata o toque em "Quero este"/lista de produtos
     const a = acaoDoId(idDoInterativo(m));
     if (a?.add != null) await incluirNoPedidoDoAtendente(conversa.id, numeroId, telefone, nome, a.add);
@@ -706,7 +709,6 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
   };
 
-  if (conversa.etapa === "novo" && m.type === "text" && await campanhaNovoCliente(conversa.id, numeroId, telefone, nome, t)) return;
   if (conversa.etapa === "novo") {
     if (!dentroDoHorario(textos.abre, textos.fecha)) {
       const aviso = cumprimento + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n";
