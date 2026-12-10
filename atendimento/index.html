@@ -310,6 +310,9 @@ async function carregarCliente() {
   try {
     const { data } = await sb.from("wa_clientes").select("automatiza_codigo,nome").eq("telefone", tel).maybeSingle();
     if (S.aberta === id) S.cliente = data && data.automatiza_codigo > 1 ? data : null;
+    const hoje = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+    const { data: cp } = await sb.from("wa_cupons").select("id,pct,venda_minima,validade,status,pedido_id").eq("telefone", tel).in("status", ["disponivel", "reservado"]).gte("validade", hoje).order("validade").limit(1);
+    if (S.aberta === id) S.cupom = cp && cp[0] ? cp[0] : null;
   } catch (e) { S.cliente = null; }
 }
 async function carregarPedidos() {
@@ -486,7 +489,7 @@ function painelHTML() {
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso ${!dono && (S.gerente || S.transHoje.has(c.id)) ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
-    ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
+    ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button>` : ""}<button type="button" id="b-jogo" class="ia" title="Envia o jogo das caixas (cupom de desconto) para este cliente">🎁 Enviar jogo</button><span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
@@ -494,7 +497,7 @@ function painelHTML() {
       <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>
   </div>
   <aside class="info" aria-label="Cliente e pedido">
-    <div class="cli-card"><h3>Cliente</h3><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : `<span class="dica-cli">Sem cadastro no Automatiza</span>`}</div>
+    <div class="cli-card"><h3>Cliente</h3><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : `<span class="dica-cli">Sem cadastro no Automatiza</span>`}${S.cupom ? `<span class="selo-cli" title="Aplicado ao salvar/enviar o pedido, em compras a partir de R$ ${Number(S.cupom.venda_minima).toFixed(0)} (fraldas e leites não contam)">🎟 Cupom ${Number(S.cupom.pct)}% até ${esc(String(S.cupom.validade).split("-").reverse().join("/"))}</span>` : ""}</div>
     <div class="info-ped">${pedidoHTML(c)}</div>
     <div class="info-prod">${prodHTML()}</div>
   </aside>`;
@@ -554,6 +557,7 @@ function pedidoHTML(c) {
           ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
           <label>Vendedor<select data-ped-campo="vendedor_id" ${dis}><option value="">Escolha seu nome…</option>${S.vendedores.map((v) => `<option value="${v.id}" ${String(v.id) === vendSel ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label>
         </div>
+        ${Number(p.cupom_desconto) > 0 ? `<p class="ped-ok">🎟 Cupom aplicado: −${brl(Number(p.cupom_desconto))} (já descontado nos itens e no total).</p>` : S.cupom && ed ? `<p class="ped-cli">🎟 Cupom ${Number(S.cupom.pct)}% disponível: entra ao <b>Salvar</b> ou <b>Enviar</b> se os itens que contam somarem ${brl(Number(S.cupom.venda_minima))} (fraldas e leites não contam).</p>` : ""}
         <p class="ped-total">Total: <span id="ped-total2-${p.id}">${brl(totalPedido(p))}</span> <small>(produtos + frete)</small></p>
         ${dono && p.status === "liberado" ? `<div class="ped-acoes"><button type="button" class="sec" data-ped-acao="reabrir" data-pid="${p.id}">Desfazer envio</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div><p class="ped-cli">Se o robô ainda não gravou, dá para desfazer e corrigir o pedido.</p>` : ""}
         ${ed ? `<div class="ped-acoes"><button type="button" class="primario" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
@@ -662,7 +666,7 @@ raiz.addEventListener("click", async (ev) => {
   if (!t) return;
   if (t.dataset.aba) { S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
   if (t.classList.contains("item")) {
-    S.aberta = t.dataset.id; S.msgs = []; S.pedidos = []; S.cliente = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
+    S.aberta = t.dataset.id; S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
   }
   switch (t.id) {
     case "b-voltar": S.aberta = null; return desenhar();
@@ -701,6 +705,12 @@ raiz.addEventListener("click", async (ev) => {
     });
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
+  if (t.id === "b-jogo") {
+    if (S.ocupado) return; S.ocupado = true;
+    try { await chamar({ conversa_id: S.aberta, acao: "jogo_convidar" }); toast("Jogo enviado ao cliente. 🎁"); }
+    catch (e) { console.error(e); toast(e.message === "sem_campanha" ? "Não há campanha do jogo ativa (o gerente liga em ⚙ Configurações)." : e.message === "janela_24h" ? "Passou de 24 h da última mensagem do cliente: não dá para enviar agora." : msgErro(e)); }
+    S.ocupado = false; return;
+  }
   if (t.id === "b-carrinho") {
     const box = document.getElementById("texto"), tx = textoCarrinho();
     if (box && tx) { box.value = box.value ? box.value + "\n\n" + tx : tx; S.rascunhos[S.aberta] = box.value; box.focus(); box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 140) + "px"; }

@@ -142,12 +142,16 @@ function telaBloqueio() {
 
 // ---------------------------------------------------------------- dados
 async function carregar() {
-  const [t, r, c, mo] = await Promise.all([
+  const [t, r, c, mo, jg, cp] = await Promise.all([
     sb.from("wa_textos").select("chave,texto"),
     sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,produtos,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
     sb.from("wa_motivos_cancelamento").select("id,nome,requer_obs,ativo,ordem").order("ordem").order("id"),
+    sb.from("wa_jogos").select("*").order("id").limit(1),
+    sb.from("wa_cupons").select("status,pct,criado_em").order("id", { ascending: false }).limit(2000),
   ]);
+  S.jogo = (jg.data || [])[0] || null;
+  S.cupons = cp.data || [];
   S.motivos = mo.data || [];
   if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
   S.textos = Object.fromEntries((t.data || []).map((x) => [x.chave, x.texto]));
@@ -162,11 +166,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"]];
+  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : htmlRapidas()}</main>`;
+    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : htmlRapidas()}</main>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -204,6 +208,22 @@ function htmlMotivos() {
   return `<p class="dica" style="margin-bottom:10px">Motivos que o atendente escolhe ao cancelar uma conversa (cliente parou de responder, sem interesse etc.). Motivos já usados não são apagados: desmarque “Aparece para o atendente” para tirar da lista.</p>
     <h2 style="margin:6px 0 8px;font-size:15px;color:var(--cinza)">Novo motivo</h2>${linha({ nome: "", requer_obs: false, ativo: true })}
     <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Cadastrados (${S.motivos.length})</h2>${S.motivos.map(linha).join("")}`;
+}
+function htmlJogo() {
+  const j = S.jogo || { nome: "Caixa surpresa", ativo: false, inicio: new Date().toISOString().slice(0, 10), fim: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), premios: 10, premios_dados: 0, chance_pct: 10, pct: 5, venda_minima: 50, validade_dias: 15, palavras_excluidas: ["fralda", "fraldas", "leite", "formula", "lacteo", "aptamil", "nan", "ninho", "nestogeno", "enfamil", "similac", "milnutri", "pregomin", "neocate", "alfare"] };
+  const cont = (st) => S.cupons.filter((c) => c.status === st).length;
+  const num = (id, rot, v, extra = "") => `<label>${rot}<input type="number" id="${id}" value="${esc(v)}" ${extra}></label>`;
+  return `<div class="cartao"><h2>🎁 Jogo das caixas (cupom na próxima compra)</h2>
+    <p class="dica">Depois que o pedido é gravado, o cliente recebe 3 caixas para escolher. Quem ganha recebe um cupom de desconto, aplicado automaticamente quando o atendente salva/libera o pedido da próxima compra. O atendente também pode mandar o jogo à mão (botão 🎁 na conversa).</p>
+    <p class="dica"><b>Atenção:</b> promoção com sorteio/brinde por sorte pode exigir autorização (Lei 5.768/71). Confirme com o contador antes de ativar para clientes.</p>
+    <label class="linha"><input type="checkbox" id="j-ativo" ${j.ativo ? "checked" : ""}> <b>Campanha ativa</b></label>
+    <div class="linha"><label>Início<input type="date" id="j-inicio" value="${esc(j.inicio)}"></label><label>Fim<input type="date" id="j-fim" value="${esc(j.fim)}"></label></div>
+    <div class="linha">${num("j-premios", "Quantidade de cupons no período", j.premios, 'min="0"')}${num("j-chance", "Chance de cada jogada ganhar (%)", j.chance_pct, 'min="0" max="100" step="0.5"')}</div>
+    <div class="linha">${num("j-pct", "Desconto do cupom (%)", j.pct, 'min="1" max="50" step="0.5"')}${num("j-min", "Venda mínima (R$) em itens que contam", j.venda_minima, 'min="0" step="1"')}${num("j-val", "Validade do cupom (dias)", j.validade_dias, 'min="1" max="365"')}</div>
+    <label>Não recebem desconto e não contam na venda mínima (palavras no nome do produto, separadas por vírgula)<textarea id="j-pal">${esc((j.palavras_excluidas || []).join(", "))}</textarea></label>
+    <p class="dica">Cota do dia = cupons que faltam ÷ dias que faltam, para os prêmios saírem ao longo do período. Cupom já ganho mantém as palavras da época.</p>
+    <div class="linha"><button class="primario" type="button" id="b-jogo">Salvar campanha</button></div></div>
+    <div class="cartao"><h2>Andamento</h2><p>Cupons sorteados: <b>${j.premios_dados}</b> de ${j.premios} · Disponíveis: <b>${cont("disponivel")}</b> · Reservados em pedido: <b>${cont("reservado")}</b> · Usados: <b>${cont("usado")}</b></p></div>`;
 }
 function htmlRapidas() {
   const SETORES = [["televendas", "Televendas"], ["iqnus", "Iqnus"]];
@@ -270,6 +290,18 @@ document.addEventListener("click", async (ev) => {
       const { error } = id === "novo" ? await sb.from("wa_motivos_cancelamento").insert({ nome, requer_obs, ordem: 5 }) : await sb.from("wa_motivos_cancelamento").update({ nome, requer_obs, ativo: c.querySelector("[data-m-ativo]").checked }).eq("id", id);
       if (error) { b.disabled = false; return toast(error.code === "23505" ? "Já existe um motivo com esse nome." : "Não consegui salvar."); }
       await carregar(); toast("Salvo."); return desenhar();
+    }
+    if (b.id === "b-jogo") {
+      const v = (id) => document.getElementById(id).value;
+      const pal = v("j-pal").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+      const reg = { nome: "Caixa surpresa", ativo: document.getElementById("j-ativo").checked, inicio: v("j-inicio"), fim: v("j-fim"), premios: Math.max(0, parseInt(v("j-premios"), 10) || 0), chance_pct: Number(v("j-chance")), pct: Number(v("j-pct")), venda_minima: Number(v("j-min")), validade_dias: parseInt(v("j-val"), 10), palavras_excluidas: pal };
+      if (!reg.inicio || !reg.fim || reg.fim < reg.inicio) return toast("Confira as datas de início e fim.");
+      if (!(reg.pct > 0 && reg.pct <= 50) || !(reg.chance_pct >= 0 && reg.chance_pct <= 100) || !(reg.venda_minima >= 0) || !(reg.validade_dias >= 1)) return toast("Confira o desconto, a chance, a venda mínima e a validade.");
+      if (reg.ativo && !confirm("Ativar a campanha? Os clientes passam a receber o jogo depois de cada pedido. Confirme antes com o contador a autorização da promoção.")) return;
+      b.disabled = true;
+      const { error } = S.jogo ? await sb.from("wa_jogos").update(reg).eq("id", S.jogo.id) : await sb.from("wa_jogos").insert(reg);
+      if (error) throw error;
+      await carregar(); toast("Campanha salva."); return desenhar();
     }
     if (b.dataset.rApagar) {
       if (!confirm("Apagar esta resposta rápida?")) return;

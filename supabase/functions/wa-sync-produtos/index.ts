@@ -73,6 +73,7 @@ Deno.serve(async (req: Request) => {
     const upd = evento === "cancelado" ? { status: "cancelado", fase: "cancelado" } : { fase: evento };
     const { data: l } = await db.from("wa_pedidos").update({ ...upd, atualizado_em: new Date().toISOString() }).eq("id", id).eq("status", "enviado").is("fase", null).select("id");
     if (!l?.length) return resp(200, { ok: true, ignorado: true });
+    if (evento === "cancelado") await db.from("wa_cupons").update({ status: "disponivel", pedido_id: null, usado_em: null }).eq("pedido_id", id).in("status", ["reservado", "usado"]); // cupom do jogo volta ao cliente
     if (evento !== "cancelado") { try { await pedidoFaturado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de saída", String(e)); } }
     return resp(200, { ok: true });
   }
