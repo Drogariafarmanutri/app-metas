@@ -502,7 +502,7 @@ async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, 
 
 // Resultado do jogo: vídeo curto (hospedado no GitHub Pages, pasta jogo/) com o texto como legenda; se o vídeo falhar, vai só o texto.
 const VIDEO_JOGO = "https://drogariafarmanutri.github.io/app-metas/jogo/";
-async function enviarVideoJogo(conversaId: number, numeroId: string, para: string, arquivo: "ganhou" | "vazia", legenda: string) {
+async function enviarVideoJogo(conversaId: number, numeroId: string, para: string, arquivo: string, legenda: string) {
   try {
     const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
       method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
@@ -531,7 +531,7 @@ async function jogarCaixa(conversaId: number, numeroId: string, telefone: string
   if (error || !r || r.erro) { console.error("jogo", error?.message ?? r?.erro); await dizer("Não consegui abrir a caixa agora. Tente de novo em instantes. 💚"); return; }
   if (r.ganhou) {
     const pct = String(Number(r.pct)).replace(".", ",");
-    await enviarVideoJogo(conversaId, numeroId, telefone, "ganhou", `🎉 *PARABÉNS!* A caixa ${mt[2]} tinha um prêmio: *${pct}% de desconto* na sua próxima compra aqui pelo WhatsApp!\n\n✅ Válido até ${dataBr(r.validade)}\n🛒 Compras a partir de ${brl(Number(r.venda_minima))} (fraldas e leites não entram)\n\nO desconto é aplicado automaticamente quando o atendente fechar o seu pedido. 💚`);
+    await enviarVideoJogo(conversaId, numeroId, telefone, Number.isInteger(Number(r.pct)) && Number(r.pct) >= 1 && Number(r.pct) <= 30 && ![21,22,23,24,26,27,28,29].includes(Number(r.pct)) ? `ganhou-${Number(r.pct)}` : "ganhou", `🎉 *PARABÉNS!* A caixa ${mt[2]} tinha um prêmio: *${pct}% de desconto* na sua próxima compra aqui pelo WhatsApp!\n\n✅ Válido até ${dataBr(r.validade)}\n🛒 Compras a partir de ${brl(Number(r.venda_minima))} (fraldas e leites não entram)\n\nO desconto é aplicado automaticamente quando o atendente fechar o seu pedido. 💚`);
   } else {
     if (r.encerrado) await dizer("Essa promoção já foi encerrada. 💚 Obrigado por participar!");
     else await enviarVideoJogo(conversaId, numeroId, telefone, "vazia", `😅 A caixa ${mt[2]} estava vazia desta vez... Mas toda compra dá uma nova chance. Até a próxima! 💚`);
