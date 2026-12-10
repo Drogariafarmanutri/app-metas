@@ -500,6 +500,25 @@ async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, 
   await dizer(`✅ Incluí *${p.titulo}* no seu pedido.\n\n🛒 *Seu pedido até agora*\n${linhasPedido}\n\n*Total parcial: ${brl(total)}* (o frete, se houver, o atendente informa)\n\nO atendente já vê e continua com você. Pode escolher mais itens ou me dizer o que falta. 💚`);
 }
 
+// Resultado do jogo: vídeo curto (hospedado no GitHub Pages, pasta jogo/) com o texto como legenda; se o vídeo falhar, vai só o texto.
+const VIDEO_JOGO = "https://drogariafarmanutri.github.io/app-metas/jogo/";
+async function enviarVideoJogo(conversaId: number, numeroId: string, para: string, arquivo: "ganhou" | "vazia", legenda: string) {
+  try {
+    const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(para), type: "video", video: { link: `${VIDEO_JOGO}${arquivo}.mp4`, caption: legenda.slice(0, 1000) } }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) {
+      await db.from("wa_mensagens").insert({ conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "text", texto: "🎬 [animação da caixa]\n" + legenda, status_envio: "sent" });
+      await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversaId);
+      return;
+    }
+    console.error("video do jogo falhou", r.status, JSON.stringify(j));
+  } catch (e) { console.error("video do jogo", String(e)); }
+  await enviarTexto(conversaId, numeroId, para, legenda);
+}
+
 // ----- jogo das caixas: o cliente toca numa caixa (id "jogo:<jogada>:<caixa>") e o banco sorteia -----
 function dataBr(iso: string): string { return iso.split("-").reverse().join("/"); }
 async function jogarCaixa(conversaId: number, numeroId: string, telefone: string, id: string) {
@@ -512,9 +531,10 @@ async function jogarCaixa(conversaId: number, numeroId: string, telefone: string
   if (error || !r || r.erro) { console.error("jogo", error?.message ?? r?.erro); await dizer("Não consegui abrir a caixa agora. Tente de novo em instantes. 💚"); return; }
   if (r.ganhou) {
     const pct = String(Number(r.pct)).replace(".", ",");
-    await dizer(`🎉 *PARABÉNS!* A caixa ${mt[2]} tinha um prêmio: *${pct}% de desconto* na sua próxima compra aqui pelo WhatsApp!\n\n✅ Válido até ${dataBr(r.validade)}\n🛒 Compras a partir de ${brl(Number(r.venda_minima))} (fraldas e leites não entram)\n\nO desconto é aplicado automaticamente quando o atendente fechar o seu pedido. 💚`);
+    await enviarVideoJogo(conversaId, numeroId, telefone, "ganhou", `🎉 *PARABÉNS!* A caixa ${mt[2]} tinha um prêmio: *${pct}% de desconto* na sua próxima compra aqui pelo WhatsApp!\n\n✅ Válido até ${dataBr(r.validade)}\n🛒 Compras a partir de ${brl(Number(r.venda_minima))} (fraldas e leites não entram)\n\nO desconto é aplicado automaticamente quando o atendente fechar o seu pedido. 💚`);
   } else {
-    await dizer(r.encerrado ? "Essa promoção já foi encerrada. 💚 Obrigado por participar!" : `😅 A caixa ${mt[2]} estava vazia desta vez... Mas toda compra dá uma nova chance. Até a próxima! 💚`);
+    if (r.encerrado) await dizer("Essa promoção já foi encerrada. 💚 Obrigado por participar!");
+    else await enviarVideoJogo(conversaId, numeroId, telefone, "vazia", `😅 A caixa ${mt[2]} estava vazia desta vez... Mas toda compra dá uma nova chance. Até a próxima! 💚`);
   }
 }
 
