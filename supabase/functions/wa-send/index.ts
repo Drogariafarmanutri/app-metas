@@ -283,7 +283,7 @@ Deno.serve(async (req: Request) => {
     const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
     if (Date.now() - ult > (24 * 60 - 5) * 60 * 1000) return json(409, { error: "janela_24h" });
     const hoje = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
-    const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,pct").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
+    const { data: jogo } = await db.from("wa_jogos").select("id,premios,premios_dados,pct").eq("tipo", "pos_pedido").eq("ativo", true).lte("inicio", hoje).gte("fim", hoje).maybeSingle();
     if (!jogo || jogo.premios_dados >= jogo.premios) return json(409, { error: "sem_campanha" });
     const d = String(telefone).replace(/\D/g, ""), para = /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
     const { data: jog, error: ej } = await db.from("wa_jogadas").insert({ jogo_id: jogo.id, telefone, conversa_id }).select("id").single();

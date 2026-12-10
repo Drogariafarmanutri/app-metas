@@ -147,12 +147,13 @@ async function carregar() {
     sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,produtos,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
     sb.from("wa_motivos_cancelamento").select("id,nome,requer_obs,ativo,ordem").order("ordem").order("id"),
-    sb.from("wa_jogos").select("*").order("id").limit(1),
-    sb.from("wa_cupons").select("status,pct,criado_em").order("id", { ascending: false }).limit(2000),
+    sb.from("wa_jogos").select("*").order("id"),
+    sb.from("wa_cupons").select("jogo_id,status,pct,criado_em").order("id", { ascending: false }).limit(2000),
     sb.from("wa_jogo_premios").select("id,jogo_id,pct,quantidade,dados").order("pct"),
   ]);
   S.faixas = (fx.data || []);
-  S.jogo = (jg.data || [])[0] || null;
+  S.jogos = jg.data || [];
+  S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
   S.cupons = cp.data || [];
   S.motivos = mo.data || [];
   if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
@@ -211,26 +212,37 @@ function htmlMotivos() {
     <h2 style="margin:6px 0 8px;font-size:15px;color:var(--cinza)">Novo motivo</h2>${linha({ nome: "", requer_obs: false, ativo: true })}
     <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Cadastrados (${S.motivos.length})</h2>${S.motivos.map(linha).join("")}`;
 }
+const jogoAtual = () => (S.jogos || []).find((x) => x.tipo === (S.jogoTipo || "pos_pedido")) || null;
 function linhaFaixa(f) {
   return `<div class="linha" data-faixa="${f.id || "novo"}" data-dados="${f.dados || 0}"><label>Desconto (%)<input type="number" data-f-pct min="1" max="50" step="1" value="${esc(Number(f.pct))}"></label><label>Quantidade<input type="number" data-f-qtd min="${f.dados || 0}" step="1" value="${esc(f.quantidade)}"></label>${f.dados ? `<span class="dica">já sorteados: ${f.dados}</span>` : `<button type="button" class="perigo" data-f-del>Remover</button>`}</div>`;
 }
 function htmlJogo() {
-  const j = S.jogo || { nome: "Caixa surpresa", ativo: false, inicio: new Date().toISOString().slice(0, 10), fim: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), premios: 10, premios_dados: 0, chance_pct: 10, pct: 5, venda_minima: 50, validade_dias: 15, palavras_excluidas: ["fralda", "fraldas", "leite", "formula", "lacteo", "aptamil", "nan", "ninho", "nestogeno", "enfamil", "similac", "milnutri", "pregomin", "neocate", "alfare"] };
-  const cont = (st) => S.cupons.filter((c) => c.status === st).length;
+  const tipo = S.jogoTipo || "pos_pedido", novo = tipo === "novo_cliente", jogo = jogoAtual();
+  const j = jogo || { nome: "Caixa surpresa", ativo: false, inicio: new Date().toISOString().slice(0, 10), fim: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), premios: 10, premios_dados: 0, chance_pct: 10, pct: 5, venda_minima: 50, validade_dias: 15, palavra_chave: "brinde", palavras_excluidas: ["fralda", "fraldas", "leite", "formula", "lacteo", "aptamil", "nan", "ninho", "nestogeno", "enfamil", "similac", "milnutri", "pregomin", "neocate", "alfare"] };
+  const cont = (st) => S.cupons.filter((c) => jogo && c.jogo_id === jogo.id && c.status === st).length;
   const num = (id, rot, v, extra = "") => `<label>${rot}<input type="number" id="${id}" value="${esc(v)}" ${extra}></label>`;
-  return `<div class="cartao"><h2>🎁 Jogo das caixas (cupom na próxima compra)</h2>
-    <p class="dica">Depois que o pedido é gravado, o cliente recebe 3 caixas para escolher. Quem ganha recebe um cupom de desconto, aplicado automaticamente quando o atendente salva/libera o pedido da próxima compra. O atendente também pode mandar o jogo à mão (botão 🎁 na conversa).</p>
+  return `<div class="abas" style="margin-bottom:10px"><button data-jtipo="pos_pedido" aria-selected="${!novo}">Depois do pedido</button><button data-jtipo="novo_cliente" aria-selected="${novo}">Cliente novo (QR code)</button></div>
+    <div class="cartao"><h2>🎁 ${novo ? "Campanha do cliente novo (QR code)" : "Jogo das caixas (cupom na próxima compra)"}</h2>
+    <p class="dica">${novo ? "O cliente lê o QR code, abre o WhatsApp da farmácia e manda a primeira mensagem: já recebe as 3 caixas. Se ganhar, o cupom já vale na primeira compra, feita ali mesmo pelo WhatsApp. Só vale para quem ainda não é cliente (sem cadastro no Automatiza e sem pedido) e joga uma vez por telefone." : "Depois que o pedido é gravado, o cliente recebe 3 caixas para escolher. Quem ganha recebe um cupom de desconto, aplicado automaticamente quando o atendente salva/libera o pedido da próxima compra. O atendente também pode mandar o jogo à mão (botão 🎁 na conversa)."}</p>
     <p class="dica"><b>Atenção:</b> promoção com sorteio/brinde por sorte pode exigir autorização (Lei 5.768/71). Confirme com o contador antes de ativar para clientes.</p>
     <label class="linha"><input type="checkbox" id="j-ativo" ${j.ativo ? "checked" : ""}> <b>Campanha ativa</b></label>
+    ${novo ? `<label>Palavra do QR code (a primeira mensagem do cliente precisa conter; vazio = qualquer primeira mensagem)<input type="text" id="j-chave" maxlength="40" value="${esc(j.palavra_chave ?? "")}"></label>` : ""}
     <div class="linha"><label>Início<input type="date" id="j-inicio" value="${esc(j.inicio)}"></label><label>Fim<input type="date" id="j-fim" value="${esc(j.fim)}"></label></div>
     <h2 style="margin:10px 0 6px;font-size:15px;color:var(--cinza)">Prêmios (cupons de desconto)</h2>
-    <div id="j-faixas">${(S.jogo ? S.faixas.filter((f) => f.jogo_id === S.jogo.id) : [{ id: "", pct: 5, quantidade: 10, dados: 0 }]).map(linhaFaixa).join("")}</div>
+    <div id="j-faixas">${(jogo ? S.faixas.filter((f) => f.jogo_id === jogo.id) : [{ id: "", pct: 5, quantidade: 10, dados: 0 }]).map(linhaFaixa).join("")}</div>
     <div class="linha"><button type="button" id="b-faixa-add">+ Adicionar prêmio</button><span class="dica">Ex.: 20 cupons de 5%, 5 de 10% e 1 de 20%. A animação tem o número para 1 a 20, 25 e 30%; outros valores usam o vídeo sem número.</span></div>
     <div class="linha">${num("j-chance", "Chance de cada jogada ganhar (%)", j.chance_pct, 'min="0" max="100" step="0.5"')}${num("j-min", "Venda mínima (R$) em itens que contam", j.venda_minima, 'min="0" step="1"')}${num("j-val", "Validade do cupom (dias)", j.validade_dias, 'min="1" max="365"')}</div>
     <label>Não recebem desconto e não contam na venda mínima (palavras no nome do produto, separadas por vírgula)<textarea id="j-pal">${esc((j.palavras_excluidas || []).join(", "))}</textarea></label>
     <p class="dica">Cota do dia = cupons que faltam ÷ dias que faltam, para os prêmios saírem ao longo do período. Cupom já ganho mantém as palavras da época.</p>
     <div class="linha"><button class="primario" type="button" id="b-jogo">Salvar campanha</button></div></div>
-    <div class="cartao"><h2>Andamento</h2><p>${S.faixas.filter((f) => S.jogo && f.jogo_id === S.jogo.id).map((f) => `${Number(f.pct)}%: <b>${f.dados}</b> de ${f.quantidade}`).join(" · ") || "Sem prêmios cadastrados"}</p><p>Cupons sorteados: <b>${j.premios_dados}</b> de ${j.premios} · Disponíveis: <b>${cont("disponivel")}</b> · Reservados em pedido: <b>${cont("reservado")}</b> · Usados: <b>${cont("usado")}</b></p></div>`;
+    ${novo ? htmlQr(j) : ""}<div class="cartao"><h2>Andamento</h2><p>${S.faixas.filter((f) => jogo && f.jogo_id === jogo.id).map((f) => `${Number(f.pct)}%: <b>${f.dados}</b> de ${f.quantidade}`).join(" · ") || "Sem prêmios cadastrados"}</p><p>Cupons sorteados: <b>${j.premios_dados}</b> de ${j.premios} · Disponíveis: <b>${cont("disponivel")}</b> · Reservados em pedido: <b>${cont("reservado")}</b> · Usados: <b>${cont("usado")}</b></p></div>`;
+}
+function htmlQr(j) {
+  return `<div class="cartao"><h2>QR code</h2>
+    <label>Número do WhatsApp da farmácia (com DDD, só números)<input type="text" id="q-num" inputmode="numeric" maxlength="15" placeholder="38999999999" value="${esc(S.numero)}"></label>
+    <div class="linha"><button type="button" class="primario" id="b-qr">Gerar QR code</button></div>
+    <p class="dica">O QR abre a conversa com a mensagem pronta “Quero meu ${esc(j.palavra_chave || "brinde")} 🎁”. Imprima e cole no balcão, na sacola ou na vitrine.</p>
+    <div id="qr-area"></div></div>`;
 }
 function htmlRapidas() {
   const SETORES = [["televendas", "Televendas"], ["iqnus", "Iqnus"]];
@@ -298,6 +310,20 @@ document.addEventListener("click", async (ev) => {
       if (error) { b.disabled = false; return toast(error.code === "23505" ? "Já existe um motivo com esse nome." : "Não consegui salvar."); }
       await carregar(); toast("Salvo."); return desenhar();
     }
+    if (b.dataset.jtipo) { S.jogoTipo = b.dataset.jtipo; return desenhar(); }
+    if (b.id === "b-qr") {
+      let num = document.getElementById("q-num").value.replace(/\D/g, ""); if (num.length < 10) return toast("Informe o número com DDD.");
+      if (!num.startsWith("55")) num = "55" + num;
+      const { error: e0 } = await sb.from("wa_config").upsert({ chave: "whatsapp_numero", valor: num, atualizado_em: new Date().toISOString(), atualizado_por: S.eu }, { onConflict: "chave" }); if (e0) throw e0; S.numero = num;
+      const palavra = (document.getElementById("j-chave")?.value || "brinde").trim() || "brinde";
+      const link = `https://wa.me/${num}?text=${encodeURIComponent(`Quero meu ${palavra} 🎁`)}`;
+      const area = document.getElementById("qr-area");
+      area.innerHTML = `<canvas id="qr-canvas"></canvas><p class="dica" style="word-break:break-all">${esc(link)}</p><div class="linha"><button type="button" id="b-qr-baixar">Baixar imagem (PNG)</button></div>`;
+      const QR = (await import("https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm")).default;
+      await QR.toCanvas(document.getElementById("qr-canvas"), link, { width: 360, margin: 3, errorCorrectionLevel: "M" });
+      return;
+    }
+    if (b.id === "b-qr-baixar") { const a = document.createElement("a"); a.download = "qr-farmanutri-brinde.png"; a.href = document.getElementById("qr-canvas").toDataURL("image/png"); a.click(); return; }
     if (b.id === "b-faixa-add") { document.getElementById("j-faixas").insertAdjacentHTML("beforeend", linhaFaixa({ id: "", pct: 10, quantidade: 5, dados: 0 })); return; }
     if (b.dataset.fDel != null) { const l = b.closest("[data-faixa]"); if (l.dataset.faixa !== "novo") (S.remover ||= []).push(Number(l.dataset.faixa)); l.remove(); return; }
     if (b.id === "b-jogo") {
@@ -306,12 +332,12 @@ document.addEventListener("click", async (ev) => {
       const linhas = [...document.querySelectorAll("#j-faixas [data-faixa]")].map((l) => ({ id: l.dataset.faixa, dados: Number(l.dataset.dados), pct: Number(l.querySelector("[data-f-pct]").value), quantidade: parseInt(l.querySelector("[data-f-qtd]").value, 10) }));
       if (!linhas.length) return toast("Cadastre pelo menos um prêmio.");
       if (linhas.some((f) => !Number.isInteger(f.pct) || f.pct < 1 || f.pct > 50 || !(f.quantidade >= f.dados))) return toast("Confira os prêmios: desconto inteiro de 1 a 50 e quantidade não menor que os já sorteados.");
-      const reg = { nome: "Caixa surpresa", ativo: document.getElementById("j-ativo").checked, inicio: v("j-inicio"), fim: v("j-fim"), premios: linhas.reduce((a, f) => a + f.quantidade, 0), pct: Math.max(...linhas.map((f) => f.pct)), chance_pct: Number(v("j-chance")), venda_minima: Number(v("j-min")), validade_dias: parseInt(v("j-val"), 10), palavras_excluidas: pal };
+      const reg = { nome: S.jogoTipo === "novo_cliente" ? "Cliente novo (QR code)" : "Caixa surpresa", tipo: S.jogoTipo || "pos_pedido", palavra_chave: S.jogoTipo === "novo_cliente" ? (document.getElementById("j-chave")?.value || "").trim().toLowerCase() || null : null, ativo: document.getElementById("j-ativo").checked, inicio: v("j-inicio"), fim: v("j-fim"), premios: linhas.reduce((a, f) => a + f.quantidade, 0), pct: Math.max(...linhas.map((f) => f.pct)), chance_pct: Number(v("j-chance")), venda_minima: Number(v("j-min")), validade_dias: parseInt(v("j-val"), 10), palavras_excluidas: pal };
       if (!reg.inicio || !reg.fim || reg.fim < reg.inicio) return toast("Confira as datas de início e fim.");
       if (!(reg.chance_pct >= 0 && reg.chance_pct <= 100) || !(reg.venda_minima >= 0) || !(reg.validade_dias >= 1)) return toast("Confira a chance, a venda mínima e a validade.");
       if (reg.ativo && !confirm("Ativar a campanha? Os clientes passam a receber o jogo depois de cada pedido. Confirme antes com o contador a autorização da promoção.")) return;
       b.disabled = true;
-      let jogoId = S.jogo?.id;
+      let jogoId = jogoAtual()?.id;
       if (jogoId) { const { error } = await sb.from("wa_jogos").update(reg).eq("id", jogoId); if (error) throw error; }
       else { const { data, error } = await sb.from("wa_jogos").insert(reg).select("id").single(); if (error) throw error; jogoId = data.id; }
       for (const id of S.remover || []) { const { error } = await sb.from("wa_jogo_premios").delete().eq("id", id).eq("dados", 0); if (error) throw error; }
