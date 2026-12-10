@@ -219,7 +219,7 @@ function htmlJogo() {
     <label class="linha"><input type="checkbox" id="j-ativo" ${j.ativo ? "checked" : ""}> <b>Campanha ativa</b></label>
     <div class="linha"><label>Início<input type="date" id="j-inicio" value="${esc(j.inicio)}"></label><label>Fim<input type="date" id="j-fim" value="${esc(j.fim)}"></label></div>
     <div class="linha">${num("j-premios", "Quantidade de cupons no período", j.premios, 'min="0"')}${num("j-chance", "Chance de cada jogada ganhar (%)", j.chance_pct, 'min="0" max="100" step="0.5"')}</div>
-    <div class="linha">${num("j-pct", "Desconto do cupom (%)", j.pct, 'min="1" max="50" step="0.5"')}${num("j-min", "Venda mínima (R$) em itens que contam", j.venda_minima, 'min="0" step="1"')}${num("j-val", "Validade do cupom (dias)", j.validade_dias, 'min="1" max="365"')}</div>
+    <div class="linha">${num("j-pct", "Desconto do cupom (%) — a animação tem o número de 1 a 20, 25 e 30", j.pct, 'min="1" max="50" step="1"')}${num("j-min", "Venda mínima (R$) em itens que contam", j.venda_minima, 'min="0" step="1"')}${num("j-val", "Validade do cupom (dias)", j.validade_dias, 'min="1" max="365"')}</div>
     <label>Não recebem desconto e não contam na venda mínima (palavras no nome do produto, separadas por vírgula)<textarea id="j-pal">${esc((j.palavras_excluidas || []).join(", "))}</textarea></label>
     <p class="dica">Cota do dia = cupons que faltam ÷ dias que faltam, para os prêmios saírem ao longo do período. Cupom já ganho mantém as palavras da época.</p>
     <div class="linha"><button class="primario" type="button" id="b-jogo">Salvar campanha</button></div></div>

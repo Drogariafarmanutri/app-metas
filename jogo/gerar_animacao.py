@@ -8,12 +8,11 @@ def fonte(sz, bold=True):
     return ImageFont.load_default()
 import numpy as np
 RAIZ=os.path.join(os.path.dirname(os.path.abspath(__file__)),"..")
-def carregar_logo(alt=190):
-    im=Image.open(os.path.join(RAIZ,"logo-completa.png")).convert("RGB"); a=np.asarray(im).astype(int)
-    alfa=np.clip((a.max(axis=2)-14)*8,0,255).astype("uint8")   # tira o fundo preto
-    r=Image.merge("RGBA",(*im.split(),Image.fromarray(alfa)))
-    return r.resize((int(r.width*alt/r.height),alt), Image.LANCZOS)
-LOGO=carregar_logo(175)
+def carregar_logo(alt=175):
+    im=Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)),"logo-animacao.png")).convert("RGBA")
+    im=im.crop(im.getchannel("A").getbbox())          # tira a margem transparente
+    return im.resize((int(im.width*alt/im.height),alt), Image.LANCZOS)
+LOGO=carregar_logo(180)
 def logo_giro(angulo, t):
     c=abs(math.cos(angulo)); w=max(3,int(LOGO.width*c)); l=LOGO.resize((w,LOGO.height), Image.BILINEAR)
     # brilho que varre o logo (faixa branca diagonal limitada ao desenho)
@@ -69,7 +68,7 @@ def estrela(d, x, y, r, cor):
     d.polygon(pts, fill=cor)
 random.seed(7)
 conf=[(random.uniform(-1,1), random.uniform(1.4,3.2), random.choice([OURO,ROSA,AZUL,CREME,VERM]), random.uniform(0,6.28), random.randint(5,10)) for _ in range(70)]
-def gerar(nome, ganhou):
+def gerar(nome, ganhou, linha1="Você ganhou desconto", linha2="na próxima compra!"):
     dest=f"fr_{nome}"; shutil.rmtree(dest, ignore_errors=True); os.makedirs(dest)
     total=int(FPS*(5.6 if ganhou else 4.2))
     for f in range(total):
@@ -107,7 +106,7 @@ def gerar(nome, ganhou):
                 p=ease((t-1.9)/0.5)
                 if p>0:
                     s="PRÊMIO!"; texto_central(d,s,16-int((1-p)*20),F_G,CREME)
-                    texto_central(d,"Você ganhou desconto!",398,F_M,OURO)
+                    texto_central(d,linha1,386,fonte(29),OURO); texto_central(d,linha2,420,fonte(29),OURO)
             else:
                 # fumacinha e carinha triste
                 fum=Image.new("RGBA",(W,H),(0,0,0,0)); fd=ImageDraw.Draw(fum)
@@ -119,9 +118,15 @@ def gerar(nome, ganhou):
                 texto_central(d,"Vazia desta vez",60,F_G if False else fonte(44),CREME)
                 texto_central(d,"Toda compra dá nova chance!",400,F_P,OURO)
         # marca
-        texto_central(d,"FARMANUTRI",448,F_P,CREME,False) if t>=1.2 or True else None
+        texto_central(d,"FARMANUTRI",448,F_P,CREME,False) if not ganhou else None if t>=1.2 or True else None
         img.convert("RGB").save(f"{dest}/f{f:04d}.png")
     out=f"{nome}.mp4"
     subprocess.run(["ffmpeg","-y","-loglevel","error","-framerate",str(FPS),"-i",f"{dest}/f%04d.png","-vf","format=yuv420p","-c:v","libx264","-profile:v","baseline","-level","3.0","-crf","30","-preset","slow","-movflags","+faststart","-an",out],check=True)
+    shutil.rmtree(dest, ignore_errors=True)
     print(out, os.path.getsize(out)//1024,"KB")
-gerar("ganhou",True); gerar("vazia",False)
+import sys
+if len(sys.argv)>1:   # python gerar_animacao.py 5 10 ...  -> ganhou-5.mp4, ganhou-10.mp4 (desconto de X%)
+    for x in sys.argv[1:]:
+        gerar(f"ganhou-{x}", True, f"Você ganhou desconto de {x}%", "na próxima compra!")
+else:
+    gerar("ganhou",True); gerar("vazia",False)
