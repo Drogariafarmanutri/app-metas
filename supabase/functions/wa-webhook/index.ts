@@ -574,7 +574,10 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   const idJogo = idDoInterativo(m);
   if (idJogo && idJogo.startsWith("jogo:")) {
     const r = await jogarCaixa(conversa.id, numeroId, telefone, idJogo);
-    if (r?.novo && conversa.status === "bot") await menuInicial(conversa.id, numeroId, telefone); // cliente novo: depois da caixa já aparece o menu para comprar
+    if (r?.novo && conversa.status === "bot") { // cliente novo: depois da caixa aparece o menu para comprar
+      await new Promise((ok) => setTimeout(ok, 7000)); // o vídeo (≈5 s) é baixado pelo WhatsApp depois do texto: espera acabar para o menu não chegar antes
+      await menuInicial(conversa.id, numeroId, telefone);
+    }
     return;
   }
   // Cliente novo vindo do QR: abre o jogo mesmo que já exista conversa aberta (só com a palavra-chave se a conversa não for nova)
