@@ -113,6 +113,14 @@ function consultaDoTexto(t: string): string {
   const n = normalizar(t).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   return n.split(" ").filter((w) => w && !PARADAS.has(w)).join(" ");
 }
+// Marca conhecida -> princípio ativo (o catálogo muitas vezes só tem o genérico). Só é usado quando o nome pedido não acha nada.
+const SINONIMOS: Record<string, string> = { viagra: "sildenafila", cialis: "tadalafila", tylenol: "paracetamol", novalgina: "dipirona", aspirina: "acido acetilsalicilico" };
+async function buscarComSinonimo(q: string): Promise<{ prods: Produto[] | null; usou?: string }> {
+  const r = await buscarProdutos(q);
+  const alt = SINONIMOS[q];
+  if (r && !r.length && alt) { const r2 = await buscarProdutos(alt); if (r2?.length) return { prods: r2, usou: alt }; }
+  return { prods: r };
+}
 // Vários produtos numa mesma frase ("dipirona e paracetamol", "ibuprofeno, soro e fralda"): separa em consultas individuais.
 export function dividirConsulta(bruto: string): string[] {
   const n = normalizar(bruto).replace(/[?!.]+/g, " ");
@@ -417,25 +425,30 @@ async function mostrarProdutos(conversaId: number, numeroId: string, telefone: s
 
 async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string, ctx: Contexto, bruto?: string) {
   await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
-  let prods = await buscarProdutos(consulta);
+  const { prods: p0, usou } = await buscarComSinonimo(consulta);
+  let prods = p0;
+  const notas: string[] = [];
   if (prods === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
+  if (usou) notas.push(`Não temos “${consulta}” com esse nome, mas temos o mesmo princípio ativo: *${usou}*.`);
   if (!prods.length && bruto) { // nada com a frase inteira: talvez o cliente pediu mais de um produto
     const partes = dividirConsulta(bruto);
     if (partes.length >= 2) {
       const juntos: Produto[] = [], faltou: string[] = [];
       for (const q of partes) {
-        const r = await buscarProdutos(q);
+        const { prods: r, usou: u } = await buscarComSinonimo(q);
         if (r === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
         if (!r.length) { faltou.push(q); continue; }
+        if (u) notas.push(`Não temos “${q}” com esse nome, mas temos o mesmo princípio ativo: *${u}*.`);
         for (const p of r.slice(0, 3)) if (!juntos.some((x) => x.id === p.id)) juntos.push(p);
       }
       if (juntos.length) {
-        if (faltou.length) await enviarTexto(conversaId, numeroId, telefone, `Não encontrei: ${faltou.join(", ")}. Confira o nome ou digite o código de barras.`);
+        if (faltou.length) notas.push(`⚠️ *Não encontrei:* ${faltou.join(", ")}. Confira o nome ou digite o código de barras.`);
         prods = juntos.slice(0, 10);
       }
     }
   }
   await mostrarProdutos(conversaId, numeroId, telefone, textos, prods, ctx);
+  for (const nota of notas) await enviarTexto(conversaId, numeroId, telefone, nota); // avisos por último, para o cliente não perder
 }
 
 // Cliente tocou num produto da lista.
