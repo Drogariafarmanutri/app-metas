@@ -59,6 +59,10 @@ function toast(t) { const e = document.createElement("div"); e.className = "toas
 
 // Mensagens que o robô envia (a chave é a mesma usada pelo robô). Sem texto salvo, vale o texto padrão do robô.
 const MENSAGENS = [
+  ["Estoque por loja (consulta de preço)", [
+    ["estoque_lojas", "Linha de disponibilidade", "{lojas}"],
+    ["loja_1", "Nome da loja 1", ""], ["loja_3", "Nome da loja 3", ""], ["loja_4", "Nome da loja 4", ""], ["loja_6", "Nome da loja 6", ""],
+  ]],
   ["Lembrete para quem sumiu", [
     ["recuperacao_mensagem", "Lembrete (enviado uma vez)", ""],
   ]],

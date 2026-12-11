@@ -108,7 +108,7 @@ function consultaDoTexto(t: string): string {
   return n.split(" ").filter((w) => w && !PARADAS.has(w)).join(" ");
 }
 type Linha = { product_id: number; shop_id: number; titulo: string; preco: number | null; preco_promo: number | null; estoque: number | null; receita: boolean };
-type Produto = { id: number; titulo: string; preco: number | null; promo: number | null; estoque: number; receita: boolean };
+type Produto = { id: number; titulo: string; preco: number | null; promo: number | null; estoque: number; receita: boolean; lojas: number[] };
 function agrupar(linhas: Linha[]): Produto[] {
   const m = new Map<number, Linha[]>();
   for (const l of linhas) { const a = m.get(l.product_id); if (a) a.push(l); else m.set(l.product_id, [l]); }
@@ -117,7 +117,8 @@ function agrupar(linhas: Linha[]): Produto[] {
     const ref = ls.find((l) => l.shop_id === 1) ?? ls[0];
     const promo = ref.preco_promo != null && ref.preco != null && ref.preco_promo > 0 && ref.preco_promo < ref.preco ? Number(ref.preco_promo) : null;
     out.push({ id, titulo: ref.titulo, preco: ref.preco != null ? Number(ref.preco) : null, promo,
-      estoque: ls.reduce((a, l) => a + Math.max(0, Number(l.estoque) || 0), 0), receita: !!ref.receita });
+      estoque: ls.reduce((a, l) => a + Math.max(0, Number(l.estoque) || 0), 0), receita: !!ref.receita,
+      lojas: ls.filter((l) => Number(l.estoque) > 0).map((l) => l.shop_id).sort((a, b) => a - b) });
   }
   // com estoque primeiro (maior estoque total), depois os sem estoque
   return out.sort((a, b) => Number(b.estoque > 0) - Number(a.estoque > 0) || b.estoque - a.estoque || a.titulo.localeCompare(b.titulo, "pt-BR"));
@@ -128,9 +129,17 @@ function itemTexto(p: Produto): string {
   const disp = p.estoque > 0 ? "✅ disponível" : "⛔ sem estoque no momento";
   return `*${p.titulo}* (cód. ${p.id})\n${preco} · ${disp}${p.receita ? "\n⚠️ Venda mediante apresentação de receita." : ""}`;
 }
+// Em quais lojas há o produto (só quando é um produto único): "📍 Temos na Matriz e no Maracanã." Os nomes podem ser editados em wa_textos (loja_1, loja_3...).
+const NOMES_LOJAS: Record<number, string> = { 1: "Matriz", 3: "Maracanã", 4: "Interlagos", 6: "UPA (São Geraldo)" };
+function lojasLinha(p: Produto, t: Record<string, string>): string {
+  if (t.estoque_lojas_ativo === "nao" || p.estoque <= 0 || !p.lojas.length) return "";
+  const nomes = p.lojas.map((id) => (t[`loja_${id}`] || NOMES_LOJAS[id] || `Loja ${id}`).trim());
+  const lista = nomes.length > 1 ? nomes.slice(0, -1).join(", ") + " e " + nomes[nomes.length - 1] : nomes[0];
+  return "\n" + (t.estoque_lojas || "📍 Disponível em: {lojas}").replace(/\{lojas\}/g, lista);
+}
 function montarRespostaPreco(prods: Produto[], t: Record<string, string>): { texto: string; fotoId: number | null } {
   if (!prods.length) return { texto: t.preco_nao_achou, fotoId: null };
-  if (prods.length === 1) return { texto: itemTexto(prods[0]) + "\n\n" + t.preco_rodape_unico, fotoId: prods[0].id };
+  if (prods.length === 1) return { texto: itemTexto(prods[0]) + lojasLinha(prods[0], t) + "\n\n" + t.preco_rodape_unico, fotoId: prods[0].id };
   const lista = prods.slice(0, 5).map(itemTexto).join("\n\n");
   const mais = prods.length > 5 ? "\n\nHá mais produtos parecidos: digite mais detalhes (marca ou dosagem) para refinar." : "";
   const cab = prods.length > 5 ? "Encontrei vários produtos, estes são os principais:" : `Encontrei ${prods.length} produtos:`;
@@ -211,7 +220,7 @@ function interativoPreco(prods: Produto[], t: Record<string, string>): Interativ
   if (prods.length === 1) {
     const p = prods[0];
     const pode = p.estoque > 0 && precoDoCarrinho(p) != null;
-    return { corpo: itemTexto(p) + "\n\n" + t.preco_unico_rodape_btn,
+    return { corpo: itemTexto(p) + lojasLinha(p, t) + "\n\n" + t.preco_unico_rodape_btn,
       botoes: pode ? [{ id: `add:${p.id}`, title: "🛒 Adicionar" }, B.carrinho, B.menu] : [B.carrinho, B.menu, B.atendente] };
   }
   const cab = prods.length > 10 ? "Encontrei vários produtos, estes são os principais:" : `Encontrei ${prods.length} produtos:`;
