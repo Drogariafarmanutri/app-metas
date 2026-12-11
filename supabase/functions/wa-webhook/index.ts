@@ -14,6 +14,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const TEXTOS_PADRAO: Record<string, string> = {
   habituais_texto: "Enquanto chamamos um atendente, olha só o que você costuma levar com a gente. 😉 Se estiver precisando repor algo, toque no item e eu já coloco no seu pedido. 💚",
   pedido_formulario: "Para agilizar, preencha o formulário rápido com a forma de entrega e o pagamento. É só tocar no botão abaixo. 💚",
+  audio_entendi: "🎤 Entendi: “{texto}”",
   vip_link: "Que ótimo! 🎉 Aqui está o link do nosso *Grupo VIP de ofertas*:\n{link}\nTe esperamos lá! 💚",
   vip_nao: "Tudo bem! Se mudar de ideia, é só pedir o link do *Grupo VIP* por aqui. 💚",
   avaliacao_obrigado: "Obrigado pela sua avaliação! 💚 Ficamos felizes em atender você.",
@@ -21,13 +22,13 @@ const TEXTOS_PADRAO: Record<string, string> = {
   avaliacao_baixa: "Sentimos muito que a experiência não tenha sido boa. 😔 Já chamei uma pessoa da nossa equipe para falar com você e resolver. Se quiser, pode contar o que aconteceu por aqui.",
   abre: "08:00", fecha: "21:30",
   saudacao: "Olá {nome}! Aqui é a Farmanutri. Como posso te ajudar hoje?",
-  menu: "Digite o número da opção:\n1 Consultar preço com Robô (você digita o nome do produto)\n2 Falar com um atendente",
+  menu: "Digite o número da opção:\n1 Consultar preço com Robô (digite ou mande um áudio com o nome do produto)\n2 Falar com um atendente",
   prazo_entrega: "Nosso prazo de entrega é de 50 a 60 minutos. Para a taxa do seu endereço, digite 5.",
   lojas: "Atendemos das {abre} às {fecha}.",
   transfere: "Estou te transferindo para a equipe responsável.",
   fora_horario: "Estamos fora do horário ({abre} às {fecha}). Respondemos assim que abrirmos.",
   invalida: "Não entendi. Digite 1 para consultar preço ou 2 para falar com um atendente.",
-  preco_pergunta: "Qual produto você procura?\nDigite o *nome* (ex.: dipirona 1g) ou o *código de barras*.\n\nPara voltar ao início digite *menu*; para falar com uma pessoa, *atendente*.",
+  preco_pergunta: "Qual produto você procura?\nDigite ou mande um *áudio* com o *nome* (ex.: dipirona 1g), ou digite o *código de barras*.\n\nPara voltar ao início digite *menu*; para falar com uma pessoa, *atendente*.",
   preco_nao_achou: "Não encontrei esse produto. Confira o nome ou digite o código de barras.\n\nPara falar com uma pessoa digite *atendente*; para voltar ao início, *menu*.",
   preco_rodape: "Para ver a *foto*, digite o *código* do produto (ex.: 54166). Para pôr no carrinho: *add código* (ex.: add 54166). Veja seus itens com *carrinho*. Outro produto? É só digitar o nome. *menu* volta ao início.",
   preco_rodape_unico: "Para pôr no carrinho digite *add* (ou *add 2* para 2 unidades). *carrinho* mostra seus itens e *finalizar* envia o pedido ao atendente. Outro produto? É só digitar o nome. *menu* volta ao início.",
@@ -37,7 +38,7 @@ const TEXTOS_PADRAO: Record<string, string> = {
   carrinho_ajuda: "Para pôr um produto no carrinho, primeiro consulte o produto e depois digite *add* (ou *add código*, ex.: add 54166; *add 54166 2* para 2 unidades).",
   menu_corpo: "Como posso te ajudar? Toque em uma opção abaixo. 💚",
   invalida_btn: "Não entendi. 🤔 Toque em uma das opções abaixo.",
-  preco_pergunta_btn: "Qual produto você procura? Digite o *nome* (ex.: dipirona 1g) ou o *código de barras*.",
+  preco_pergunta_btn: "Qual produto você procura? Digite ou mande um *áudio* com o *nome* (ex.: dipirona 1g), ou digite o *código de barras*.",
   preco_nao_achou_btn: "Não encontrei esse produto. 🤔 Confira o nome ou digite o *código de barras*, ou escolha uma opção abaixo.",
   preco_unico_rodape_btn: "Outro produto? É só digitar o nome.",
   preco_lista_rodape: "Toque em *Ver produtos* para ver a foto e adicionar ao carrinho. Outro produto? É só digitar o nome.",
@@ -982,6 +983,10 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   try {
     // Áudio já transcrito: o robô trata como se o cliente tivesse digitado (a mensagem guardada continua sendo o áudio).
     const mt = m.type === "audio" && m.transcricao ? { ...m, type: "text", text: { body: m.transcricao } } : m;
+    if (mt !== m && conversa.status === "bot" && conversa.etapa !== "novo") { // mostra o que foi entendido, para o cliente conferir
+      const tx = await carregarTextos();
+      await enviarTexto(conversa.id, numeroId, telefone, preencher(tx.audio_entendi, { texto: String(m.transcricao).slice(0, 300) }));
+    }
     await triagem(conversa, numeroId, telefone, nome, mt);
   } catch (e) {
     console.error("triagem erro", e);
