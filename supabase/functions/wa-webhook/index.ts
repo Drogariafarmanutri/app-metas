@@ -433,9 +433,9 @@ async function responderPreco(conversaId: number, numeroId: string, telefone: st
   await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
   const { prods: p0, usou } = await buscarComSinonimo(consulta);
   let prods = p0;
-  const notas: string[] = [];
+  const antes: string[] = [], notas: string[] = []; // antes = aviso de genérico/similar (vai antes da lista); notas = "não encontrei" (vai por último)
   if (prods === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
-  if (usou) notas.push(`Não temos “${consulta}” com esse nome, mas temos genérico/similar com o mesmo princípio ativo (*${usou}*):`);
+  if (usou) antes.push(`Não temos “${consulta}” com esse nome, mas temos genérico/similar com o mesmo princípio ativo (*${usou}*):`);
   if (!prods.length && bruto) { // nada com a frase inteira: talvez o cliente pediu mais de um produto
     const partes = dividirConsulta(bruto);
     if (partes.length >= 2) {
@@ -444,7 +444,7 @@ async function responderPreco(conversaId: number, numeroId: string, telefone: st
         const { prods: r, usou: u } = await buscarComSinonimo(q);
         if (r === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
         if (!r.length) { faltou.push(q); continue; }
-        if (u) notas.push(`Não temos “${q}” com esse nome, mas temos genérico/similar com o mesmo princípio ativo (*${u}*):`);
+        if (u) antes.push(`Não temos “${q}” com esse nome, mas temos genérico/similar com o mesmo princípio ativo (*${u}*):`);
         for (const p of r.slice(0, 3)) if (!juntos.some((x) => x.id === p.id)) juntos.push(p);
       }
       if (juntos.length) {
@@ -456,6 +456,7 @@ async function responderPreco(conversaId: number, numeroId: string, telefone: st
   if (!prods.length && semResultado && (bruto ?? "").length >= 90) { // frase longa (conversa solta/áudio) e nada de produto: chama uma pessoa
     await enviarTexto(conversaId, numeroId, telefone, textos.pedido_longo); await semResultado(); return;
   }
+  for (const a of antes) await enviarTexto(conversaId, numeroId, telefone, a);
   await mostrarProdutos(conversaId, numeroId, telefone, textos, prods, ctx);
   for (const nota of notas) await enviarTexto(conversaId, numeroId, telefone, nota); // avisos por último, para o cliente não perder
 }
