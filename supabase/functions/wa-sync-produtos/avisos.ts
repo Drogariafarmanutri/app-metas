@@ -3,6 +3,7 @@
 export const TEXTOS: Record<string, string> = {
   pedido_separacao: "✅ Seu pedido foi enviado para o setor de separação! Assim que o cupom for finalizado no caixa, avisamos por aqui. 💚",
   pedido_saiu_entrega: "🛵 Seu pedido já foi finalizado e está com o entregador, saindo para a entrega! Obrigado por comprar na Farmanutri. 💚",
+  vip_convite: "🎟️ Quer receber as *ofertas diárias* da Farmanutri em primeira mão? Temos um *Grupo VIP* no WhatsApp só com promoções. É só tocar em *Quero entrar* que eu envio o link. 💚",
   pedido_pronto_retirada: "✅ Seu pedido foi finalizado e está pronto para retirada na loja. Obrigado por comprar na Farmanutri. 💚",
 };
 const JANELA_MS = (24 * 60 - 5) * 60 * 1000; // o WhatsApp só aceita texto livre até 24 h depois da última mensagem do cliente
@@ -62,6 +63,7 @@ export async function pedidoFaturado(db: any, pedidoId: number, waToken: string,
   const { data: ped } = await db.from("wa_pedidos").select("conversa_id").eq("id", pedidoId).maybeSingle();
   if (!ped) return;
   const r = await enviarAviso(db, pedidoId, "saida", waToken, chamar);
+  if (r?.ok) { try { await convidarGrupoVip(db, pedidoId, waToken, chamar); } catch (e) { console.error("convite do grupo vip", String(e)); } }
   await db.from("wa_conversas").update({ status: "fechada", vendedor_id: null }).eq("id", ped.conversa_id).neq("status", "fechada");
   return r;
 }
@@ -87,5 +89,33 @@ export async function convidarJogo(db: any, pedidoId: number, waToken: string, c
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { console.error("convite do jogo falhou", r.status, JSON.stringify(j)); await db.from("wa_jogadas").delete().eq("id", jog.id); return { ok: false, motivo: `meta_${r.status}` }; }
   await db.from("wa_mensagens").insert({ conversa_id: conv.id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "text", texto: texto + "\n\n▫ Botões: 📦 Caixa 1 · 📦 Caixa 2 · 📦 Caixa 3", status_envio: "sent" });
+  return { ok: true };
+}
+
+// Convite para o grupo VIP de ofertas: vai logo depois do aviso de saída/retirada, uma vez por pedido, só para quem ainda não entrou e recusou menos que o limite.
+export async function convidarGrupoVip(db: any, pedidoId: number, waToken: string, chamar: typeof fetch = fetch): Promise<{ ok: boolean; motivo?: string }> {
+  const { data: cfgs } = await db.from("wa_config").select("chave,valor").in("chave", ["grupo_vip_ativo", "grupo_vip_link", "grupo_vip_max_recusas"]);
+  const cfg: Record<string, string> = Object.fromEntries((cfgs ?? []).map((c: any) => [c.chave, String(c.valor ?? "")]));
+  if (cfg.grupo_vip_ativo === "nao" || !/^https:\/\/\S+$/.test(cfg.grupo_vip_link ?? "")) return { ok: false, motivo: "desligado" };
+  const { data: ped } = await db.from("wa_pedidos").select("id,conversa_id").eq("id", pedidoId).maybeSingle();
+  if (!ped) return { ok: false, motivo: "pedido_nao_encontrado" };
+  const { data: conv } = await db.from("wa_conversas").select("id,numero_id,ultima_msg_cliente_em,contato_id,wa_contatos(id,telefone,grupo_vip_entrou_em,grupo_vip_recusas)").eq("id", ped.conversa_id).maybeSingle();
+  const ct = conv?.wa_contatos;
+  if (!conv || !ct?.telefone) return { ok: false, motivo: "conversa_nao_encontrada" };
+  if (ct.grupo_vip_entrou_em) return { ok: false, motivo: "ja_entrou" };
+  if ((ct.grupo_vip_recusas ?? 0) >= (Number(cfg.grupo_vip_max_recusas) || 3)) return { ok: false, motivo: "recusou_demais" };
+  if (!conv.ultima_msg_cliente_em || Date.now() - Date.parse(conv.ultima_msg_cliente_em) > JANELA_MS) return { ok: false, motivo: "janela_24h" };
+  if (!waToken) return { ok: false, motivo: "sem_token" };
+  const { data: pegou } = await db.from("wa_pedidos").update({ convidou_vip_em: new Date().toISOString() }).eq("id", pedidoId).is("convidou_vip_em", null).select("id");
+  if (!pegou?.length) return { ok: false, motivo: "ja_convidado" };
+  const texto = await textoDoAviso(db, "vip_convite");
+  const r = await chamar(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(ct.telefone), type: "interactive", interactive: { type: "button", body: { text: texto.slice(0, 1024) },
+      action: { buttons: [{ type: "reply", reply: { id: "vip:sim", title: "✅ Quero entrar" } }, { type: "reply", reply: { id: "vip:nao", title: "Agora não" } }] } } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("convite vip falhou", r.status, JSON.stringify(j).slice(0, 200)); await db.from("wa_pedidos").update({ convidou_vip_em: null }).eq("id", pedidoId); return { ok: false, motivo: `meta_${r.status}` }; }
+  await db.from("wa_mensagens").insert({ conversa_id: conv.id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "text", texto: texto + "\n\n▫ Botões: ✅ Quero entrar · Agora não", status_envio: "sent" });
   return { ok: true };
 }
