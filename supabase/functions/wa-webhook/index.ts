@@ -14,6 +14,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 const TEXTOS_PADRAO: Record<string, string> = {
   habituais_texto: "Enquanto chamamos um atendente, olha só o que você costuma levar com a gente. 😉 Se estiver precisando repor algo, toque no item e eu já coloco no seu pedido. 💚",
   pedido_formulario: "Para agilizar, preencha o formulário rápido com a forma de entrega e o pagamento. É só tocar no botão abaixo. 💚",
+  pedido_longo: "Não consegui identificar um produto nessa mensagem, então vou chamar um atendente para te ajudar. 💚",
   audio_entendi: "🎤 Entendi: “{texto}”",
   vip_link: "Que ótimo! 🎉 Aqui está o link do nosso *Grupo VIP de ofertas*:\n{link}\nTe esperamos lá! 💚",
   vip_nao: "Tudo bem! Se mudar de ideia, é só pedir o link do *Grupo VIP* por aqui. 💚",
@@ -113,13 +114,18 @@ function consultaDoTexto(t: string): string {
   const n = normalizar(t).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   return n.split(" ").filter((w) => w && !PARADAS.has(w)).join(" ");
 }
-// Marca conhecida -> princípio ativo (o catálogo muitas vezes só tem o genérico). Só é usado quando o nome pedido não acha nada.
-const SINONIMOS: Record<string, string> = { viagra: "sildenafila", cialis: "tadalafila", tylenol: "paracetamol", novalgina: "dipirona", aspirina: "acido acetilsalicilico" };
+// Marca conhecida -> princípio ativo (tabela wa_sinonimos, editável na configuração). Só entra em ação quando o nome pedido não acha nada.
 async function buscarComSinonimo(q: string): Promise<{ prods: Produto[] | null; usou?: string }> {
   const r = await buscarProdutos(q);
-  const alt = SINONIMOS[q];
-  if (r && !r.length && alt) { const r2 = await buscarProdutos(alt); if (r2?.length) return { prods: r2, usou: alt }; }
-  return { prods: r };
+  if (!r || r.length) return { prods: r };
+  const palavras = q.split(" ").filter(Boolean);
+  const { data: sin } = await db.from("wa_sinonimos").select("marca,ativo").in("marca", palavras);
+  const achou = (sin ?? [])[0] as { marca: string; ativo: string } | undefined;
+  if (!achou) return { prods: r };
+  const nova = palavras.map((w) => (w === achou.marca ? achou.ativo : w)).join(" "); // "viagra 50mg" -> "sildenafila 50mg"
+  let r2 = await buscarProdutos(nova);
+  if (r2 && !r2.length && nova !== achou.ativo) r2 = await buscarProdutos(achou.ativo); // sem a dosagem pedida, mostra as outras do mesmo ativo
+  return r2?.length ? { prods: r2, usou: achou.ativo } : { prods: r };
 }
 // Vários produtos numa mesma frase ("dipirona e paracetamol", "ibuprofeno, soro e fralda"): separa em consultas individuais.
 export function dividirConsulta(bruto: string): string[] {
@@ -423,13 +429,13 @@ async function mostrarProdutos(conversaId: number, numeroId: string, telefone: s
   }, r.fotoId);
 }
 
-async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string, ctx: Contexto, bruto?: string) {
+async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string, ctx: Contexto, bruto?: string, semResultado?: () => Promise<void>) {
   await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
   const { prods: p0, usou } = await buscarComSinonimo(consulta);
   let prods = p0;
   const notas: string[] = [];
   if (prods === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
-  if (usou) notas.push(`Não temos “${consulta}” com esse nome, mas temos o mesmo princípio ativo: *${usou}*.`);
+  if (usou) notas.push(`Não temos “${consulta}” com esse nome, mas temos genérico/similar com o mesmo princípio ativo (*${usou}*):`);
   if (!prods.length && bruto) { // nada com a frase inteira: talvez o cliente pediu mais de um produto
     const partes = dividirConsulta(bruto);
     if (partes.length >= 2) {
@@ -438,7 +444,7 @@ async function responderPreco(conversaId: number, numeroId: string, telefone: st
         const { prods: r, usou: u } = await buscarComSinonimo(q);
         if (r === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
         if (!r.length) { faltou.push(q); continue; }
-        if (u) notas.push(`Não temos “${q}” com esse nome, mas temos o mesmo princípio ativo: *${u}*.`);
+        if (u) notas.push(`Não temos “${q}” com esse nome, mas temos genérico/similar com o mesmo princípio ativo (*${u}*):`);
         for (const p of r.slice(0, 3)) if (!juntos.some((x) => x.id === p.id)) juntos.push(p);
       }
       if (juntos.length) {
@@ -446,6 +452,9 @@ async function responderPreco(conversaId: number, numeroId: string, telefone: st
         prods = juntos.slice(0, 10);
       }
     }
+  }
+  if (!prods.length && semResultado && (bruto ?? "").length >= 90) { // frase longa (conversa solta/áudio) e nada de produto: chama uma pessoa
+    await enviarTexto(conversaId, numeroId, telefone, textos.pedido_longo); await semResultado(); return;
   }
   await mostrarProdutos(conversaId, numeroId, telefone, textos, prods, ctx);
   for (const nota of notas) await enviarTexto(conversaId, numeroId, telefone, nota); // avisos por último, para o cliente não perder
@@ -914,7 +923,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   if (conversa.etapa === "preco" && !/^\s*[1-5]\s*$/.test(t ?? "") && !/\b(atendente|humano|vendedor|pessoa)\b/i.test(t ?? "")) {
     const q = consultaDoTexto(t ?? "");
     if (q.length < 2) await comBotoes({ corpo: textos.preco_pergunta_btn, botoes: [B.menu, B.atendente] }, textos.preco_pergunta);
-    else await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx, t ?? "");
+    else await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx, t ?? "", passarParaPessoa);
     return;
   }
 
@@ -922,7 +931,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     case "1": {
       // Se o cliente já escreveu o produto junto ("1 dipirona", "quanto custa dipirona"), responde direto.
       const q = consultaDoTexto((t ?? "").replace(/^\s*1\b/, ""));
-      if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx, (t ?? "").replace(/^\s*1\b/, ""));
+      if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx, (t ?? "").replace(/^\s*1\b/, ""), passarParaPessoa);
       else {
         await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversa.id);
         await comBotoes({ corpo: textos.preco_pergunta_btn, botoes: [B.menu, B.atendente] }, textos.preco_pergunta);
