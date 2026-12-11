@@ -198,11 +198,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : htmlRapidas()}</main>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -287,6 +287,46 @@ function htmlVip() {
       <p class="dica">Os textos ficam na aba "Mensagens do robô", no bloco "Grupo VIP de ofertas".</p></div>
     <div class="cartao"><h2>Resultado</h2><p><b>${v.entraram}</b> clientes pediram o link · <b>${v.recusaram}</b> recusaram o convite.</p></div>`;
 }
+// ----- painel de números -----
+async function carregarPainel() {
+  const dias = S.pdias || 7, agora = new Date();
+  const inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (dias - 1)); // meia-noite local
+  const fim = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
+  S.painel = null; S.painelErro = "";
+  const { data, error } = await sb.rpc("wa_painel", { desde: inicio.toISOString(), ate: fim.toISOString() });
+  if (S.aba !== "pai" || (S.pdias || 7) !== dias) return; // o usuário já mudou de tela/período
+  if (error) S.painelErro = "Não consegui carregar os números: " + error.message; else S.painel = data;
+  desenhar();
+}
+function htmlPainel() {
+  const dias = S.pdias || 7, P = S.painel;
+  const seletor = `<div class="linha">${[[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]].map(([d, n]) => `<button type="button" class="${dias === d ? "primario" : "sec"}" data-pdias="${d}">${n}</button>`).join("")}</div>`;
+  if (S.painelErro) return `<div class="cartao">${seletor}<p class="erro">${esc(S.painelErro)}</p></div>`;
+  if (!P) return `<div class="cartao">${seletor}<p class="dica">Carregando…</p></div>`;
+  const n = (x) => Number(x || 0).toLocaleString("pt-BR");
+  const brl = (x) => "R$ " + Number(x || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "—");
+  const kpi = (v, rot, sub) => `<div style="flex:1 1 140px;background:var(--gelo);border-radius:12px;padding:10px"><div style="font-size:24px;font-weight:700;color:var(--azul-escuro)">${v}</div><div style="font-size:13px">${esc(rot)}</div>${sub ? `<div class="dica">${sub}</div>` : ""}</div>`;
+  const barras = (lista, rot, val) => { const mx = Math.max(1, ...lista.map(val)); return `<div style="display:flex;align-items:flex-end;gap:3px;height:90px">${lista.map((x) => `<div title="${esc(rot(x))}: ${val(x)}" style="flex:1;min-width:6px;background:var(--azul-escuro,#0b4f6c);border-radius:3px 3px 0 0;height:${Math.max(3, Math.round((val(x) / mx) * 100))}%"></div>`).join("")}</div>`; };
+  const ped = P.pedidos || {}, av = P.avaliacoes || {}, jg = P.jogo || {}, vp = P.vip || {};
+  const dia = (d) => d.split("-").reverse().slice(0, 2).join("/");
+  const hrs = Array.from({ length: 24 }, (_, h) => ({ h, n: (P.por_hora.find((x) => x.h === h) || {}).n || 0 }));
+  return `<div class="cartao"><h2>Números do atendimento</h2>${seletor}
+      <div class="linha">${kpi(n(P.conversas), "conversas iniciadas", `${n(P.clientes_novos)} clientes novos`)}${kpi(n(P.msgs_recebidas), "mensagens dos clientes", `robô: ${n(P.msgs_robo)} · vendedores: ${n(P.msgs_vendedor)}`)}
+      ${kpi(pct(P.conversas - P.encaminhadas, P.conversas), "resolvidas só pelo robô", `${n(P.encaminhadas)} foram para atendente`)}${kpi(P.resposta_mediana_min == null ? "—" : P.resposta_mediana_min + " min", "1ª resposta do vendedor", "mediana, a partir da 1ª mensagem do cliente")}</div>
+      ${P.sem_resposta_pessoa > 0 ? `<p class="dica">⚠️ ${n(P.sem_resposta_pessoa)} conversa(s) foram para a fila e ficaram sem nenhuma resposta de vendedor.</p>` : ""}
+      ${P.por_dia.length > 1 ? `<h3 style="font-size:13px">Conversas por dia</h3>${barras(P.por_dia, (x) => dia(x.dia), (x) => x.n)}<p class="dica">${dia(P.por_dia[0].dia)} → ${dia(P.por_dia[P.por_dia.length - 1].dia)}</p>` : ""}
+      <h3 style="font-size:13px">Mensagens dos clientes por hora do dia</h3>${barras(hrs, (x) => x.h + "h", (x) => x.n)}<p class="dica">0h → 23h</p></div>
+    <div class="cartao"><h2>Pedidos feitos pelo WhatsApp</h2>
+      <div class="linha">${kpi(n(ped.enviados), "pedidos enviados ao Automatiza", `${n(ped.entrega)} entrega · ${n(ped.retirada)} retirada`)}${kpi(brl(ped.valor), "valor dos pedidos", ped.enviados ? "ticket médio " + brl(ped.valor / ped.enviados) : "")}
+      ${kpi(pct(ped.enviados, P.conversas), "conversas viraram pedido", `${n(ped.cancelados)} cancelados · ${n(ped.com_erro)} com erro · ${n(ped.em_aberto)} em aberto`)}</div>
+      <p class="dica">Pagamento: PIX ${n(ped.pix)} · Cartão ${n(ped.cartao)} · Dinheiro ${n(ped.dinheiro)}</p>
+      ${P.top_produtos.length ? `<h3 style="font-size:13px">Mais pedidos</h3><p>${P.top_produtos.map((x) => `${esc(x.nome)} <b>(${n(x.qtd)})</b>`).join(" · ")}</p>` : ""}</div>
+    <div class="cartao"><h2>Relacionamento</h2>
+      <div class="linha">${kpi(av.n ? String(av.media).replace(".", ",") + " ⭐" : "—", "nota média", `${n(av.n)} avaliações · 5⭐ ${n(av.n5)} · 4⭐ ${n(av.n4)} · 3⭐ ${n(av.n3)} · 2⭐ ${n(av.n2)} · 1⭐ ${n(av.n1)}`)}
+      ${kpi(n(jg.jogadas), "caixas abertas no jogo", `${n(jg.convites)} convites · ${n(jg.ganhou)} prêmios`)}${kpi(n(vp.entraram), "entraram no Grupo VIP", `${n(vp.total_entraram)} no total`)}
+      ${kpi(n(P.audios), "áudios recebidos", `${n(P.audios_transcritos)} transcritos`)}</div></div>`;
+}
 function htmlMotivos() {
   const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
     <label>Motivo<input type="text" data-m-nome value="${esc(m.nome)}" maxlength="80"></label>
@@ -348,7 +388,8 @@ document.addEventListener("click", async (ev) => {
   try {
     if (b.dataset.ir === "voltar") return (location.href = "../");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
-    if (b.dataset.aba) { S.aba = b.dataset.aba; return desenhar(); }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") carregarPainel(); return; }
+    if (b.dataset.pdias) { S.pdias = Number(b.dataset.pdias); desenhar(); return carregarPainel(); }
     if (b.dataset.salvar) {
       const chave = b.dataset.salvar, texto = document.querySelector(`[data-txt="${CSS.escape(chave)}"]`).value.trim();
       if (!texto) return toast("Escreva o texto ou use “Voltar ao padrão”.");
