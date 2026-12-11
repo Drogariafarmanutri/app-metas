@@ -941,8 +941,16 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     }
     case "5":
       await passarParaPessoa(); break;
-    default:
+    default: {
+      // Texto solto no menu que parece nome de produto ("Pregabalina"): já consulta o preço, sem exigir o toque em "Consultar preço".
+      const solto = m.type === "text" && !acao ? consultaDoTexto(t ?? "") : "";
+      if (solto.length >= 3 && !/^\d+$/.test(solto)) {
+        await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversa.id);
+        await responderPreco(conversa.id, numeroId, telefone, textos, solto, ctx, t ?? "", passarParaPessoa);
+        break;
+      }
       await comBotoes(interativoMenu(textos.invalida_btn), textos.invalida + "\n\n" + textos.menu);
+    }
   }
 }
 
