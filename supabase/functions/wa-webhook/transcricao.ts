@@ -1,5 +1,5 @@
 // Transcrição de áudio do cliente (Whisper large-v3 na Groq, plano gratuito). Sem GROQ_API_KEY a função não faz nada.
-const DICA = "Conversa por WhatsApp com uma farmácia de Montes Claros. Pedidos de remédios e produtos: dipirona, paracetamol, ibuprofeno, amoxicilina, losartana, omeprazol, dorflex, neosaldina, vitamina C, fralda, protetor solar. Entrega e retirada.";
+const DICA = "Conversa por WhatsApp com uma farmácia de Montes Claros. Pedidos de remédios e produtos: dipirona, paracetamol, ibuprofeno, amoxicilina, losartana, omeprazol, dorflex, neosaldina, Sonrisal, Lacto Purga, vitamina C, fralda, protetor solar. Entrega e retirada.";
 const MAX_BYTES = 4 * 1024 * 1024; // ~ alguns minutos de áudio do WhatsApp
 
 export async function transcrever(bytes: Uint8Array, mime: string, chave: string, chamar: typeof fetch = fetch): Promise<string | null> {
