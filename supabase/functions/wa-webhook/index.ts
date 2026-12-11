@@ -12,6 +12,8 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 // ---------- Triagem (bot) ----------
 // Textos ficam na tabela wa_textos (editáveis sem novo deploy); estes são só reserva.
 const TEXTOS_PADRAO: Record<string, string> = {
+  vip_link: "Que ótimo! 🎉 Aqui está o link do nosso *Grupo VIP de ofertas*:\n{link}\nTe esperamos lá! 💚",
+  vip_nao: "Tudo bem! Se mudar de ideia, é só pedir o link do *Grupo VIP* por aqui. 💚",
   avaliacao_obrigado: "Obrigado pela sua avaliação! 💚 Ficamos felizes em atender você.",
   avaliacao_google: "Se puder, conte para outras pessoas como foi, nos avaliando no Google: {link}",
   avaliacao_baixa: "Sentimos muito que a experiência não tenha sido boa. 😔 Já chamei uma pessoa da nossa equipe para falar com você e resolver. Se quiser, pode contar o que aconteceu por aqui.",
@@ -596,6 +598,21 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   }
   // Cliente novo vindo do QR: abre o jogo mesmo que já exista conversa aberta (só com a palavra-chave se a conversa não for nova)
   if (m.type === "text" && await campanhaNovoCliente(conversa.id, numeroId, telefone, nome, textoDa(m), conversa.etapa !== "novo")) return;
+  if (idJogo === "vip:sim" || idJogo === "vip:nao") { // resposta ao convite do Grupo VIP de ofertas
+    const tx = await carregarTextos();
+    const { data: ct } = await db.from("wa_contatos").select("id,grupo_vip_recusas").eq("telefone", telefone).maybeSingle();
+    if (idJogo === "vip:sim") {
+      const { data: l } = await db.from("wa_config").select("valor").eq("chave", "grupo_vip_link").maybeSingle();
+      const link = String(l?.valor ?? "");
+      if (!/^https:\/\/\S+$/.test(link)) return;
+      await enviarTexto(conversa.id, numeroId, telefone, preencher(tx.vip_link, { link }));
+      if (ct) await db.from("wa_contatos").update({ grupo_vip_entrou_em: new Date().toISOString() }).eq("id", ct.id);
+    } else {
+      await enviarTexto(conversa.id, numeroId, telefone, tx.vip_nao);
+      if (ct) await db.from("wa_contatos").update({ grupo_vip_recusas: (ct.grupo_vip_recusas ?? 0) + 1 }).eq("id", ct.id);
+    }
+    return;
+  }
   if (idJogo && idJogo.startsWith("nota:")) { // resposta da avaliação do pedido
     const [, ped, n] = idJogo.split(":");
     const r = await registrarNota(db, Number(ped), Number(n), telefone);
