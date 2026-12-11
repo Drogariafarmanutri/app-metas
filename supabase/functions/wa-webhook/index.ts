@@ -12,6 +12,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 // ---------- Triagem (bot) ----------
 // Textos ficam na tabela wa_textos (editáveis sem novo deploy); estes são só reserva.
 const TEXTOS_PADRAO: Record<string, string> = {
+  habituais_texto: "Enquanto chamamos um atendente, olha só o que você costuma levar com a gente. 😉 Se estiver precisando repor algo, toque no item e eu já coloco no seu pedido. 💚",
   vip_link: "Que ótimo! 🎉 Aqui está o link do nosso *Grupo VIP de ofertas*:\n{link}\nTe esperamos lá! 💚",
   vip_nao: "Tudo bem! Se mudar de ideia, é só pedir o link do *Grupo VIP* por aqui. 💚",
   avaliacao_obrigado: "Obrigado pela sua avaliação! 💚 Ficamos felizes em atender você.",
@@ -478,6 +479,32 @@ async function encaminhar(conversaId: number, numeroId: string, telefone: string
   let msg = preencher(textos.transfere, vars);
   if (!dentroDoHorario(textos.abre, textos.fecha)) msg += "\n\n" + preencher(textos.fora_horario, vars);
   await enviarTexto(conversaId, numeroId, telefone, msg);
+  try { await enviarHabituais(conversaId, numeroId, telefone, textos); } catch (e) { console.error("habituais", String(e)); }
+}
+
+// Enquanto o vendedor é chamado: lista com o que o cliente costuma comprar (histórico do Automatiza, enviado pelo robô de habituais).
+// Só uma vez por conversa; fora receita/controlados e itens sem estoque; tocar num item inclui no pedido (mesmo fluxo de "add:").
+async function enviarHabituais(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>) {
+  const { data: on } = await db.from("wa_config").select("valor").eq("chave", "habituais_ativo").maybeSingle();
+  if (String(on?.valor ?? "sim") === "nao") return;
+  const { data: h } = await db.from("wa_habituais").select("itens").eq("telefone", telefone).maybeSingle();
+  const itens: any[] = Array.isArray(h?.itens) ? h.itens : [];
+  if (!itens.length) return;
+  const { data: marca } = await db.from("wa_conversas").update({ enviou_habituais_em: new Date().toISOString() }).eq("id", conversaId).is("enviou_habituais_em", null).select("id");
+  if (!marca?.length) return; // já enviou nesta conversa
+  const { data: linhas } = await db.from("wa_produtos").select(COLS).in("product_id", itens.map((i) => i.product_id));
+  const prods = new Map(agrupar((linhas ?? []) as Linha[]).map((p) => [p.id, p]));
+  const lista: { id: string; title: string; description: string }[] = [];
+  for (const i of itens) {
+    const p = prods.get(i.product_id);
+    if (!p || p.receita || p.estoque <= 0 || precoDoCarrinho(p) == null) continue;
+    lista.push({ id: `add:${p.id}`, title: p.titulo, description: `${brl(precoDoCarrinho(p)!)} · você já levou ${i.compras}x` });
+    if (lista.length >= 6) break;
+  }
+  if (!lista.length) return;
+  const corpo = textos.habituais_texto;
+  await enviarInterativo(conversaId, numeroId, telefone, { corpo, lista: { botao: "Ver produtos", linhas: lista } },
+    () => enviarTexto(conversaId, numeroId, telefone, corpo + "\n\n" + lista.map((l) => `• ${l.title}`).join("\n")));
 }
 
 // Cliente em atendimento (fila ou com vendedor) tocou em "Quero este"/lista de produtos: o item entra no pedido em revisão do atendente
