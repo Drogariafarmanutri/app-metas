@@ -106,7 +106,7 @@ const brl = (v: number) => "R$ " + v.toFixed(2).replace(".", ",");
 function normalizar(s: string): string {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
-const PARADAS = new Set(["quanto", "custa", "custam", "preco", "precos", "valor", "qual", "quais", "tem", "tens", "produto", "produtos", "de", "do", "da", "dos", "das",
+const PARADAS = new Set(["quanto", "custa", "custam", "preco", "precos", "valor", "qual", "quais", "tem", "tens", "voce", "vc", "teria", "temos", "existe", "algum", "alguma", "disponivel", "ha", "hoje", "produto", "produtos", "de", "do", "da", "dos", "das",
   "o", "a", "os", "as", "um", "uma", "voces", "vcs", "por", "favor", "gostaria", "saber", "queria", "quero", "preciso", "consulta", "consultar",
   "e", "pra", "para", "me", "na", "no", "ai", "oi", "ola", "bom", "dia", "boa", "tarde", "noite", "esta", "est", "sai", "saber", "ver"]);
 // Tira pontuação e palavras de ligação ("quanto custa a dipirona?" -> "dipirona").
