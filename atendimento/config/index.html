@@ -59,6 +59,9 @@ function toast(t) { const e = document.createElement("div"); e.className = "toas
 
 // Mensagens que o robô envia (a chave é a mesma usada pelo robô). Sem texto salvo, vale o texto padrão do robô.
 const MENSAGENS = [
+  ["Formulário do pedido", [
+    ["pedido_formulario", "Texto que acompanha o botão do formulário", ""],
+  ]],
   ["Produtos que o cliente costuma comprar", [
     ["habituais_texto", "Texto da lista (enquanto chama o atendente)", ""],
   ]],
@@ -179,7 +182,7 @@ async function carregar() {
   S.vip = { entraram: vi.count || 0, recusaram: vr.count || 0 };
   S.abertas = ab.data || [];
   S.aval = av.data || [];
-  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_") || x.chave.startsWith("habituais_")).map((x) => [x.chave, x.valor]));
+  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_") || x.chave.startsWith("habituais_") || x.chave.startsWith("flow_")).map((x) => [x.chave, x.valor]));
   S.faixas = (fx.data || []);
   S.jogos = jg.data || [];
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
@@ -198,11 +201,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : htmlRapidas()}</main>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -330,6 +333,16 @@ function htmlPainel() {
       ${kpi(n(jg.jogadas), "caixas abertas no jogo", `${n(jg.convites)} convites · ${n(jg.ganhou)} prêmios`)}${kpi(n(vp.entraram), "entraram no Grupo VIP", `${n(vp.total_entraram)} no total`)}
       ${kpi(n(P.audios), "áudios recebidos", `${n(P.audios_transcritos)} transcritos`)}</div></div>`;
 }
+function htmlFlow() {
+  const cfg = S.cfg || {};
+  return `<div class="cartao"><h2>Formulário do pedido (WhatsApp Flow)</h2>
+      <p class="dica">Ao finalizar o carrinho, em vez de várias perguntas, o cliente recebe um botão que abre um formulário com entrega/retirada, endereço e pagamento. Só vale para clientes <b>sem endereço salvo</b>: quem já pediu antes continua só confirmando o endereço, que é mais rápido. Se o formulário não estiver configurado ou der erro, o robô usa as perguntas de sempre.</p>
+      <label>ID do formulário (Flow ID)<input type="text" id="f-id" inputmode="numeric" value="${esc(cfg.flow_pedido_id || "")}" placeholder="vazio = formulário desligado"></label>
+      <label class="linha"><input type="checkbox" id="f-rasc" ${cfg.flow_pedido_rascunho === "sim" ? "checked" : ""}> Modo de teste (formulário ainda não publicado na Meta)</label>
+      <p class="erro" id="e-flo"></p>
+      <div class="linha"><button class="primario" type="button" id="b-flo">Salvar</button></div>
+      <p class="dica"><b>Como criar o formulário na Meta:</b> Gerenciador do WhatsApp → Flows → Criar → escolha "Outro/em branco" → no editor, abra a visualização JSON e cole o conteúdo do arquivo <code>whatsapp-flow/pedido.json</code> do repositório. Se o editor apontar erro, me mande a mensagem. Salve, teste na visualização e, quando estiver bom, <b>publique</b>. Copie o <b>ID</b> do Flow e cole acima. Enquanto não publicar, marque o modo de teste.</p></div>`;
+}
 function htmlMotivos() {
   const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
     <label>Motivo<input type="text" data-m-nome value="${esc(m.nome)}" maxlength="80"></label>
@@ -407,6 +420,15 @@ document.addEventListener("click", async (ev) => {
       const ab = document.getElementById("i-abre").value, fe = document.getElementById("i-fecha").value;
       if (!ab || !fe) return toast("Informe os dois horários.");
       b.disabled = true; await salvarTexto("abre", ab); await salvarTexto("fecha", fe); toast("Horário salvo."); return desenhar();
+    }
+    if (b.id === "b-flo") {
+      const e = document.getElementById("e-flo"), id = document.getElementById("f-id").value.trim();
+      if (id && !/^\d{5,25}$/.test(id)) { e.textContent = "O ID do formulário tem só números (de 5 a 25 dígitos)."; return; }
+      e.textContent = ""; b.disabled = true;
+      const linhas = [["flow_pedido_id", id], ["flow_pedido_rascunho", document.getElementById("f-rasc").checked ? "sim" : "nao"]];
+      const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
+      if (error) throw error;
+      Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Formulário salvo."); return desenhar();
     }
     if (b.id === "b-vip") {
       const e = document.getElementById("e-vip"), link = document.getElementById("v-link").value.trim(), mx = Number(document.getElementById("v-max").value.trim());

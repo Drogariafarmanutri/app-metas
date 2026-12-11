@@ -13,6 +13,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 // Textos ficam na tabela wa_textos (editáveis sem novo deploy); estes são só reserva.
 const TEXTOS_PADRAO: Record<string, string> = {
   habituais_texto: "Enquanto chamamos um atendente, olha só o que você costuma levar com a gente. 😉 Se estiver precisando repor algo, toque no item e eu já coloco no seu pedido. 💚",
+  pedido_formulario: "Para agilizar, preencha o formulário rápido com a forma de entrega e o pagamento. É só tocar no botão abaixo. 💚",
   vip_link: "Que ótimo! 🎉 Aqui está o link do nosso *Grupo VIP de ofertas*:\n{link}\nTe esperamos lá! 💚",
   vip_nao: "Tudo bem! Se mudar de ideia, é só pedir o link do *Grupo VIP* por aqui. 💚",
   avaliacao_obrigado: "Obrigado pela sua avaliação! 💚 Ficamos felizes em atender você.",
@@ -268,7 +269,7 @@ function resumoInterativo(i: Interativo): string { // aparece no histórico para
 // ----- pedido: entrega/retirada, endereço e pagamento -----
 type Pagamento = "PIX" | "CARTAO" | "DINHEIRO";
 type EnderecoAnterior = { texto: string; rua?: string | null; numero?: string | null; bairro?: string | null; cep?: string | null; complemento?: string | null; referencia?: string | null; cpf?: string | null; nome?: string | null };
-type PedidoRascunho = { passo: "tipo" | "endereco_antigo" | "endereco" | "pagto" | "troco" | "cpf" | "cpf_digitar"; entrega?: boolean; endereco?: string; pagamento?: Pagamento; troco?: number | null; anterior?: EnderecoAnterior; usou?: boolean; cpf?: string | null };
+type PedidoRascunho = { passo: "flow" | "tipo" | "endereco_antigo" | "endereco" | "pagto" | "troco" | "cpf" | "cpf_digitar"; entrega?: boolean; endereco?: string; pagamento?: Pagamento; troco?: number | null; anterior?: EnderecoAnterior; usou?: boolean; cpf?: string | null };
 const NOME_PAGAMENTO: Record<Pagamento, string> = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
 function pagamentoDoTexto(texto: string): Pagamento | null {
   const n = normalizar(texto);
@@ -507,6 +508,40 @@ async function enviarHabituais(conversaId: number, numeroId: string, telefone: s
     () => enviarTexto(conversaId, numeroId, telefone, corpo + "\n\n" + lista.map((l) => `• ${l.title}`).join("\n")));
 }
 
+// ----- formulário (WhatsApp Flow) -----
+// Envia o formulário de pedido se houver Flow cadastrado (wa_config flow_pedido_id). Falhou ou não configurado: devolve false e o bot usa as perguntas.
+async function enviarFormulario(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>): Promise<boolean> {
+  if (!WA_TOKEN) return false;
+  const { data: cfg } = await db.from("wa_config").select("chave,valor").in("chave", ["flow_pedido_id", "flow_pedido_rascunho"]);
+  const c: Record<string, string> = Object.fromEntries((cfg ?? []).map((x: any) => [x.chave, String(x.valor ?? "")]));
+  if (!/^\d{5,25}$/.test(c.flow_pedido_id ?? "")) return false;
+  const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), type: "interactive", interactive: { type: "flow", body: { text: corte(textos.pedido_formulario, 1000) },
+      action: { name: "flow", parameters: { flow_message_version: "3", flow_token: `pedido-${conversaId}`, flow_id: c.flow_pedido_id, flow_cta: "Preencher pedido", flow_action: "navigate",
+        flow_action_payload: { screen: "PEDIDO" }, ...(c.flow_pedido_rascunho === "sim" ? { mode: "draft" } : {}) } } } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("formulário recusado", r.status, JSON.stringify(j).slice(0, 300)); return false; }
+  await db.from("wa_mensagens").insert({ conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "text", texto: textos.pedido_formulario + "\n\n▫ Formulário: Preencher pedido", status_envio: "sent" });
+  await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversaId);
+  return true;
+}
+// Lê as respostas do formulário (response_json). Devolve null se faltar o essencial (entrega/retirada e pagamento válidos).
+export function lerFormulario(bruto: unknown): { entrega: boolean; pagamento: Pagamento; troco: number | null; rua: string | null; numero: string | null; bairro: string | null; cep: string | null; complemento: string | null; referencia: string | null; texto: string } | null {
+  let j: any; try { j = typeof bruto === "string" ? JSON.parse(bruto) : bruto; } catch { return null; }
+  if (!j || typeof j !== "object") return null;
+  const limpa = (v: unknown, n: number) => { const x = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n); return x || null; };
+  const tipo = String(j.tipo ?? "").toLowerCase(), pag = String(j.pagamento ?? "").toUpperCase();
+  if (tipo !== "entrega" && tipo !== "retirada") return null;
+  if (pag !== "PIX" && pag !== "CARTAO" && pag !== "DINHEIRO") return null;
+  const rua = limpa(j.rua, 120), numero = limpa(j.numero, 20), bairro = limpa(j.bairro, 80), complemento = limpa(j.complemento, 80), referencia = limpa(j.referencia, 120);
+  const cepD = String(j.cep ?? "").replace(/\D/g, ""), cep = cepD.length === 8 ? cepD : null;
+  const troco = pag === "DINHEIRO" && j.troco ? valorDoTexto(String(j.troco)) : null;
+  const texto = [rua && numero ? `${rua}, ${numero}` : rua ?? numero, bairro, complemento, referencia ? `ref.: ${referencia}` : null, cep ? `CEP ${cep}` : null].filter(Boolean).join(" - ");
+  return { entrega: tipo === "entrega", pagamento: pag as Pagamento, troco, rua, numero, bairro, cep, complemento, referencia, texto };
+}
+
 // Cliente em atendimento (fila ou com vendedor) tocou em "Quero este"/lista de produtos: o item entra no pedido em revisão do atendente
 // (mesmas regras de preço do atendente: promoção quando houver, estoque somado das lojas) e o cliente recebe a confirmação.
 async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, telefone: string, nome: string | null, produtoId: number) {
@@ -686,6 +721,8 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   const perguntarTroco = () => comBotoes({ corpo: textos.pedido_troco, botoes: [{ id: "troco:nao", title: "Não preciso" }] }, textos.pedido_troco);
   const finalizarPedido = async () => {
     await db.from("wa_conversas").update({ etapa: "pedido" }).eq("id", conversa.id);
+    // Formulário (WhatsApp Flow): só para quem ainda não tem endereço salvo; quem já pediu antes só confirma o endereço, que é mais rápido.
+    if (!(await enderecoAnterior(telefone)) && await enviarFormulario(conversa.id, numeroId, telefone, textos)) { await salvarPedido({ passo: "flow" }); return; }
     await salvarPedido({ passo: "tipo" });
     await perguntarTipo();
   };
@@ -718,6 +755,8 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   const passoPedido = async (ped: PedidoRascunho) => {
     const id = acao?.pedido ?? "";
     const txt = t ?? "";
+    if (ped.passo === "flow") { await salvarPedido({ passo: "tipo" }); await perguntarTipo(); return; } // não usou o formulário: segue pelas perguntas
+
     if (ped.passo === "tipo") {
       const entrega = id === "ped:e" ? true : id === "ped:r" ? false : tipoDoTexto(txt);
       if (entrega === null) { await perguntarTipo(); return; }
@@ -801,6 +840,23 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     return;
   }
   if (/^\s*(menu|0|in[ií]cio)\s*$/i.test(t ?? "")) { await mostrarMenu(false); return; }
+
+  // Formulário (WhatsApp Flow) preenchido: monta o pedido com as respostas e segue para o CPF/conclusão.
+  if (m.type === "interactive" && m.interactive?.nfm_reply) {
+    if (conversa.etapa !== "pedido" || !ctx.pedido || !(ctx.carrinho ?? []).length) return;
+    const f = lerFormulario(m.interactive.nfm_reply.response_json);
+    if (!f) { await salvarPedido({ passo: "tipo" }); await perguntarTipo(); return; }
+    if (f.entrega && (!f.rua || !f.numero || !f.bairro)) { await salvarPedido({ passo: "endereco", entrega: true }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_endereco); return; }
+    const base: PedidoRascunho = { passo: "pagto", entrega: f.entrega, pagamento: f.pagamento };
+    if (f.entrega) { base.endereco = f.texto; base.usou = true; base.anterior = { texto: f.texto, rua: f.rua, numero: f.numero, bairro: f.bairro, cep: f.cep, complemento: f.complemento, referencia: f.referencia, cpf: null, nome: null }; }
+    if (f.pagamento === "DINHEIRO" && f.troco != null) {
+      const total = totalCarrinho(ctx.carrinho ?? []);
+      if (f.troco < total) { await salvarPedido({ ...base, passo: "troco" }); await enviarTexto(conversa.id, numeroId, telefone, preencher(textos.pedido_troco_baixo, { total: brl(total) })); return; }
+      base.troco = f.troco > total ? f.troco : null;
+    } else base.troco = null;
+    await fechar(base);
+    return;
+  }
 
   // Toques em botões que levam um código de produto.
   if (acao?.add != null) { await tratarComando({ cmd: "add", codigo: acao.add, qtd: 1 }, conversa.id, numeroId, telefone, textos, ctx, finalizarPedido); return; }
@@ -924,7 +980,9 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   // Reentrega da Meta (mensagem repetida): não responde de novo.
   if (!nova?.length) return;
   try {
-    await triagem(conversa, numeroId, telefone, nome, m);
+    // Áudio já transcrito: o robô trata como se o cliente tivesse digitado (a mensagem guardada continua sendo o áudio).
+    const mt = m.type === "audio" && m.transcricao ? { ...m, type: "text", text: { body: m.transcricao } } : m;
+    await triagem(conversa, numeroId, telefone, nome, mt);
   } catch (e) {
     console.error("triagem erro", e);
   }

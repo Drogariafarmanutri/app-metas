@@ -1,0 +1,51 @@
+{
+  "version": "3.1",
+  "screens": [
+    {
+      "id": "PEDIDO",
+      "title": "Seu pedido",
+      "terminal": true,
+      "success": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "form",
+            "children": [
+              { "type": "TextHeading", "text": "Como você quer receber?" },
+              {
+                "type": "RadioButtonsGroup", "name": "tipo", "label": "Entrega ou retirada", "required": true,
+                "data-source": [ { "id": "entrega", "title": "Entrega em casa" }, { "id": "retirada", "title": "Retirar na loja" } ]
+              },
+              { "type": "TextCaption", "text": "Endereço (preencha só se for entrega)" },
+              { "type": "TextInput", "name": "rua", "label": "Rua", "input-type": "text", "required": false },
+              { "type": "TextInput", "name": "numero", "label": "Número", "input-type": "text", "required": false },
+              { "type": "TextInput", "name": "bairro", "label": "Bairro", "input-type": "text", "required": false },
+              { "type": "TextInput", "name": "complemento", "label": "Complemento (opcional)", "input-type": "text", "required": false },
+              { "type": "TextInput", "name": "referencia", "label": "Ponto de referência (opcional)", "input-type": "text", "required": false },
+              { "type": "TextInput", "name": "cep", "label": "CEP (opcional)", "input-type": "number", "required": false },
+              { "type": "TextHeading", "text": "Pagamento" },
+              {
+                "type": "RadioButtonsGroup", "name": "pagamento", "label": "Forma de pagamento", "required": true,
+                "data-source": [ { "id": "PIX", "title": "PIX" }, { "id": "CARTAO", "title": "Cartão" }, { "id": "DINHEIRO", "title": "Dinheiro" } ]
+              },
+              { "type": "TextInput", "name": "troco", "label": "Se for dinheiro: troco para quanto? (opcional)", "input-type": "text", "required": false },
+              {
+                "type": "Footer", "label": "Enviar pedido",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "tipo": "${form.tipo}", "rua": "${form.rua}", "numero": "${form.numero}", "bairro": "${form.bairro}",
+                    "complemento": "${form.complemento}", "referencia": "${form.referencia}", "cep": "${form.cep}",
+                    "pagamento": "${form.pagamento}", "troco": "${form.troco}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
