@@ -59,6 +59,9 @@ function toast(t) { const e = document.createElement("div"); e.className = "toas
 
 // Mensagens que o robô envia (a chave é a mesma usada pelo robô). Sem texto salvo, vale o texto padrão do robô.
 const MENSAGENS = [
+  ["Áudio do cliente", [
+    ["audio_entendi", "Confirmação do que foi entendido no áudio", "{texto}"],
+  ]],
   ["Formulário do pedido", [
     ["pedido_formulario", "Texto que acompanha o botão do formulário", ""],
   ]],
