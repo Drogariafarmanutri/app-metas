@@ -59,6 +59,9 @@ function toast(t) { const e = document.createElement("div"); e.className = "toas
 
 // Mensagens que o robô envia (a chave é a mesma usada pelo robô). Sem texto salvo, vale o texto padrão do robô.
 const MENSAGENS = [
+  ["Mensagem longa sem produto", [
+    ["pedido_longo", "Aviso antes de chamar o atendente", ""],
+  ]],
   ["Áudio do cliente", [
     ["audio_entendi", "Confirmação do que foi entendido no áudio", "{texto}"],
   ]],
@@ -169,7 +172,7 @@ function telaBloqueio() {
 
 // ---------------------------------------------------------------- dados
 async function carregar() {
-  const [t, r, c, mo, jg, cp, fx, av, ab, vi, vr] = await Promise.all([
+  const [t, r, c, mo, jg, cp, fx, av, ab, vi, vr, sn] = await Promise.all([
     sb.from("wa_textos").select("chave,texto"),
     sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,produtos,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
@@ -181,7 +184,9 @@ async function carregar() {
     sb.from("wa_conversas").select("id,status,ultima_msg_em,ultima_msg_cliente_em,wa_contatos(nome,telefone)").in("status", ["fila", "atendendo"]).limit(300),
     sb.from("wa_contatos").select("id", { count: "exact", head: true }).not("grupo_vip_entrou_em", "is", null),
     sb.from("wa_contatos").select("id", { count: "exact", head: true }).gt("grupo_vip_recusas", 0).is("grupo_vip_entrou_em", null),
+    sb.from("wa_sinonimos").select("marca,ativo").order("marca"),
   ]);
+  S.sin = sn.data || [];
   S.vip = { entraram: vi.count || 0, recusaram: vr.count || 0 };
   S.abertas = ab.data || [];
   S.aval = av.data || [];
@@ -204,11 +209,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : htmlRapidas()}</main>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -346,6 +351,15 @@ function htmlFlow() {
       <div class="linha"><button class="primario" type="button" id="b-flo">Salvar</button></div>
       <p class="dica"><b>Como criar o formulário na Meta:</b> Gerenciador do WhatsApp → Flows → Criar → escolha "Outro/em branco" → no editor, abra a visualização JSON e cole o conteúdo do arquivo <code>whatsapp-flow/pedido.json</code> do repositório. Se o editor apontar erro, me mande a mensagem. Salve, teste na visualização e, quando estiver bom, <b>publique</b>. Copie o <b>ID</b> do Flow e cole acima. Enquanto não publicar, marque o modo de teste.</p></div>`;
 }
+function htmlSin() {
+  const l = S.sin || [];
+  return `<div class="cartao"><h2>Marcas e genéricos</h2>
+      <p class="dica">Quando o cliente pede um nome que <b>não existe no catálogo</b> (ex.: "viagra"), o robô procura o princípio ativo (ex.: "sildenafila") e mostra os genéricos/similares, avisando que é o mesmo princípio ativo. Escreva o princípio ativo <b>do jeito que aparece no nome dos produtos</b> do catálogo. A marca deve ser uma palavra só.</p>
+      <div class="linha"><label>Marca<input type="text" id="s-marca" placeholder="ex.: viagra"></label><label>Princípio ativo<input type="text" id="s-ativo" placeholder="ex.: sildenafila"></label><button class="primario" type="button" id="b-sin">Adicionar</button></div>
+      <p class="erro" id="e-sin"></p></div>
+    <div class="cartao"><h2>Cadastradas (${l.length})</h2>
+      ${l.length ? l.map((x) => `<div class="linha"><span><b>${esc(x.marca)}</b> → ${esc(x.ativo)}</span><button class="sec" type="button" data-sin-del="${esc(x.marca)}">Remover</button></div>`).join("") : '<p class="dica">Nenhuma.</p>'}</div>`;
+}
 function htmlMotivos() {
   const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
     <label>Motivo<input type="text" data-m-nome value="${esc(m.nome)}" maxlength="80"></label>
@@ -423,6 +437,23 @@ document.addEventListener("click", async (ev) => {
       const ab = document.getElementById("i-abre").value, fe = document.getElementById("i-fecha").value;
       if (!ab || !fe) return toast("Informe os dois horários.");
       b.disabled = true; await salvarTexto("abre", ab); await salvarTexto("fecha", fe); toast("Horário salvo."); return desenhar();
+    }
+    if (b.id === "b-sin") {
+      const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+      const e = document.getElementById("e-sin"), marca = norm(document.getElementById("s-marca").value), ativo = norm(document.getElementById("s-ativo").value);
+      if (!/^[a-z0-9]{2,30}$/.test(marca)) { e.textContent = "A marca deve ser uma palavra só (letras e números)."; return; }
+      if (!/^[a-z0-9 ]{3,50}$/.test(ativo)) { e.textContent = "Escreva o princípio ativo com letras (3 a 50 caracteres)."; return; }
+      e.textContent = ""; b.disabled = true;
+      const { error } = await sb.from("wa_sinonimos").upsert({ marca, ativo }, { onConflict: "marca" });
+      if (error) throw error;
+      S.sin = [...(S.sin || []).filter((x) => x.marca !== marca), { marca, ativo }].sort((a, c) => a.marca.localeCompare(c.marca));
+      toast("Marca salva."); return desenhar();
+    }
+    if (b.dataset.sinDel) {
+      b.disabled = true;
+      const { error } = await sb.from("wa_sinonimos").delete().eq("marca", b.dataset.sinDel);
+      if (error) throw error;
+      S.sin = (S.sin || []).filter((x) => x.marca !== b.dataset.sinDel); toast("Removida."); return desenhar();
     }
     if (b.id === "b-flo") {
       const e = document.getElementById("e-flo"), id = document.getElementById("f-id").value.trim();
