@@ -1,6 +1,7 @@
 // Webhook do WhatsApp Cloud API (Meta). Recebe mensagens/status e grava no Supabase.
 // Segredos: WA_VERIFY_TOKEN (você inventa, usa na tela da Meta), WA_APP_SECRET (chave secreta do app).
 import { registrarNota } from "./avaliacao.ts";
+import { transcrever } from "./transcricao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const VERIFY_TOKEN = Deno.env.get("WA_VERIFY_TOKEN") ?? "";
@@ -817,6 +818,7 @@ function textoDa(m: any): string | null {
     case "button": return m.button?.text ?? null;
     case "interactive": return m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? null;
     case "image": case "video": case "document": return m[m.type]?.caption ?? null;
+    case "audio": return m.transcricao ?? null; // preenchido por baixarMidia (Whisper)
     default: return null;
   }
 }
@@ -841,6 +843,7 @@ async function baixarMidia(m: any): Promise<Record<string, string | null>> {
     if (bytes.length > 20 * 1024 * 1024) { console.error("midia grande demais", m.type, bytes.length); return {}; }
     const ext = EXT[mime] ?? (info.filename?.split(".").pop() ?? "bin");
     const path = `${String(m.from).replace(/\D/g, "")}/${m.id.replace(/[^\w.-]/g, "_")}.${ext}`;
+    if (m.type === "audio") { const tr = await transcrever(bytes, mime, Deno.env.get("GROQ_API_KEY") ?? ""); if (tr) m.transcricao = tr; }
     const { error } = await db.storage.from("wa-midia").upload(path, bytes, { contentType: mime, upsert: true });
     if (error) { console.error("midia upload", error.message); return {}; }
     return { midia_path: path, midia_mime: mime, midia_nome: info.filename ?? null };
@@ -867,8 +870,9 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   const agora = new Date().toISOString();
   const { data: nova } = await db.from("wa_mensagens").upsert({
     conversa_id: conversa.id, wa_id: m.id, direcao: "entrada", origem: "cliente", tipo: m.type,
-    texto: textoDa(m), midia_id: m[m.type]?.id ?? null,
+    midia_id: m[m.type]?.id ?? null,
     ...(["image", "audio", "video", "document", "sticker", "voice"].includes(m.type) ? await baixarMidia(m) : {}),
+    texto: m.type === "audio" ? (m.transcricao ? `🎤 ${m.transcricao}` : null) : textoDa(m),
     criado_em: new Date(Number(m.timestamp) * 1000).toISOString(),
   }, { onConflict: "wa_id", ignoreDuplicates: true }).select("id");
   await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
