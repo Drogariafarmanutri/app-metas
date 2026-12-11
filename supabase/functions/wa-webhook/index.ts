@@ -113,6 +113,12 @@ function consultaDoTexto(t: string): string {
   const n = normalizar(t).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   return n.split(" ").filter((w) => w && !PARADAS.has(w)).join(" ");
 }
+// Vários produtos numa mesma frase ("dipirona e paracetamol", "ibuprofeno, soro e fralda"): separa em consultas individuais.
+export function dividirConsulta(bruto: string): string[] {
+  const n = normalizar(bruto).replace(/[?!.]+/g, " ");
+  const partes = n.split(/\s*(?:,|;|\be\b|\bmais\b|\btambem\b|\balem de\b|\bou\b)\s*/).map((x) => consultaDoTexto(x)).filter((x) => x.length >= 3);
+  return [...new Set(partes)].slice(0, 4);
+}
 type Linha = { product_id: number; shop_id: number; titulo: string; preco: number | null; preco_promo: number | null; estoque: number | null; receita: boolean };
 type Produto = { id: number; titulo: string; preco: number | null; promo: number | null; estoque: number; receita: boolean; lojas: number[] };
 function agrupar(linhas: Linha[]): Produto[] {
@@ -409,10 +415,26 @@ async function mostrarProdutos(conversaId: number, numeroId: string, telefone: s
   }, r.fotoId);
 }
 
-async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string, ctx: Contexto) {
+async function responderPreco(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, consulta: string, ctx: Contexto, bruto?: string) {
   await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
-  const prods = await buscarProdutos(consulta);
+  let prods = await buscarProdutos(consulta);
   if (prods === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
+  if (!prods.length && bruto) { // nada com a frase inteira: talvez o cliente pediu mais de um produto
+    const partes = dividirConsulta(bruto);
+    if (partes.length >= 2) {
+      const juntos: Produto[] = [], faltou: string[] = [];
+      for (const q of partes) {
+        const r = await buscarProdutos(q);
+        if (r === null) { await enviarTexto(conversaId, numeroId, telefone, textos.preco_erro); return; }
+        if (!r.length) { faltou.push(q); continue; }
+        for (const p of r.slice(0, 3)) if (!juntos.some((x) => x.id === p.id)) juntos.push(p);
+      }
+      if (juntos.length) {
+        if (faltou.length) await enviarTexto(conversaId, numeroId, telefone, `Não encontrei: ${faltou.join(", ")}. Confira o nome ou digite o código de barras.`);
+        prods = juntos.slice(0, 10);
+      }
+    }
+  }
   await mostrarProdutos(conversaId, numeroId, telefone, textos, prods, ctx);
 }
 
@@ -879,7 +901,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   if (conversa.etapa === "preco" && !/^\s*[1-5]\s*$/.test(t ?? "") && !/\b(atendente|humano|vendedor|pessoa)\b/i.test(t ?? "")) {
     const q = consultaDoTexto(t ?? "");
     if (q.length < 2) await comBotoes({ corpo: textos.preco_pergunta_btn, botoes: [B.menu, B.atendente] }, textos.preco_pergunta);
-    else await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx);
+    else await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx, t ?? "");
     return;
   }
 
@@ -887,7 +909,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     case "1": {
       // Se o cliente já escreveu o produto junto ("1 dipirona", "quanto custa dipirona"), responde direto.
       const q = consultaDoTexto((t ?? "").replace(/^\s*1\b/, ""));
-      if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx);
+      if (q.length >= 3) await responderPreco(conversa.id, numeroId, telefone, textos, q, ctx, (t ?? "").replace(/^\s*1\b/, ""));
       else {
         await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversa.id);
         await comBotoes({ corpo: textos.preco_pergunta_btn, botoes: [B.menu, B.atendente] }, textos.preco_pergunta);
