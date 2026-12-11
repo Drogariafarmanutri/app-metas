@@ -295,7 +295,7 @@ Deno.serve(async (req: Request) => {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { await db.from("wa_jogadas").delete().eq("id", jog.id); console.error("jogo_convidar", r.status, JSON.stringify(j)); return json(502, { error: "meta_recusou" }); }
-    await db.from("wa_mensagens").insert({ conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "interactive", texto: corpoMsg + "\n\n▫ Botões: 📦 Caixa 1 · 📦 Caixa 2 · 📦 Caixa 3", status_envio: "sent" });
+    await db.from("wa_mensagens").insert({ conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: "interactive", texto: corpoMsg + "\n\n▫ Botões: 📦 Caixa 1 · 📦 Caixa 2 · 📦 Caixa 3", status_envio: "sent" });
     return json(200, { ok: true });
   }
 
@@ -348,14 +348,14 @@ Deno.serve(async (req: Request) => {
       const resp = await r.json().catch(() => ({}));
       if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
       await db.from("wa_mensagens").insert({
-        conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "image", texto: i === 0 && legenda ? legenda : null,
+        conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: "image", texto: i === 0 && legenda ? legenda : null,
         status_envio: "sent", midia_path: `atalho/${imagensAtalho[i]}`, midia_mime: "image/jpeg",
       });
     }
     if (!legenda) {
       const r = await enviarMeta({ type: "text", text: { body: texto } });
       const resp = await r.json().catch(() => ({}));
-      if (r.ok) await db.from("wa_mensagens").insert({ conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "text", texto, status_envio: "sent" });
+      if (r.ok) await db.from("wa_mensagens").insert({ conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: "text", texto, status_envio: "sent" });
     }
     // Lista "Escolher produtos": o cliente toca e o item entra no pedido. Falha aqui não desfaz as imagens já enviadas.
     let lista = false;
@@ -367,7 +367,7 @@ Deno.serve(async (req: Request) => {
         const resp = await r.json().catch(() => ({}));
         if (r.ok) {
           lista = true;
-          await db.from("wa_mensagens").insert({ conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: "interactive", texto: `${corpoLista}\n\n▫ Lista: ${linhas.map((l) => l.title).join(" · ")}`, status_envio: "sent" });
+          await db.from("wa_mensagens").insert({ conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: "interactive", texto: `${corpoLista}\n\n▫ Lista: ${linhas.map((l) => l.title).join(" · ")}`, status_envio: "sent" });
         } else console.error("lista de produtos recusada", resp?.error?.message);
       }
     }
@@ -387,7 +387,7 @@ Deno.serve(async (req: Request) => {
   if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
 
   await db.from("wa_mensagens").insert({
-    conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", tipo: foto ? "image" : "text", texto, status_envio: "sent",
+    conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: foto ? "image" : "text", texto, status_envio: "sent",
     ...(foto ? { midia_path: `produto/${foto.id}.jpg`, midia_mime: "image/jpeg" } : {}),
   });
   await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
