@@ -59,6 +59,9 @@ function toast(t) { const e = document.createElement("div"); e.className = "toas
 
 // Mensagens que o robô envia (a chave é a mesma usada pelo robô). Sem texto salvo, vale o texto padrão do robô.
 const MENSAGENS = [
+  ["Lembrete para quem sumiu", [
+    ["recuperacao_mensagem", "Lembrete (enviado uma vez)", ""],
+  ]],
   ["Avaliação do pedido (depois da entrega)", [
     ["avaliacao_pergunta", "Pergunta da nota", "{pedido}"],
     ["avaliacao_obrigado", "Agradecimento (nota boa)", ""],
@@ -148,7 +151,7 @@ function telaBloqueio() {
 
 // ---------------------------------------------------------------- dados
 async function carregar() {
-  const [t, r, c, mo, jg, cp, fx, av] = await Promise.all([
+  const [t, r, c, mo, jg, cp, fx, av, ab] = await Promise.all([
     sb.from("wa_textos").select("chave,texto"),
     sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,produtos,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
@@ -157,9 +160,11 @@ async function carregar() {
     sb.from("wa_cupons").select("jogo_id,status,pct,criado_em").order("id", { ascending: false }).limit(2000),
     sb.from("wa_jogo_premios").select("id,jogo_id,pct,quantidade,dados").order("pct"),
     sb.from("wa_avaliacoes").select("id,pedido_id,nota,telefone,criado_em,tratada").order("id", { ascending: false }).limit(500),
+    sb.from("wa_conversas").select("id,status,ultima_msg_em,ultima_msg_cliente_em,wa_contatos(nome,telefone)").in("status", ["fila", "atendendo"]).limit(300),
   ]);
+  S.abertas = ab.data || [];
   S.aval = av.data || [];
-  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_")).map((x) => [x.chave, x.valor]));
+  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_")).map((x) => [x.chave, x.valor]));
   S.faixas = (fx.data || []);
   S.jogos = jg.data || [];
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
@@ -178,11 +183,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"]];
+  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : htmlRapidas()}</main>`;
+    <main>${S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : htmlRapidas()}</main>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -234,6 +239,24 @@ function htmlAval() {
       ${n ? `<p class="dica">${cont.map(([k, q]) => `${k}⭐: ${q}`).join(" · ")}</p>` : ""}</div>
     <div class="cartao"><h2>Para tratar (${pend.length})</h2>
       ${pend.length ? pend.map((x) => `<div class="linha"><span>${"⭐".repeat(x.nota)} · pedido #${x.pedido_id} · …${esc(String(x.telefone || "").slice(-4))} · ${fmt(x.criado_em)}</span><button class="sec" type="button" data-trat="${x.id}">Marcar como tratada</button></div>`).join("") : '<p class="dica">Nenhuma nota baixa pendente.</p>'}</div>`;
+}
+function htmlRec() {
+  const cfg = S.cfg || {}, lim = Number(cfg.recuperacao_alerta_min || 15) * 60000;
+  const agora = Date.now();
+  const sem = (S.abertas || []).filter((c) => c.ultima_msg_cliente_em && Math.abs(Date.parse(c.ultima_msg_em) - Date.parse(c.ultima_msg_cliente_em)) < 3000 && agora - Date.parse(c.ultima_msg_cliente_em) > lim)
+    .sort((a, b) => Date.parse(a.ultima_msg_cliente_em) - Date.parse(b.ultima_msg_cliente_em));
+  const quanto = (d) => { const m = Math.round((agora - Date.parse(d)) / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+  return `<div class="cartao"><h2>Lembrete para quem sumiu</h2>
+      <p class="dica">Quando o vendedor responde (por exemplo, manda o orçamento) e o cliente não volta, o robô manda <b>um</b> lembrete depois do tempo abaixo. Se o cliente voltar a falar e sumir de novo, pode lembrar outra vez. Só envia entre 8h e 21h e dentro de 24 h da última mensagem do cliente.</p>
+      <label class="linha" style="font-weight:600"><input type="checkbox" id="r-ativa" ${cfg.recuperacao_ativa === "sim" ? "checked" : ""}> Mandar lembrete a quem sumiu</label>
+      <div class="linha"><label>Lembrar depois de (horas sem resposta do cliente)<input type="text" id="r-horas" inputmode="numeric" value="${esc(cfg.recuperacao_horas || "3")}"></label>
+      <label>Destacar conversas sem resposta da equipe há mais de (min)<input type="text" id="r-alerta" inputmode="numeric" value="${esc(cfg.recuperacao_alerta_min || "15")}"></label></div>
+      <p class="erro" id="e-rec"></p>
+      <div class="linha"><button class="primario" type="button" id="b-rec">Salvar</button></div>
+      <p class="dica">O texto do lembrete fica na aba "Mensagens do robô", no bloco "Lembrete para quem sumiu".</p></div>
+    <div class="cartao"><h2>Clientes esperando resposta (${sem.length})</h2>
+      <p class="dica">Conversas na fila ou em atendimento em que o cliente escreveu e ninguém respondeu ainda.</p>
+      ${sem.length ? sem.map((c) => `<div class="linha"><span>${c.status === "fila" ? "🕒 na fila" : "💬 atendendo"} · ${esc(c.wa_contatos?.nome || "")} …${esc(String(c.wa_contatos?.telefone || "").slice(-4))} · esperando há <b>${quanto(c.ultima_msg_cliente_em)}</b></span></div>`).join("") : '<p class="dica">Ninguém esperando. 🎉</p>'}</div>`;
 }
 function htmlMotivos() {
   const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
@@ -311,6 +334,16 @@ document.addEventListener("click", async (ev) => {
       const ab = document.getElementById("i-abre").value, fe = document.getElementById("i-fecha").value;
       if (!ab || !fe) return toast("Informe os dois horários.");
       b.disabled = true; await salvarTexto("abre", ab); await salvarTexto("fecha", fe); toast("Horário salvo."); return desenhar();
+    }
+    if (b.id === "b-rec") {
+      const e = document.getElementById("e-rec"), h = Number(document.getElementById("r-horas").value.trim()), a = Number(document.getElementById("r-alerta").value.trim());
+      if (!Number.isInteger(h) || h < 1 || h > 20) { e.textContent = "As horas devem ser um número inteiro de 1 a 20."; return; }
+      if (!Number.isInteger(a) || a < 1 || a > 600) { e.textContent = "Os minutos devem ser um número inteiro de 1 a 600."; return; }
+      e.textContent = ""; b.disabled = true;
+      const linhas = [["recuperacao_ativa", document.getElementById("r-ativa").checked ? "sim" : "nao"], ["recuperacao_horas", String(h)], ["recuperacao_alerta_min", String(a)]];
+      const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
+      if (error) throw error;
+      Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Lembrete salvo."); return desenhar();
     }
     if (b.id === "b-aval") {
       const e = document.getElementById("e-aval"), v = (id) => document.getElementById(id).value.trim();
