@@ -28,3 +28,14 @@ Envia a foto de cada produto do catálogo para o Supabase, para o atendente mand
 
 O resultado fica em `sincronizar_fotos.log`. Usa o mesmo `config.ini` do robô de produtos.
 As fotos são reduzidas (até 640 px) e ficam no bucket público `wa-produtos` do Supabase.
+
+## Produtos habituais do cliente (sincronizar_habituais.py)
+Descobre o que cada cliente costuma comprar (últimos 12 meses, pelo menos 2 compras do mesmo produto) para o bot mostrar a lista
+"o que você costuma levar" enquanto o atendente é chamado. Só trabalha com telefones que já conversaram com o bot.
+Telefone que aparece em mais de um cadastro (ou no "BALCAO") é ignorado. Só LÊ o MySQL; usa o mesmo `config.ini`.
+O usuário do MySQL precisa de leitura nas tabelas `venda` e `itens_venda_mercadoria` (além das views que já usa).
+1. Copie `sincronizar_habituais.py` para a mesma pasta do robô de produtos.
+2. Teste: `python sincronizar_habituais.py` — deve terminar com "ok: N telefones conferidos".
+3. Agende a cada 30 minutos:
+   `schtasks /Create /TN "HabituaisWhatsApp" /SC MINUTE /MO 30 /TR "cmd /c cd /d \"C:\Robo WhatsFarmanutri\" && python sincronizar_habituais.py" /RU SYSTEM`
+Resultado em `sincronizar_habituais.log`.

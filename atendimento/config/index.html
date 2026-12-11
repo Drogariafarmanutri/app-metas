@@ -59,6 +59,9 @@ function toast(t) { const e = document.createElement("div"); e.className = "toas
 
 // Mensagens que o robô envia (a chave é a mesma usada pelo robô). Sem texto salvo, vale o texto padrão do robô.
 const MENSAGENS = [
+  ["Produtos que o cliente costuma comprar", [
+    ["habituais_texto", "Texto da lista (enquanto chama o atendente)", ""],
+  ]],
   ["Grupo VIP de ofertas", [
     ["vip_convite", "Convite (depois do aviso de saída)", ""],
     ["vip_link", "Resposta com o link (quem aceitou)", "{link}"],
@@ -176,7 +179,7 @@ async function carregar() {
   S.vip = { entraram: vi.count || 0, recusaram: vr.count || 0 };
   S.abertas = ab.data || [];
   S.aval = av.data || [];
-  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_")).map((x) => [x.chave, x.valor]));
+  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_") || x.chave.startsWith("habituais_")).map((x) => [x.chave, x.valor]));
   S.faixas = (fx.data || []);
   S.jogos = jg.data || [];
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
@@ -195,7 +198,7 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Grupo VIP"]];
+  const abas = [["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
@@ -272,11 +275,13 @@ function htmlRec() {
 }
 function htmlVip() {
   const cfg = S.cfg || {}, v = S.vip || { entraram: 0, recusaram: 0 };
-  return `<div class="cartao"><h2>Grupo VIP de ofertas</h2>
+  return `<div class="cartao"><h2>Grupo VIP de ofertas e produtos habituais</h2>
       <p class="dica">Depois do aviso de "saiu para entrega" (ou "pronto para retirada"), o cliente recebe um convite com dois botões. Quem toca em <b>Quero entrar</b> recebe o link e <b>nunca mais</b> é convidado. Quem toca em "Agora não" pode ser convidado de novo em pedidos futuros, até o limite abaixo. O robô nunca envia promoções por conta própria: só o convite, uma vez por pedido.</p>
       <label class="linha" style="font-weight:600"><input type="checkbox" id="v-ativa" ${cfg.grupo_vip_ativo !== "nao" ? "checked" : ""}> Convidar clientes para o grupo</label>
       <label>Link do grupo<input type="text" id="v-link" value="${esc(cfg.grupo_vip_link || "")}" placeholder="https://chat.whatsapp.com/..."></label>
       <label>Parar de convidar depois de quantas recusas<input type="text" id="v-max" inputmode="numeric" value="${esc(cfg.grupo_vip_max_recusas || "3")}"></label>
+      <label class="linha" style="font-weight:600"><input type="checkbox" id="v-hab" ${cfg.habituais_ativo !== "nao" ? "checked" : ""}> Mostrar "o que você costuma comprar" quando o cliente é passado para um atendente</label>
+      <p class="dica">Só aparece para clientes com histórico no Automatiza (mínimo 2 compras do mesmo produto nos últimos 12 meses), sem remédios de receita e sem itens sem estoque. Uma vez por conversa. Depende do robô <b>sincronizar_habituais.py</b> estar agendado no SV-MATRIZ.</p>
       <p class="erro" id="e-vip"></p>
       <div class="linha"><button class="primario" type="button" id="b-vip">Salvar</button></div>
       <p class="dica">Os textos ficam na aba "Mensagens do robô", no bloco "Grupo VIP de ofertas".</p></div>
@@ -364,7 +369,7 @@ document.addEventListener("click", async (ev) => {
       if (!/^https:\/\/\S+$/.test(link)) { e.textContent = "O link deve começar com https://"; return; }
       if (!Number.isInteger(mx) || mx < 1 || mx > 20) { e.textContent = "O limite de recusas deve ser um número inteiro de 1 a 20."; return; }
       e.textContent = ""; b.disabled = true;
-      const linhas = [["grupo_vip_ativo", document.getElementById("v-ativa").checked ? "sim" : "nao"], ["grupo_vip_link", link], ["grupo_vip_max_recusas", String(mx)]];
+      const linhas = [["grupo_vip_ativo", document.getElementById("v-ativa").checked ? "sim" : "nao"], ["grupo_vip_link", link], ["grupo_vip_max_recusas", String(mx)], ["habituais_ativo", document.getElementById("v-hab").checked ? "sim" : "nao"]];
       const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
       if (error) throw error;
       Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Grupo VIP salvo."); return desenhar();

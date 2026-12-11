@@ -29,6 +29,25 @@ Deno.serve(async (req: Request) => {
 
   let corpo: any;
   try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
+  // Produtos habituais (robos/produtos/sincronizar_habituais.py): { habituais_pendentes: true } lista telefones a atualizar;
+  // { habituais: [{ telefone, itens: [{ product_id, nome, compras, ultima }] }] } grava (lista vazia = conferido, sem histórico).
+  if (corpo.habituais_pendentes) {
+    const desde = new Date(Date.now() - 90 * 86400000).toISOString();
+    const { data: contatos } = await db.from("wa_conversas").select("wa_contatos(telefone)").gte("ultima_msg_em", desde).order("ultima_msg_em", { ascending: false }).limit(1500);
+    const tels = [...new Set((contatos ?? []).map((c: any) => c.wa_contatos?.telefone as string).filter(Boolean))];
+    const { data: feitos } = await db.from("wa_habituais").select("telefone,atualizado_em").in("telefone", tels.length ? tels : ["-"]);
+    const recente = new Set((feitos ?? []).filter((f: any) => Date.now() - Date.parse(f.atualizado_em) < 20 * 3600000).map((f: any) => f.telefone));
+    return resp(200, { telefones: tels.filter((t) => !recente.has(t)).slice(0, 300) });
+  }
+  if (Array.isArray(corpo.habituais)) {
+    const linhas = corpo.habituais.slice(0, 300).map((h: any) => ({
+      telefone: String(h.telefone ?? "").replace(/\D/g, ""),
+      itens: (Array.isArray(h.itens) ? h.itens : []).slice(0, 10).map((i: any) => ({ product_id: Number(i.product_id), nome: String(i.nome ?? "").slice(0, 120), compras: Number(i.compras) || 0, ultima: String(i.ultima ?? "").slice(0, 10) })).filter((i: any) => Number.isFinite(i.product_id)),
+      atualizado_em: new Date().toISOString(),
+    })).filter((l: any) => l.telefone.length >= 10);
+    if (linhas.length) { const { error } = await db.from("wa_habituais").upsert(linhas, { onConflict: "telefone" }); if (error) { console.error("habituais", error.message); return resp(500, { erro: "upsert" }); } }
+    return resp(200, { ok: true, gravados: linhas.length });
+  }
   if (corpo.pedidos) {
     // Pega no máximo 5 por vez; o filtro por status impede que duas execuções peguem o mesmo pedido (nunca duplica no Automatiza).
     const { data: lista } = await db.from("wa_pedidos").select("*").eq("status", "liberado").order("id").limit(5);
