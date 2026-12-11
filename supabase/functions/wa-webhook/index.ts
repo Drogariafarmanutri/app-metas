@@ -1,5 +1,6 @@
 // Webhook do WhatsApp Cloud API (Meta). Recebe mensagens/status e grava no Supabase.
 // Segredos: WA_VERIFY_TOKEN (você inventa, usa na tela da Meta), WA_APP_SECRET (chave secreta do app).
+import { registrarNota } from "./avaliacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const VERIFY_TOKEN = Deno.env.get("WA_VERIFY_TOKEN") ?? "";
@@ -10,6 +11,9 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 // ---------- Triagem (bot) ----------
 // Textos ficam na tabela wa_textos (editáveis sem novo deploy); estes são só reserva.
 const TEXTOS_PADRAO: Record<string, string> = {
+  avaliacao_obrigado: "Obrigado pela sua avaliação! 💚 Ficamos felizes em atender você.",
+  avaliacao_google: "Se puder, conte para outras pessoas como foi, nos avaliando no Google: {link}",
+  avaliacao_baixa: "Sentimos muito que a experiência não tenha sido boa. 😔 Já chamei uma pessoa da nossa equipe para falar com você e resolver. Se quiser, pode contar o que aconteceu por aqui.",
   abre: "08:00", fecha: "21:30",
   saudacao: "Olá {nome}! Aqui é a Farmanutri. Como posso te ajudar hoje?",
   menu: "Digite o número da opção:\n1 Consultar preço com Robô (você digita o nome do produto)\n2 Falar com um atendente",
@@ -582,6 +586,20 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   }
   // Cliente novo vindo do QR: abre o jogo mesmo que já exista conversa aberta (só com a palavra-chave se a conversa não for nova)
   if (m.type === "text" && await campanhaNovoCliente(conversa.id, numeroId, telefone, nome, textoDa(m), conversa.etapa !== "novo")) return;
+  if (idJogo && idJogo.startsWith("nota:")) { // resposta da avaliação do pedido
+    const [, ped, n] = idJogo.split(":");
+    const r = await registrarNota(db, Number(ped), Number(n), telefone);
+    if (r.resultado === "invalida") return;
+    const tx = await carregarTextos();
+    if (r.resultado === "ok" && r.baixa) {
+      await enviarTexto(conversa.id, numeroId, telefone, tx.avaliacao_baixa);
+      if (conversa.status === "bot") await db.from("wa_conversas").update({ status: "fila", setor: "televendas", etapa: "encaminhada", ultima_msg_em: new Date().toISOString() }).eq("id", conversa.id);
+      return;
+    }
+    await enviarTexto(conversa.id, numeroId, telefone, tx.avaliacao_obrigado);
+    if (r.google) await enviarTexto(conversa.id, numeroId, telefone, preencher(tx.avaliacao_google, { link: r.google }));
+    return;
+  }
   if (conversa.status !== "bot") { // já está na fila ou com vendedor: o bot só trata o toque em "Quero este"/lista de produtos
     const a = acaoDoId(idDoInterativo(m));
     if (a?.add != null) await incluirNoPedidoDoAtendente(conversa.id, numeroId, telefone, nome, a.add);

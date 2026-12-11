@@ -1,0 +1,12 @@
+// Rotinas agendadas (pg_cron, a cada 5 min): pedido de avaliação depois da entrega. Exige JWT do Supabase (o cron manda a chave anon).
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { pedirAvaliacoes } from "./avaliacao.ts";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+Deno.serve(async () => {
+  const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
+  const resultado: Record<string, unknown> = {};
+  try { resultado.avaliacao = await pedirAvaliacoes(db, WA_TOKEN); } catch (e) { console.error("avaliacao", String(e)); resultado.avaliacao = { erro: String(e) }; }
+  console.log(JSON.stringify(resultado));
+  return new Response(JSON.stringify(resultado), { status: 200, headers: { "content-type": "application/json" } });
+});
