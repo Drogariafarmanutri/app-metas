@@ -1007,8 +1007,20 @@ async function baixarMidia(m: any): Promise<Record<string, string | null>> {
   }
 }
 
+// DDD + 8 últimos dígitos: o mesmo número com ou sem o 9 (a Meta às vezes entrega sem) dá a mesma chave. Igual a wa_chave_bloqueio no banco.
+export function chaveBloqueio(tel: string): string | null {
+  let d = String(tel ?? "").replace(/\D/g, "");
+  if (/^55\d{10,11}$/.test(d)) d = d.slice(2);
+  return d.length >= 10 ? d.slice(0, 2) + d.slice(-8) : null;
+}
 async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   const telefone = String(m.from).replace(/\D/g, "");
+  // Número bloqueado pelo gerente: ignora (não responde, não guarda, não cria conversa). Só conta a tentativa.
+  const chave = chaveBloqueio(telefone);
+  if (chave) {
+    const { data: bl } = await db.from("wa_bloqueios").select("tentativas").eq("chave", chave).maybeSingle();
+    if (bl) { await db.from("wa_bloqueios").update({ tentativas: (bl.tentativas ?? 0) + 1, ultima_tentativa: new Date().toISOString() }).eq("chave", chave); return; }
+  }
   const { data: contato } = await db.from("wa_contatos")
     .upsert({ telefone, ...(nome ? { nome } : {}) }, { onConflict: "telefone" }).select("id").single();
   if (!contato) return;

@@ -37,6 +37,11 @@ export async function pedirAvaliacoes(db: any, waToken: string, chamar: typeof f
     const { data: conv } = await db.from("wa_conversas").select("id,numero_id,ultima_msg_cliente_em,wa_contatos(telefone)").eq("id", p.conversa_id).maybeSingle();
     const tel = conv?.wa_contatos?.telefone as string | undefined;
     if (!conv || !tel) { await falhou("conversa_nao_encontrada"); continue; }
+    { // número bloqueado pelo gerente: não pede avaliação
+      const d = tel.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+      const { data: bl } = d.length >= 10 ? await db.from("wa_bloqueios").select("chave").eq("chave", d.slice(0, 2) + d.slice(-8)).maybeSingle() : { data: null };
+      if (bl) { await falhou("bloqueado"); continue; }
+    }
     if (!conv.ultima_msg_cliente_em || agora - Date.parse(conv.ultima_msg_cliente_em) > JANELA_MS) { await falhou("janela_24h"); continue; }
     if (!waToken) { await falhou("sem_token"); continue; }
     const corpo = modelo.replace(/\{pedido\}/g, String(p.id));

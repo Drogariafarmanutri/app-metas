@@ -456,6 +456,7 @@ function painelHTML() {
   else if (c.status === "bot") botoes = `<button class="primario" id="b-assumir-robo">Assumir do robô</button>`;
   else if (dono) botoes = `<button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
   if (S.gerente && !dono && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="sec" id="b-transferir">Redirecionar</button>` + (c.status === "atendendo" ? `<button class="perigo" id="b-cancelar">Cancelar conversa</button>` : "");
+  if (S.gerente && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="perigo" id="b-bloquear" title="O robô passa a ignorar este número (concorrente, spam...)">🚫 Bloquear número</button>`;
   const aberta = janelaAberta(c);
   let aviso = "";
   if (c.status === "fechada") aviso = c.cancelada_em ? `Conversa cancelada${c.cancelada_motivo ? `: ${c.cancelada_motivo}` : ""}${c.cancelada_obs ? ` — ${c.cancelada_obs}` : ""}. Somente leitura.` : "Conversa finalizada. Somente leitura.";
@@ -677,6 +678,18 @@ raiz.addEventListener("click", async (ev) => {
       if (!confirm("O cliente ainda está com o robô. Assumir esta conversa agora?")) return;
       return executar({ conversa_id: S.aberta, acao: "assumir_robo" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
     case "b-assumir": return executar({ conversa_id: S.aberta, acao: "assumir" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
+    case "b-bloquear": {
+      const c = atual(), tel = c?.wa_contatos?.telefone;
+      if (!c || !tel) return;
+      if (!confirm(`Bloquear o número ${fone(tel)}?\n\nO robô passa a ignorar as mensagens dele (não responde e não entra na fila) e esta conversa será encerrada. Você pode desbloquear em ⚙ Configurações → 🚫 Bloqueados.`)) return;
+      const motivo = prompt("Motivo (opcional). Ex.: concorrente, spam", "");
+      if (motivo === null) return;
+      if (S.ocupado) return;
+      S.ocupado = true;
+      try { const { error } = await sb.rpc("wa_bloquear_numero", { p_telefone: tel, p_motivo: motivo }); if (error) throw error; S.aberta = null; toast("Número bloqueado."); } catch (e) { console.error(e); toast(msgErro(e)); }
+      S.ocupado = false;
+      return atualizar(true);
+    }
     case "b-transferir": S.dialogo = { tipo: "transferir", para: "", obs: "" }; return desenhar();
     case "b-cancelar": S.dialogo = { tipo: "cancelar", motivo: "", obs: "" }; return desenhar();
     case "b-dlg-fechar": S.dialogo = null; return desenhar();
