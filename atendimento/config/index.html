@@ -172,7 +172,7 @@ function telaBloqueio() {
 
 // ---------------------------------------------------------------- dados
 async function carregar() {
-  const [t, r, c, mo, jg, cp, fx, av, ab, vi, vr, sn] = await Promise.all([
+  const [t, r, c, mo, jg, cp, fx, av, ab, vi, vr, sn, bq] = await Promise.all([
     sb.from("wa_textos").select("chave,texto"),
     sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,produtos,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
@@ -185,8 +185,10 @@ async function carregar() {
     sb.from("wa_contatos").select("id", { count: "exact", head: true }).not("grupo_vip_entrou_em", "is", null),
     sb.from("wa_contatos").select("id", { count: "exact", head: true }).gt("grupo_vip_recusas", 0).is("grupo_vip_entrou_em", null),
     sb.from("wa_sinonimos").select("marca,ativo").order("marca"),
+    sb.from("wa_bloqueios").select("chave,telefone,motivo,bloqueado_em,tentativas,ultima_tentativa").order("bloqueado_em", { ascending: false }),
   ]);
   S.sin = sn.data || [];
+  S.bloq = bq.data || [];
   S.vip = { entraram: vi.count || 0, recusaram: vr.count || 0 };
   S.abertas = ab.data || [];
   S.aval = av.data || [];
@@ -209,11 +211,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : htmlRapidas()}</main>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -360,6 +362,16 @@ function htmlSin() {
     <div class="cartao"><h2>Cadastradas (${l.length})</h2>
       ${l.length ? l.map((x) => `<div class="linha"><span><b>${esc(x.marca)}</b> → ${esc(x.ativo)}</span><button class="sec" type="button" data-sin-del="${esc(x.marca)}">Remover</button></div>`).join("") : '<p class="dica">Nenhuma.</p>'}</div>`;
 }
+function htmlBloq() {
+  const l = S.bloq || [];
+  const dt = (x) => x ? new Date(x).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+  return `<div class="cartao"><h2>Bloquear número</h2>
+      <p class="dica">Número bloqueado é <b>ignorado pelo robô</b>: não recebe resposta, não cria conversa e não entra na fila de atendimento. Serve para concorrente que só faz orçamento ou para spam. Também dá para bloquear direto na conversa (botão 🚫 Bloquear número). O cliente não é avisado. O número é reconhecido com ou sem o 9.</p>
+      <div class="linha"><label>Telefone com DDD<input type="text" id="bl-tel" placeholder="ex.: 38 99999-0000" inputmode="tel"></label><label>Motivo (opcional)<input type="text" id="bl-motivo" maxlength="200" placeholder="ex.: concorrente"></label><button class="primario" type="button" id="b-bloq">Bloquear</button></div>
+      <p class="erro" id="e-bloq"></p></div>
+    <div class="cartao"><h2>Números bloqueados (${l.length})</h2>
+      ${l.length ? l.map((x) => `<div class="linha"><span><b>${esc(x.telefone)}</b>${x.motivo ? " — " + esc(x.motivo) : ""}<br><span class="dica">bloqueado em ${dt(x.bloqueado_em)} · ${Number(x.tentativas || 0)} mensagem(ns) ignorada(s)${x.ultima_tentativa ? " · última " + dt(x.ultima_tentativa) : ""}</span></span><button class="sec" type="button" data-bloq-del="${esc(x.chave)}">Desbloquear</button></div>`).join("") : '<p class="dica">Nenhum número bloqueado.</p>'}</div>`;
+}
 function htmlMotivos() {
   const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
     <label>Motivo<input type="text" data-m-nome value="${esc(m.nome)}" maxlength="80"></label>
@@ -437,6 +449,22 @@ document.addEventListener("click", async (ev) => {
       const ab = document.getElementById("i-abre").value, fe = document.getElementById("i-fecha").value;
       if (!ab || !fe) return toast("Informe os dois horários.");
       b.disabled = true; await salvarTexto("abre", ab); await salvarTexto("fecha", fe); toast("Horário salvo."); return desenhar();
+    }
+    if (b.id === "b-bloq") {
+      const e = document.getElementById("e-bloq"), tel = document.getElementById("bl-tel").value.trim(), motivo = document.getElementById("bl-motivo").value.trim();
+      if (tel.replace(/\D/g, "").length < 10) { e.textContent = "Escreva o telefone com DDD (10 ou 11 números)."; return; }
+      e.textContent = ""; b.disabled = true;
+      const { error } = await sb.rpc("wa_bloquear_numero", { p_telefone: tel, p_motivo: motivo });
+      if (error) throw error;
+      const { data } = await sb.from("wa_bloqueios").select("chave,telefone,motivo,bloqueado_em,tentativas,ultima_tentativa").order("bloqueado_em", { ascending: false });
+      S.bloq = data || []; toast("Número bloqueado."); return desenhar();
+    }
+    if (b.dataset.bloqDel) {
+      if (!confirm("Desbloquear este número? O robô volta a atender as mensagens dele.")) return;
+      b.disabled = true;
+      const { error } = await sb.rpc("wa_desbloquear_numero", { p_chave: b.dataset.bloqDel });
+      if (error) throw error;
+      S.bloq = (S.bloq || []).filter((x) => x.chave !== b.dataset.bloqDel); toast("Desbloqueado."); return desenhar();
     }
     if (b.id === "b-sin") {
       const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
