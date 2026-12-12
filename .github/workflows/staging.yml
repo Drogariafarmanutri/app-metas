@@ -69,4 +69,4 @@ jobs:
           rm -f /tmp/env.staging
 
       - name: Publicar funções
-        run: supabase functions deploy --project-ref "$STAGING_REF" --use-api
+        run: supabase functions deploy --project-ref "$STAGING_REF" --use-api --yes
