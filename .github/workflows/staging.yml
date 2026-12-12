@@ -47,7 +47,9 @@ jobs:
           ! grep -rq "$PROD_REF" supabase/migrations || { echo "ainda há referência à produção"; exit 1; }
 
       - name: Aplicar migrações
-        run: supabase db push --include-all --yes
+        run: |
+          if supabase db push --help 2>&1 | grep -q -- '--remote'; then F=--remote; else F=--linked; fi
+          supabase db push $F --include-all --yes
 
       - name: Segredos das funções (só os que foram cadastrados)
         env:
