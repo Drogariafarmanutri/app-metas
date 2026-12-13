@@ -1,5 +1,6 @@
 // Webhook do WhatsApp Cloud API (Meta). Recebe mensagens/status e grava no Supabase.
 // Segredos: WA_VERIFY_TOKEN (você inventa, usa na tela da Meta), WA_APP_SECRET (chave secreta do app).
+import "../_shared/simulacao.ts";
 import { registrarNota } from "./avaliacao.ts";
 import { transcrever } from "./transcricao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -1021,9 +1022,9 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
     const { data: bl } = await db.from("wa_bloqueios").select("tentativas").eq("chave", chave).maybeSingle();
     if (bl) { await db.from("wa_bloqueios").update({ tentativas: (bl.tentativas ?? 0) + 1, ultima_tentativa: new Date().toISOString() }).eq("chave", chave); return; }
   }
-  const { data: contato } = await db.from("wa_contatos")
+  const { data: contato, error: errContato } = await db.from("wa_contatos")
     .upsert({ telefone, ...(nome ? { nome } : {}) }, { onConflict: "telefone" }).select("id").single();
-  if (!contato) return;
+  if (!contato) { console.error("guardarMensagem: contato não gravado", JSON.stringify(errContato ?? null)); return; }
 
   let { data: conversa } = await db.from("wa_conversas").select("id, status, etapa, contexto")
     .eq("contato_id", contato.id).eq("numero_id", numeroId).neq("status", "fechada").maybeSingle();
@@ -1031,7 +1032,7 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
     ({ data: conversa } = await db.from("wa_conversas")
       .insert({ contato_id: contato.id, numero_id: numeroId }).select("id, status, etapa, contexto").single());
   }
-  if (!conversa) return;
+  if (!conversa) { console.error("guardarMensagem: conversa não criada", numeroId); return; }
 
   const agora = new Date().toISOString();
   const { data: nova } = await db.from("wa_mensagens").upsert({

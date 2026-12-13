@@ -7,6 +7,7 @@
 // Corpo: { rodada, itens: [...] }  (lote de produtos)   ou   { rodada, fim: true, total }  (encerra a rodada).
 // No fim, apaga os produtos que não vieram nesta rodada (deixaram de existir no Automatiza) — mas só se
 // chegaram pelo menos 99% do total anunciado, para uma rodada incompleta nunca esvaziar o catálogo.
+import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pedidoFaturado, pedidoGravado } from "./avisos.ts";
 

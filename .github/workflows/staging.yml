@@ -1,0 +1,74 @@
+# Ambiente de TESTES do BOTFARMANUTRI.
+# Todo push na branch "staging" aplica as migrações e publica as funções no projeto de testes
+# (farmanutri-receitas-teste). A produção (branch main) NÃO é tocada por este workflow.
+name: Deploy staging (testes)
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+env:
+  STAGING_REF: zffvzydvtsjsvjvqysgx
+  PROD_REF: pfhkysaprroqgfbzrgsr
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+  SUPABASE_DB_PASSWORD: ${{ secrets.STAGING_DB_PASSWORD }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trava de segurança (nunca publicar na produção)
+        run: |
+          if [ "$STAGING_REF" = "$PROD_REF" ]; then echo "STAGING_REF igual ao da produção, abortando"; exit 1; fi
+          test -n "$SUPABASE_ACCESS_TOKEN" || { echo "Falta o segredo SUPABASE_ACCESS_TOKEN no GitHub"; exit 1; }
+          test -n "$SUPABASE_DB_PASSWORD" || { echo "Falta o segredo STAGING_DB_PASSWORD no GitHub"; exit 1; }
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Ligar ao projeto de testes
+        run: supabase link --project-ref "$STAGING_REF" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Apontar as rotinas (cron) para o projeto de testes
+        run: |
+          ANON=$(supabase projects api-keys --project-ref "$STAGING_REF" -o json | python3 -c "import json,sys; print([k['api_key'] for k in json.load(sys.stdin) if k['name']=='anon'][0])")
+          PROD_ANON=$(grep -rhoE "Bearer eyJ[A-Za-z0-9._-]+" supabase/migrations | sort -u | head -1 | sed 's/Bearer //')
+          echo "::add-mask::$ANON"
+          sed -i "s/$PROD_REF/$STAGING_REF/g" supabase/migrations/*.sql
+          if [ -n "$PROD_ANON" ]; then sed -i "s|$PROD_ANON|$ANON|g" supabase/migrations/*.sql; fi
+          ! grep -rq "$PROD_REF" supabase/migrations || { echo "ainda há referência à produção"; exit 1; }
+
+      - name: Aplicar migrações
+        run: |
+          if supabase db push --help 2>&1 | grep -q -- '--remote'; then F=--remote; else F=--linked; fi
+          supabase db push $F --include-all --yes
+
+      - name: Segredos das funções (só os que foram cadastrados)
+        env:
+          S_WA_TOKEN: ${{ secrets.STAGING_WA_TOKEN }}
+          S_WA_APP_SECRET: ${{ secrets.STAGING_WA_APP_SECRET }}
+          S_WA_VERIFY_TOKEN: ${{ secrets.STAGING_WA_VERIFY_TOKEN }}
+          S_GROQ_API_KEY: ${{ secrets.STAGING_GROQ_API_KEY }}
+          S_ANTHROPIC_API_KEY: ${{ secrets.STAGING_ANTHROPIC_API_KEY }}
+          S_SYNC_TOKEN: ${{ secrets.STAGING_SYNC_TOKEN }}
+        run: |
+          : > /tmp/env.staging
+          for n in WA_TOKEN WA_APP_SECRET WA_VERIFY_TOKEN GROQ_API_KEY ANTHROPIC_API_KEY SYNC_TOKEN; do
+            v=$(printenv "S_$n" || true)
+            if [ -n "$v" ]; then printf '%s=%s\n' "$n" "$v" >> /tmp/env.staging; else echo "sem valor para $n (pulando)"; fi
+          done
+          echo 'WA_SIMULAR=1' >> /tmp/env.staging   # modo simulação: nada sai pela Meta neste ambiente
+          echo 'LIBERAR_ATIVO=1' >> /tmp/env.staging
+          if [ -s /tmp/env.staging ]; then supabase secrets set --env-file /tmp/env.staging --project-ref "$STAGING_REF" --yes; fi
+          rm -f /tmp/env.staging
+
+      - name: Publicar funções
+        run: supabase functions deploy --project-ref "$STAGING_REF" --use-api --yes
