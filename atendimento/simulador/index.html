@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Simulador BOTFARMANUTRI (TESTES)</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#e5ddd5;height:100vh;height:100dvh;display:flex;flex-direction:column}
+  .faixa{background:#c62828;color:#fff;text-align:center;font-weight:700;padding:8px 10px;letter-spacing:.5px;font-size:14px}
+  .topo{background:#075e54;color:#fff;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .topo input{padding:6px 8px;border:0;border-radius:6px;font-size:14px;min-width:0}
+  .topo input#tel{width:150px}.topo input#nome{width:120px}
+  .topo button{background:#128c7e;color:#fff;border:0;border-radius:6px;padding:7px 10px;font-size:13px;cursor:pointer}
+  #estado{font-size:12px;opacity:.85;margin-left:auto}
+  #chat{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:6px}
+  .msg{max-width:82%;padding:7px 10px;border-radius:8px;font-size:15px;line-height:1.35;white-space:pre-wrap;word-wrap:break-word;box-shadow:0 1px 1px rgba(0,0,0,.15)}
+  .cli{align-self:flex-end;background:#dcf8c6}
+  .bot{align-self:flex-start;background:#fff}
+  .atd{align-self:flex-start;background:#e3f2fd}
+  .meta{font-size:11px;color:#667;margin-top:3px}
+  .op{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+  .op button{background:#fff;border:1px solid #128c7e;color:#128c7e;border-radius:6px;padding:7px;font-size:14px;cursor:pointer;text-align:center}
+  .op button:hover{background:#e8f5f3}
+  .op small{display:block;color:#667;font-size:11px}
+  .aviso{align-self:center;background:#fff3cd;color:#664d03;font-size:12px;border-radius:6px;padding:5px 9px;max-width:90%;text-align:center}
+  form{display:flex;gap:6px;padding:8px;background:#f0f0f0}
+  form input{flex:1;padding:10px;border:1px solid #ccc;border-radius:20px;font-size:16px;min-width:0}
+  form button{background:#128c7e;color:#fff;border:0;border-radius:20px;padding:0 18px;font-size:15px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="faixa">⚠ AMBIENTE DE TESTES — nada aqui chega a clientes reais</div>
+<div class="topo">
+  <span>Cliente:</span>
+  <input id="tel" inputmode="numeric" aria-label="Telefone do cliente de mentira">
+  <input id="nome" aria-label="Nome do cliente de mentira">
+  <button id="recomecar" type="button">↺ Recomeçar</button>
+  <span id="estado"></span>
+</div>
+<div id="chat" aria-live="polite"></div>
+<form id="f" autocomplete="off">
+  <input id="txt" placeholder="Digite como se fosse o cliente…" aria-label="Mensagem">
+  <button type="submit">Enviar</button>
+</form>
+<script>
+const API = "https://zffvzydvtsjsvjvqysgx.supabase.co/functions/v1/wa-simulador";
+const $ = (id) => document.getElementById(id);
+const chat = $("chat");
+let ultimo = "", vistos = new Set(), ocupado = false;
+
+function guardar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function ler(k, padrao) { try { return localStorage.getItem(k) || padrao; } catch (e) { return padrao; } }
+$("tel").value = ler("sim_tel", "5500000000001");
+$("nome").value = ler("sim_nome", "Cliente Teste");
+$("tel").addEventListener("change", () => { guardar("sim_tel", $("tel").value); recarregar(); });
+$("nome").addEventListener("change", () => guardar("sim_nome", $("nome").value));
+
+async function chamar(corpo) {
+  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ telefone: $("tel").value, nome: $("nome").value, ...corpo }) });
+  if (r.status === 404) throw new Error("Simulador desligado neste projeto (produção?).");
+  return r.json();
+}
+
+function bolha(m) {
+  const d = document.createElement("div");
+  const quem = m.direcao === "entrada" ? "cli" : (m.origem === "bot" ? "bot" : "atd");
+  d.className = "msg " + quem;
+  d.dataset.id = m.id;
+  const t = document.createElement("div");
+  t.textContent = m.texto || (m.tipo && m.tipo !== "text" ? "[" + m.tipo + "]" : "");
+  d.appendChild(t);
+  const iv = m.interativo;
+  if (iv && iv.formulario) {
+    const a = document.createElement("div"); a.className = "meta";
+    a.textContent = "📋 O bot enviou o formulário de pedido do WhatsApp (o formulário em si não é simulado aqui; escreva as respostas).";
+    d.appendChild(a);
+  }
+  if (iv && (iv.botoes || iv.linhas)) {
+    const box = document.createElement("div"); box.className = "op";
+    const lista = !!iv.linhas;
+    (iv.botoes || iv.linhas).forEach((o) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = o.title;
+      if (o.description) { const s = document.createElement("small"); s.textContent = o.description; b.appendChild(s); }
+      b.addEventListener("click", () => clicar(o, lista, box));
+      box.appendChild(b);
+    });
+    d.appendChild(box);
+  }
+  const mt = document.createElement("div"); mt.className = "meta";
+  mt.textContent = (quem === "bot" ? "🤖 bot" : quem === "atd" ? "🧑 atendente" : "cliente") + " · " + new Date(m.criado_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  d.appendChild(mt);
+  return d;
+}
+
+async function clicar(o, lista, box) {
+  box.querySelectorAll("button").forEach((x) => x.disabled = true);
+  await chamar({ acao: "opcao", id: o.id, titulo: o.title, lista });
+  atualizar();
+}
+
+async function atualizar() {
+  if (ocupado) return; ocupado = true;
+  try {
+    const r = await chamar({ acao: "ler", depois: ultimo });
+    $("estado").textContent = r.status ? "conversa: " + r.status + (r.etapa ? " / " + r.etapa : "") : "sem conversa";
+    let chegou = false;
+    for (const m of r.mensagens || []) {
+      if (vistos.has(m.id)) continue;
+      vistos.add(m.id); chegou = true;
+      const nova = bolha(m);
+      // só a última mensagem do bot mantém os botões clicáveis
+      chat.querySelectorAll(".op button").forEach((x) => { x.disabled = true; });
+      chat.appendChild(nova);
+      if (m.criado_em > ultimo) ultimo = m.criado_em;
+    }
+    if (chegou) chat.scrollTop = chat.scrollHeight;
+  } catch (e) {
+    $("estado").textContent = e.message;
+  } finally { ocupado = false; }
+}
+
+function recarregar() { chat.textContent = ""; ultimo = ""; vistos = new Set(); atualizar(); }
+
+$("f").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const t = $("txt").value.trim(); if (!t) return;
+  $("txt").value = "";
+  await chamar({ acao: "texto", texto: t });
+  atualizar();
+});
+$("recomecar").addEventListener("click", async () => {
+  await chamar({ acao: "recomecar" });
+  const a = document.createElement("div"); a.className = "aviso"; a.textContent = "Conversa encerrada. A próxima mensagem começa uma conversa nova.";
+  chat.appendChild(a); chat.scrollTop = chat.scrollHeight;
+  ultimo = ""; atualizar();
+});
+recarregar();
+setInterval(atualizar, 2000);
+</script>
+</body>
+</html>
