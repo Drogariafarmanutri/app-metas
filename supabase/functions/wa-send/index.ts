@@ -26,6 +26,33 @@ function numeroParaEnvio(tel: string): string {
   return /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
 }
 
+
+// Mensagem de boas-vindas quando o atendente assume: apresenta o vendedor pelo nome. Só dentro da janela de 24 h, uma vez por atendente em cada conversa,
+// e não na fila de SEPARAÇÃO (o cliente já fez o pedido). Uma falha aqui nunca impede de assumir.
+async function boasVindas(conversaId: string, conv: any, telefone: string, eu: string) {
+  if (!WA_TOKEN || !telefone) return;
+  const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
+  if (Date.now() - ult > 24 * 3600 * 1000) return;
+  const { data: c2 } = await db.from("wa_conversas").select("setor").eq("id", conversaId).maybeSingle();
+  if (c2?.setor === "separacao") return;
+  const { data: v } = await db.from("vendedores").select("nome").eq("user_id", eu).maybeSingle();
+  const nome = String(v?.nome ?? "").trim().split(/\s+/)[0];
+  if (!nome) return;
+  const bonito = nome.charAt(0).toUpperCase() + nome.slice(1).toLowerCase();
+  const texto = `Olá! Aqui é o(a) ${bonito}, da Farmanutri. 😊 Vou te atender a partir de agora. Como posso ajudar?`;
+  const { data: jaFoi } = await db.from("wa_mensagens").select("id").eq("conversa_id", conversaId).eq("vendedor_id", eu).eq("texto", texto).limit(1);
+  if (jaFoi?.length) return;
+  const r = await fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${WA_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), type: "text", text: { body: texto } }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("boas-vindas falhou", r.status, JSON.stringify(j)); return; }
+  await db.from("wa_mensagens").insert({ conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: eu, tipo: "text", texto, status_envio: "sent" });
+}
+
 // ---- gerente, lista de atendentes, transferência e cancelamento
 async function ehGerente(eu: string): Promise<boolean> {
   const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", eu).maybeSingle();
@@ -337,6 +364,7 @@ Deno.serve(async (req: Request) => {
     const q = db.from("wa_conversas").update(upd).eq("id", conversa_id);
     const { data: linhas } = await (acao === "assumir" ? q.eq("status", "fila") : acao === "assumir_robo" ? q.eq("status", "bot") : q.eq("vendedor_id", eu).eq("status", "atendendo")).select("id");
     if (!linhas?.length) return json(409, { error: acao === "assumir" ? "ja_assumida" : acao === "assumir_robo" ? "nao_esta_com_robo" : "nao_e_sua" });
+    if (acao === "assumir" || acao === "assumir_robo") { try { await boasVindas(conversa_id, conv, telefone, eu); } catch (e) { console.error("boas-vindas", String(e)); } }
     return json(200, { ok: true });
   }
 

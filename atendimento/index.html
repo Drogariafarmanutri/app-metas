@@ -35,6 +35,8 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .lateral{display:flex;flex-direction:column;background:#fff;border-right:1px solid var(--borda);min-height:0}
 .topo{background:var(--azul);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topo h1{font-size:18px}
+.topo .logado{font-size:12px;opacity:.9;margin-top:2px}
+.selo-atd{display:inline-block;margin-top:3px;font-size:11px;font-weight:700;padding:1px 8px;border-radius:9px;background:var(--gelo);color:var(--azul-escuro)}
 .topo .acoes{display:flex;gap:6px}
 .topo button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px}
 .abas{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--borda)}
@@ -296,7 +298,7 @@ async function carregarLista() {
   }
   return true;
 }
-const nomeAtendente = (uid) => S.equipe.find((a) => a.user_id === uid)?.nome || "outro atendente";
+const nomeAtendente = (uid) => (uid === S.eu && S.meuNome) || S.equipe.find((a) => a.user_id === uid)?.nome || "outro atendente";
 async function carregarEquipe() {
   try { const r = await chamar({ acao: "atendentes" }); S.equipe = r.atendentes || []; } catch (e) { console.error(e); }
   try { const { data } = await sb.from("wa_motivos_cancelamento").select("nome,requer_obs").eq("ativo", true).order("ordem").order("id"); S.motivos = data || []; } catch (e) { console.error(e); }
@@ -361,7 +363,7 @@ async function carregarVendedores() {
   const { data } = await sb.from("wa_vendedores").select("id,nome,atividade,filial").order("nome");
   S.vendedores = data || [];
   // O código do atendente no app de metas é o mesmo código do vendedor no Automatiza.
-  try { const { data: eu } = await sb.from("vendedores").select("codigo,gestor").eq("user_id", S.eu).maybeSingle(); S.meuCodigo = eu?.codigo ?? null; S.gerente = eu?.gestor === true; } catch (e) { S.meuCodigo = null; S.gerente = false; }
+  try { const { data: eu } = await sb.from("vendedores").select("codigo,gestor,nome").eq("user_id", S.eu).maybeSingle(); S.meuCodigo = eu?.codigo ?? null; S.meuNome = eu?.nome || null; S.gerente = eu?.gestor === true; } catch (e) { S.meuCodigo = null; S.gerente = false; }
   try {
     const { data: f } = await sb.from("wa_config").select("valor").eq("chave", "fretes").maybeSingle();
     const l = String(f?.valor || "").split(",").map((x) => Number(x.trim().replace(",", "."))).filter((x) => x > 0 && x <= 99);
@@ -430,7 +432,7 @@ function desenhar() {
   raiz.innerHTML = `
   <div class="app ${S.aberta ? "com-conversa" : ""}">
     <section class="lateral" aria-label="Conversas">
-      <div class="topo"><h1>Atendimento</h1><div class="acoes">
+      <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
         <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
         <button type="button" id="b-sair">Sair</button></div></div>
@@ -475,7 +477,7 @@ function dialogoHTML() {
 function itemHTML(c) {
   const espera = c.status === "fila" ? `<span class="etq espera">espera ${ha(c.ultima_msg_cliente_em || c.ultima_msg_em)}</span>` : "";
   const sep = c.status === "fila" && c.setor === "separacao" ? `<span class="etq">separação</span>` : "";
-  const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" && !minhas(c) ? `<span class="etq">${esc(nomeAtendente(c.vendedor_id))}</span>` : c.status === "fechada" ? (c.cancelada_em ? `<span class="etq canc">cancelada</span>` : `<span class="etq">finalizada</span>`) + (c.vendedor_id ? `<span class="etq">${esc(nomeAtendente(c.vendedor_id))}</span>` : "") : "";
+  const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" ? `<span class="etq">👤 ${esc(nomeAtendente(c.vendedor_id))}${minhas(c) ? " (você)" : ""}</span>` : c.status === "fechada" ? (c.cancelada_em ? `<span class="etq canc">cancelada</span>` : `<span class="etq">finalizada</span>`) + (c.vendedor_id ? `<span class="etq">${esc(nomeAtendente(c.vendedor_id))}</span>` : "") : "";
   return `<button class="item" data-id="${c.id}" ${c.id === S.aberta ? 'aria-current="true"' : ""}>
     <div class="l1"><span>${esc(nomeDe(c))}</span><span>${ha(c.ultima_msg_em)}</span></div>
     <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${espera}${sep}${quem}</div></button>`;
@@ -521,7 +523,7 @@ function painelHTML() {
   }).join("");
   return `<div class="chat">
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
-      <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${botoes}</div>
+      <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${c.status === "atendendo" && c.vendedor_id ? `<span class="selo-atd">👤 Atendendo: ${esc(nomeAtendente(c.vendedor_id))}${dono ? " (você)" : ""}</span>` : ""}${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${botoes}</div>
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso ${!dono && (S.gerente || S.transHoje.has(c.id)) ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
