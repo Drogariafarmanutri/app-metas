@@ -137,6 +137,13 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .compor textarea{flex:1;resize:none;border:1.5px solid var(--campo);border-radius:12px;padding:10px;max-height:140px;min-height:44px}
 .compor textarea:disabled{background:#F1F4F7}
 .compor .primario{height:44px}
+.compor{position:relative}
+.compor .b-emoji{height:44px;width:44px;border:1.5px solid var(--campo);border-radius:12px;background:#fff;font-size:20px;line-height:1;padding:0}
+.emoji-pop{position:absolute;left:14px;bottom:62px;z-index:8;width:min(340px,calc(100% - 28px));max-height:240px;overflow:auto;background:#fff;border:1px solid var(--campo);border-radius:14px;box-shadow:0 8px 24px #0003;padding:8px}
+.emoji-pop h4{margin:6px 4px 2px;font-size:12px;color:var(--cinza)}
+.emoji-pop .grade{display:flex;flex-wrap:wrap}
+.emoji-pop button{border:0;background:none;font-size:24px;width:40px;height:40px;border-radius:8px;cursor:pointer}
+.emoji-pop button:hover,.emoji-pop button:focus-visible{background:#EEF2F6}
 .nada{margin:auto;color:var(--cinza);text-align:center;padding:24px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9}
 
@@ -196,6 +203,21 @@ const raiz = document.getElementById("raiz");
 const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
+// Teclado de emojis do atendimento (os de uso mais comum numa farmácia). Clique insere na mensagem, onde está o cursor.
+const EMOJIS = [
+  ["Carinhas", "😀 😃 😄 😁 😆 😅 😂 🤣 🙂 😉 😊 😇 🥰 😍 😘 😋 😎 🤗 🤔 😐 😅 😌 😴 😷 🤒 🤕 🥲 😢 😭 😬 🙃 😮"],
+  ["Gestos", "👍 👏 🙌 🙏 🤝 👋 ✌️ 🤞 👌 💪 👇 👉 👈 ☝️ ✅ ❌ ⚠️ ❗ ❓ ✔️ ➡️ ⭐ 🌟 ✨"],
+  ["Corações", "❤️ 🧡 💛 💚 💙 💜 🩷 💖 💕 💝 😻 🥳 🎉 🎁 🍀 🌸 🌞 🌈"],
+  ["Farmácia e loja", "💊 💉 🩺 🩹 🌡️ 🧴 🧼 🧽 🪥 🍼 👶 👵 👴 🧑‍⚕️ 🏥 🛒 🛍️ 💳 💰 🧾 📦 🚚 🛵 🏠 📍 ⏰ 📅 📞 📱 💬"],
+];
+const emojiHtml = () => EMOJIS.map(([nome, lista]) => `<h4>${nome}</h4><div class="grade">${[...new Set(lista.split(" "))].map((e) => `<button type="button" data-emoji="${e}" aria-label="Emoji ${e}">${e}</button>`).join("")}</div>`).join("");
+function inserirNoTexto(txt) {
+  const box = document.getElementById("texto"); if (!box || box.disabled) return;
+  const i = box.selectionStart ?? box.value.length, f = box.selectionEnd ?? i;
+  box.value = box.value.slice(0, i) + txt + box.value.slice(f);
+  const pos = i + txt.length; box.focus(); box.setSelectionRange(pos, pos);
+  S.rascunhos[S.aberta] = box.value; box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 140) + "px";
+}
 const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: false, filaAnterior: null, ocupado: false, rascunhos: {},
@@ -506,6 +528,8 @@ function painelHTML() {
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
+      ${pode && S.emoji ? `<div class="emoji-pop" role="dialog" aria-label="Emojis">${emojiHtml()}</div>` : ""}
+      <button type="button" id="b-emoji" class="b-emoji" title="Emojis" aria-label="Abrir emojis" aria-expanded="${pode && S.emoji ? "true" : "false"}" ${pode ? "" : "disabled"}>😊</button>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
       <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>
   </div>
@@ -677,6 +701,8 @@ async function atualizar(forcar) {
 raiz.addEventListener("click", async (ev) => {
   const t = ev.target.closest("button");
   if (!t) return;
+  if (t.dataset.emoji) return inserirNoTexto(t.dataset.emoji);
+  if (t.id === "b-emoji") { S.emoji = !S.emoji; desenhar(); return; }
   if (t.dataset.aba) { S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
   if (t.classList.contains("item")) {
     S.aberta = t.dataset.id; S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
