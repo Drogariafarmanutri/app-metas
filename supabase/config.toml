@@ -16,3 +16,7 @@ verify_jwt = false
 # Sincronização do catálogo: a proteção é o segredo SYNC_TOKEN (cabeçalho x-sync-token), não o JWT.
 [functions.wa-sync-produtos]
 verify_jwt = false
+
+# Liberação para produção (só ativa no projeto de testes, com LIBERAR_ATIVO=1; a função confere o login de gerente).
+[functions.wa-liberar]
+verify_jwt = false
