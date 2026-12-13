@@ -54,8 +54,32 @@ export async function pedidoGravado(db: any, pedidoId: number, waToken: string, 
   await db.from("wa_conversas").update({ status: "fila", setor: "separacao", etapa: "encaminhada", vendedor_id: null, ultima_msg_em: new Date().toISOString() })
     .eq("id", ped.conversa_id).neq("status", "fechada");
   const r = await enviarAviso(db, pedidoId, "separacao", waToken, chamar);
+  // Logo depois do aviso, a figurinha animada de agradecimento (só sai junto com o aviso, então nunca repete).
+  if (r?.ok) { try { await enviarFigurinhaObrigado(db, pedidoId, waToken, chamar); } catch (e) { console.error("figurinha de obrigado", String(e)); } }
   if (r?.ok) { try { await convidarJogo(db, pedidoId, waToken, chamar); } catch (e) { console.error("convite do jogo", String(e)); } }
   return r;
+}
+
+export const FIGURINHA_OBRIGADO = "https://drogariafarmanutri.github.io/app-metas/atendimento/figurinhas/obrigado.webp";
+
+// Figurinha "Obrigado" da Farmanutri, enviada ao cliente depois que o pedido é gravado no Automatiza. Falha aqui nunca afeta o pedido.
+export async function enviarFigurinhaObrigado(db: any, pedidoId: number, waToken: string, chamar: typeof fetch = fetch): Promise<{ ok: boolean; motivo?: string }> {
+  if (!waToken) return { ok: false, motivo: "sem_token" };
+  const { data: ped } = await db.from("wa_pedidos").select("conversa_id").eq("id", pedidoId).maybeSingle();
+  if (!ped) return { ok: false, motivo: "pedido_nao_encontrado" };
+  const { data: conv } = await db.from("wa_conversas").select("id,numero_id,ultima_msg_cliente_em,wa_contatos(telefone)").eq("id", ped.conversa_id).maybeSingle();
+  const telefone = conv?.wa_contatos?.telefone as string | undefined;
+  if (!conv || !telefone) return { ok: false, motivo: "conversa_nao_encontrada" };
+  if (!conv.ultima_msg_cliente_em || Date.now() - Date.parse(conv.ultima_msg_cliente_em) > JANELA_MS) return { ok: false, motivo: "janela_24h" };
+  const r = await chamar(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), type: "sticker", sticker: { link: FIGURINHA_OBRIGADO } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("figurinha falhou", r.status, JSON.stringify(j)); return { ok: false, motivo: `meta_${r.status}` }; }
+  await db.from("wa_mensagens").insert({ conversa_id: conv.id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "sticker", texto: "🙏 [Figurinha: Obrigado]", status_envio: "sent" });
+  return { ok: true };
 }
 
 // O cupom foi finalizado no caixa: avisa que saiu para entrega (ou está pronto para retirada) e encerra o atendimento.
