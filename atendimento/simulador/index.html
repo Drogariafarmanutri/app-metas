@@ -48,7 +48,7 @@
 const API = "https://zffvzydvtsjsvjvqysgx.supabase.co/functions/v1/wa-simulador";
 const $ = (id) => document.getElementById(id);
 const chat = $("chat");
-let ultimo = 0, ocupado = false, ultimoInterativoId = 0;
+let ultimo = "", vistos = new Set(), ocupado = false;
 
 function guardar(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 function ler(k, padrao) { try { return localStorage.getItem(k) || padrao; } catch (e) { return padrao; } }
@@ -106,20 +106,23 @@ async function atualizar() {
   try {
     const r = await chamar({ acao: "ler", depois: ultimo });
     $("estado").textContent = r.status ? "conversa: " + r.status + (r.etapa ? " / " + r.etapa : "") : "sem conversa";
+    let chegou = false;
     for (const m of r.mensagens || []) {
+      if (vistos.has(m.id)) continue;
+      vistos.add(m.id); chegou = true;
       const nova = bolha(m);
       // só a última mensagem do bot mantém os botões clicáveis
       chat.querySelectorAll(".op button").forEach((x) => { x.disabled = true; });
       chat.appendChild(nova);
-      ultimo = Math.max(ultimo, m.id);
+      if (m.criado_em > ultimo) ultimo = m.criado_em;
     }
-    if ((r.mensagens || []).length) chat.scrollTop = chat.scrollHeight;
+    if (chegou) chat.scrollTop = chat.scrollHeight;
   } catch (e) {
     $("estado").textContent = e.message;
   } finally { ocupado = false; }
 }
 
-function recarregar() { chat.textContent = ""; ultimo = 0; atualizar(); }
+function recarregar() { chat.textContent = ""; ultimo = ""; vistos = new Set(); atualizar(); }
 
 $("f").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -132,7 +135,7 @@ $("recomecar").addEventListener("click", async () => {
   await chamar({ acao: "recomecar" });
   const a = document.createElement("div"); a.className = "aviso"; a.textContent = "Conversa encerrada. A próxima mensagem começa uma conversa nova.";
   chat.appendChild(a); chat.scrollTop = chat.scrollHeight;
-  ultimo = 0; ultimoInterativoId = 0; atualizar();
+  ultimo = ""; atualizar();
 });
 recarregar();
 setInterval(atualizar, 2000);
