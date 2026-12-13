@@ -19,6 +19,8 @@ verify_jwt = false
 
 # Simulador (só funciona no projeto de testes, com WA_SIMULAR=1; na produção responde 404).
 [functions.wa-simulador]
+verify_jwt = false
+
 # Liberação para produção (só ativa no projeto de testes, com LIBERAR_ATIVO=1; a função confere o login de gerente).
 [functions.wa-liberar]
 verify_jwt = false
