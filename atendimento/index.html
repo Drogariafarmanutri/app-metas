@@ -178,7 +178,19 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 <div id="raiz"></div>
 <script src="../config.js"></script>
 <script type="module">
-const CFG = window.APP_CONFIG || {};
+const CFG = { ...(window.APP_CONFIG || {}) };
+// Modo teste: abra esta tela com ?ambiente=teste para conversar só com o ambiente de TESTES (nada chega a clientes reais).
+// Sem esse parâmetro nada muda: a tela segue ligada à produção.
+const AMBIENTE_TESTE = new URLSearchParams(location.search).get("ambiente") === "teste";
+if (AMBIENTE_TESTE) {
+  CFG.SUPABASE_URL = "https://zffvzydvtsjsvjvqysgx.supabase.co";
+  CFG.SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpmZnZ6eWR2dHNqc3ZqdnF5c2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MTg4MzksImV4cCI6MjExMjQ5NDgzOX0.JejMGZL1Gl298d8x8QGaGI4kXIgh6_t8hQ9-1i3PrGQ"; // chave pública (anon) do projeto de testes
+  document.title = "TESTE · " + document.title;
+  const faixa = document.createElement("div");
+  faixa.textContent = "⚠ AMBIENTE DE TESTES — nada aqui chega a clientes reais";
+  faixa.style.cssText = "background:#b42318;color:#fff;text-align:center;padding:6px;font-weight:700;position:sticky;top:0;z-index:50";
+  document.body.prepend(faixa);
+}
 const DOMINIO_EMAIL = "vendedor.farmanutri.app";
 const raiz = document.getElementById("raiz");
 const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
