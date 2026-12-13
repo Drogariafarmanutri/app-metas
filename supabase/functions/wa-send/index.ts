@@ -5,6 +5,7 @@
 //   Enviar atalho com imagens: { conversa_id, texto, imagens: ["pasta/arquivo.jpg", ...], produtos: [códigos] (lista "Escolher produtos" para o cliente pôr no pedido) }
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
+//   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
@@ -277,6 +278,24 @@ Deno.serve(async (req: Request) => {
     if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
     const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome });
     return json(r.status, r.corpo);
+  }
+
+  if (acao === "figurinha") { // o atendente manda uma figurinha animada pronta (hoje só "obrigado"); vale a janela de 24 h
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
+    if (Date.now() - ult > (24 * 60 - 5) * 60 * 1000) return json(409, { error: "janela_24h" });
+    const FIGURINHAS: Record<string, { link: string; rotulo: string }> = { obrigado: { link: "https://drogariafarmanutri.github.io/app-metas/atendimento/figurinhas/obrigado.webp", rotulo: "Obrigado" } };
+    const fig = FIGURINHAS[String(corpo.nome ?? "")];
+    if (!fig) return json(400, { error: "figurinha_invalida" });
+    const d = String(telefone).replace(/\D/g, ""), para = /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+    const r = await fetch(`https://graph.facebook.com/v21.0/${(conv as any).numero_id}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "sticker", sticker: { link: fig.link } }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error("figurinha", r.status, JSON.stringify(j)); return json(502, { error: "meta_recusou" }); }
+    await db.from("wa_mensagens").insert({ conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: "sticker", texto: `🙏 [Figurinha: ${fig.rotulo}]`, status_envio: "sent" });
+    return json(200, { ok: true });
   }
 
   if (acao === "jogo_convidar") { // o atendente manda o jogo das caixas para este cliente (precisa de campanha ativa; vale a janela de 24 h)
