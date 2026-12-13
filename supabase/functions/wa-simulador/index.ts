@@ -36,6 +36,7 @@ function interativoDe(waId: string | null): unknown {
   const corpo = decodificar(waId.slice(waId.indexOf(".", 9) + 1));
   const i = corpo?.interactive;
   if (corpo?.type === "image") return { imagem: true };
+  if (corpo?.type === "sticker") return { figurinha: corpo.sticker?.link ?? null };
   if (!i) return null;
   if (i.type === "button") return { botoes: (i.action?.buttons ?? []).map((b: any) => ({ id: b.reply.id, title: b.reply.title })) };
   if (i.type === "list") return { botao: i.action?.button, linhas: (i.action?.sections ?? []).flatMap((s: any) => s.rows ?? []).map((r: any) => ({ id: r.id, title: r.title, description: r.description ?? null })) };
