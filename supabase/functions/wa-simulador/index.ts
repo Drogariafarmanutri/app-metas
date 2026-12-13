@@ -1,0 +1,84 @@
+// Simulador de cliente WhatsApp: SÓ funciona no projeto de TESTES (segredo WA_SIMULAR=1). Na produção responde 404.
+// Faz de conta que um cliente escreveu: monta o mesmo aviso que a Meta mandaria e entrega ao wa-webhook (assinado),
+// e devolve a conversa (com botões/listas decodificados) para a tela /atendimento/simulador/.
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { decodificar, SIMULAR } from "../_shared/simulacao.ts";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const APP_SECRET = Deno.env.get("WA_APP_SECRET") ?? "";
+const NUMERO_SIMULADO = "SIMULADOR";
+const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type, authorization, apikey", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+async function assinar(corpo: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(APP_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(corpo)));
+  return "sha256=" + Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function entregarAoBot(tel: string, nome: string, msg: Record<string, unknown>) {
+  const corpo = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{ id: "SIM", changes: [{ field: "messages", value: {
+      messaging_product: "whatsapp", metadata: { display_phone_number: "550000000000", phone_number_id: NUMERO_SIMULADO },
+      contacts: [{ profile: { name: nome }, wa_id: tel }],
+      messages: [{ from: tel, id: "wamid.CLI" + crypto.randomUUID().replace(/-/g, ""), timestamp: String(Math.floor(Date.now() / 1000)), ...msg }],
+    } }] }],
+  });
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/wa-webhook`, {
+    method: "POST", headers: { "Content-Type": "application/json", "x-hub-signature-256": await assinar(corpo) }, body: corpo,
+  });
+  return r.status;
+}
+
+function interativoDe(waId: string | null): unknown {
+  if (!waId?.startsWith("wamid.SIM")) return null;
+  const corpo = decodificar(waId.slice(waId.indexOf(".", 9) + 1));
+  const i = corpo?.interactive;
+  if (corpo?.type === "image") return { imagem: true };
+  if (!i) return null;
+  if (i.type === "button") return { botoes: (i.action?.buttons ?? []).map((b: any) => ({ id: b.reply.id, title: b.reply.title })) };
+  if (i.type === "list") return { botao: i.action?.button, linhas: (i.action?.sections ?? []).flatMap((s: any) => s.rows ?? []).map((r: any) => ({ id: r.id, title: r.title, description: r.description ?? null })) };
+  if (i.type === "flow") return { formulario: true };
+  return null;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+  if (!SIMULAR) return new Response("not found", { status: 404 });
+  if (req.method !== "POST") return json({ erro: "use POST" }, 405);
+  let b: any;
+  try { b = await req.json(); } catch { return json({ erro: "json inválido" }, 400); }
+
+  const tel = String(b.telefone ?? "").replace(/\D/g, "");
+  if (!/^\d{10,15}$/.test(tel)) return json({ erro: "telefone inválido" }, 400);
+  const nome = String(b.nome ?? "Cliente Teste").slice(0, 60);
+
+  if (b.acao === "texto") {
+    const texto = String(b.texto ?? "").slice(0, 1000);
+    if (!texto) return json({ erro: "texto vazio" }, 400);
+    return json({ ok: true, webhook: await entregarAoBot(tel, nome, { type: "text", text: { body: texto } }) });
+  }
+  if (b.acao === "opcao") { // clique em botão ou item de lista
+    const msg = { type: "interactive", interactive: b.lista
+      ? { type: "list_reply", list_reply: { id: String(b.id), title: String(b.titulo ?? "") } }
+      : { type: "button_reply", button_reply: { id: String(b.id), title: String(b.titulo ?? "") } } };
+    return json({ ok: true, webhook: await entregarAoBot(tel, nome, msg) });
+  }
+
+  const { data: contato } = await db.from("wa_contatos").select("id").eq("telefone", tel).maybeSingle();
+  if (b.acao === "recomecar") { // fecha a conversa para o próximo "oi" começar do zero
+    if (contato) await db.from("wa_conversas").update({ status: "fechada" }).eq("contato_id", contato.id).neq("status", "fechada");
+    return json({ ok: true });
+  }
+  if (b.acao === "ler") {
+    if (!contato) return json({ mensagens: [], status: null });
+    const { data: conv } = await db.from("wa_conversas").select("id,status,etapa").eq("contato_id", contato.id).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (!conv) return json({ mensagens: [], status: null });
+    const { data: msgs } = await db.from("wa_mensagens").select("id,direcao,origem,tipo,texto,wa_id,criado_em")
+      .eq("conversa_id", conv.id).gt("id", Number(b.depois ?? 0)).order("id").limit(100);
+    return json({ status: conv.status, etapa: conv.etapa, mensagens: (msgs ?? []).map((m) => ({
+      id: m.id, direcao: m.direcao, origem: m.origem, tipo: m.tipo, texto: m.texto, criado_em: m.criado_em, interativo: m.direcao === "saida" ? interativoDe(m.wa_id) : null })) });
+  }
+  return json({ erro: "ação desconhecida" }, 400);
+});

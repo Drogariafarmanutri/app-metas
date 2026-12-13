@@ -1,4 +1,5 @@
 // Rotinas agendadas (pg_cron, a cada 5 min): pedido de avaliação depois da entrega. Exige JWT do Supabase (o cron manda a chave anon).
+import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pedirAvaliacoes } from "./avaliacao.ts";
 import { recuperarConversas } from "./recuperar.ts";

@@ -1,5 +1,6 @@
 // Webhook do WhatsApp Cloud API (Meta). Recebe mensagens/status e grava no Supabase.
 // Segredos: WA_VERIFY_TOKEN (você inventa, usa na tela da Meta), WA_APP_SECRET (chave secreta do app).
+import "../_shared/simulacao.ts";
 import { registrarNota } from "./avaliacao.ts";
 import { transcrever } from "./transcricao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";

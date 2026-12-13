@@ -65,6 +65,7 @@ jobs:
             v=$(printenv "S_$n" || true)
             if [ -n "$v" ]; then printf '%s=%s\n' "$n" "$v" >> /tmp/env.staging; else echo "sem valor para $n (pulando)"; fi
           done
+          echo 'WA_SIMULAR=1' >> /tmp/env.staging   # modo simulação: nada sai pela Meta neste ambiente
           if [ -s /tmp/env.staging ]; then supabase secrets set --env-file /tmp/env.staging --project-ref "$STAGING_REF"; fi
           rm -f /tmp/env.staging
 

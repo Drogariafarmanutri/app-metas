@@ -16,3 +16,7 @@ verify_jwt = false
 # Sincronização do catálogo: a proteção é o segredo SYNC_TOKEN (cabeçalho x-sync-token), não o JWT.
 [functions.wa-sync-produtos]
 verify_jwt = false
+
+# Simulador (só funciona no projeto de testes, com WA_SIMULAR=1; na produção responde 404).
+[functions.wa-simulador]
+verify_jwt = false
