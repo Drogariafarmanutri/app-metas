@@ -1,8 +1,9 @@
-// Rotinas agendadas (pg_cron, a cada 5 min): pedido de avaliação depois da entrega. Exige JWT do Supabase (o cron manda a chave anon).
+// Rotinas agendadas (pg_cron, a cada minuto): pedido de avaliação depois da entrega, recuperação de conversas e ajuda a quem parou no menu. Exige JWT do Supabase (o cron manda a chave anon).
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pedirAvaliacoes } from "./avaliacao.ts";
 import { recuperarConversas } from "./recuperar.ts";
+import { ajudarQuemParouNoMenu } from "./ajuda.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 Deno.serve(async () => {
@@ -10,6 +11,7 @@ Deno.serve(async () => {
   const resultado: Record<string, unknown> = {};
   try { resultado.avaliacao = await pedirAvaliacoes(db, WA_TOKEN); } catch (e) { console.error("avaliacao", String(e)); resultado.avaliacao = { erro: String(e) }; }
   try { resultado.recuperacao = await recuperarConversas(db, WA_TOKEN); } catch (e) { console.error("recuperacao", String(e)); resultado.recuperacao = { erro: String(e) }; }
+  try { resultado.menu_ajuda = await ajudarQuemParouNoMenu(db, WA_TOKEN); } catch (e) { console.error("menu_ajuda", String(e)); resultado.menu_ajuda = { erro: String(e) }; }
   console.log(JSON.stringify(resultado));
   return new Response(JSON.stringify(resultado), { status: 200, headers: { "content-type": "application/json" } });
 });

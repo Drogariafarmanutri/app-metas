@@ -235,6 +235,13 @@ const B = {
   esvaziar: { id: "lim", title: "🗑 Esvaziar" },
   preco: { id: "m1", title: "Consultar preço" },
 };
+// A saudação ("... Como posso te ajudar hoje?") e o corpo do menu ("Como posso te ajudar? Toque...") perguntavam a mesma coisa duas vezes:
+// quando os dois trazem a pergunta, ela fica só no corpo do menu.
+const PERGUNTA_AJUDA = /\s*como posso (?:te |lhe |você )?ajudar[^?!.]*[?!.]?/i;
+function semPerguntaRepetida(saudacao: string, corpoMenu: string): string {
+  if (!PERGUNTA_AJUDA.test(corpoMenu) || !PERGUNTA_AJUDA.test(saudacao)) return saudacao;
+  return saudacao.replace(PERGUNTA_AJUDA, "").trim();
+}
 function interativoMenu(corpo: string): Interativo {
   return { corpo, botoes: [{ id: "m1", title: "Consultar preço" }, { id: "m5", title: "Falar c/ atendente" }] };
 }
@@ -865,14 +872,14 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   };
 
   const mostrarMenu = async (comSaudacao: boolean) => {
-    const topo = comSaudacao ? cumprimento + "\n\n" : "";
+    const topo = comSaudacao ? semPerguntaRepetida(cumprimento, textos.menu_corpo) + "\n\n" : "";
     await comBotoes(interativoMenu(topo + textos.menu_corpo), topo + textos.menu);
     await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
   };
 
   if (conversa.etapa === "novo") {
     if (!dentroDoHorario(textos.abre, textos.fecha)) {
-      const aviso = cumprimento + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n";
+      const aviso = semPerguntaRepetida(cumprimento, textos.menu_corpo) + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n";
       await comBotoes(interativoMenu(aviso + textos.menu_corpo), aviso + textos.menu);
       await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
     } else {
