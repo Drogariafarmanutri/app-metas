@@ -38,6 +38,21 @@ Deno.serve(async (req: Request) => {
   const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", u.user.id).maybeSingle();
   if (!(g?.gestor === true && !g.bloqueado)) return json(403, { error: "so_gerente" });
 
+  // Inscrever / desinscrever ESTE app (dono do token) numa conta WhatsApp, para receber (ou parar de receber) as mensagens dela no webhook.
+  // Só as contas da lista abaixo, só o gerente. Não mexe em nenhum outro app inscrito (a desinscrição vale só para o app do token).
+  const corpo = await req.json().catch(() => ({}));
+  if (corpo?.acao === "inscrever" || corpo?.acao === "desinscrever") {
+    const PERMITIDAS = ["983663573907347"];
+    const waba = String(corpo.waba ?? "");
+    if (!PERMITIDAS.includes(waba)) return json(400, { error: "conta_nao_permitida" });
+    if (!WA_TOKEN) return json(500, { error: "sem_token" });
+    const r = await fetch(`${G}/${waba}/subscribed_apps`, { method: corpo.acao === "inscrever" ? "POST" : "DELETE", headers: { Authorization: `Bearer ${WA_TOKEN}` } });
+    const j = await r.json().catch(() => ({}));
+    const apps = await graph(`/${waba}/subscribed_apps`);
+    return json(200, { acao: corpo.acao, ok: r.ok && j?.success === true, resposta: r.ok ? j : { erro: j?.error?.message ?? `http_${r.status}` },
+      apps_inscritos: (apps?.data ?? []).map((a: any) => ({ id: a?.whatsapp_business_api_data?.id ?? null, nome: a?.whatsapp_business_api_data?.name ?? null })) });
+  }
+
   if (!WA_TOKEN) return json(200, { token: { definido: false }, aviso: "Este ambiente não tem o segredo WA_TOKEN." });
 
   // Que token é este e a que contas ele tem acesso (sem mostrar o token).
