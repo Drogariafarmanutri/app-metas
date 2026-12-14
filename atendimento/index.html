@@ -466,7 +466,7 @@ const msgErro = (e) => (e.message === "pedido_incompleto" ? `Falta preencher: ${
 
 // ---------------------------------------------------------------- tela
 const porAba = (a) => S.conversas.filter((c) => (a === "fila" ? c.status === "fila" && c.setor !== "separacao" : a === "sep" ? c.status === "fila" && c.setor === "separacao" : a === "meus" ? minhas(c) : a === "equipe" ? (c.status === "atendendo" && !minhas(c) && (S.gerente || S.transHoje.has(c.id))) : c.status === "bot"));
-const atual = () => S.conversas.find((c) => c.id === S.aberta) || S.encerradas.find((c) => c.id === S.aberta) || null;
+const atual = () => S.conversas.find((c) => c.id === S.aberta) || S.encerradas.find((c) => c.id === S.aberta) || (S.extra?.id === S.aberta ? S.extra : null) || null;
 
 function desenhar() {
   const foco = document.activeElement?.id;
@@ -940,6 +940,17 @@ async function iniciar() {
   S.eu = data.session.user.id;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
   await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje()]);
+  // ?abrir=ID (link do painel gerencial): o gerente abre direto essa conversa, mesmo encerrada.
+  try {
+    const abrir = new URLSearchParams(location.search).get("abrir");
+    if (abrir && S.gerente) {
+      if (!S.conversas.some((c) => c.id === abrir)) {
+        const { data: c } = await sb.from("wa_conversas").select("id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,cancelada_motivo,cancelada_obs,cancelada_em,wa_contatos(nome,telefone)").eq("id", abrir).maybeSingle();
+        if (c) S.extra = c;
+      }
+      if (S.conversas.some((c) => c.id === abrir) || S.extra) { S.aberta = abrir; await carregarMsgs(); await carregarPedidos(); await carregarCliente(); }
+    }
+  } catch (e) { console.error("abrir", e); }
   desenhar();
   assinarTempoReal();
   clearInterval(timer);

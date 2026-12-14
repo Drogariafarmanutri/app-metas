@@ -46,14 +46,25 @@ textarea{min-height:92px;resize:vertical}
 <div id="raiz"><div class="nada">Carregando…</div></div>
 <script src="../../config.js"></script>
 <script type="module">
-const CFG = window.APP_CONFIG || {};
+const CFG = { ...(window.APP_CONFIG || {}) };
+// ?ambiente=teste: usa o projeto de TESTES (nada aqui chega a clientes reais). Sem o parâmetro nada muda.
+const AMBIENTE_TESTE = new URLSearchParams(location.search).get("ambiente") === "teste";
+if (AMBIENTE_TESTE) {
+  CFG.SUPABASE_URL = "https://zffvzydvtsjsvjvqysgx.supabase.co";
+  CFG.SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpmZnZ6eWR2dHNqc3ZqdnF5c2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MTg4MzksImV4cCI6MjExMjQ5NDgzOX0.JejMGZL1Gl298d8x8QGaGI4kXIgh6_t8hQ9-1i3PrGQ"; // chave pública (anon) do projeto de testes
+  document.title = "TESTE · " + document.title;
+  const faixa = document.createElement("div");
+  faixa.textContent = "⚠ AMBIENTE DE TESTES — nada aqui chega a clientes reais";
+  faixa.style.cssText = "background:#b42318;color:#fff;text-align:center;padding:6px;font-weight:700;position:sticky;top:0;z-index:50";
+  document.body.prepend(faixa);
+}
 const DOMINIO_EMAIL = "vendedor.farmanutri.app";
 const raiz = document.getElementById("raiz");
 const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
 // Mesma chave de sessão do painel de atendimento: quem já entrou lá não precisa entrar de novo.
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
-const S = { eu: null, aba: "msg", textos: {}, rapidas: [], fretes: "", motivos: [] };
+const S = { agora: null, lista: null, lf: { dias: 1, status: "", vend: "", q: "" }, eu: null, aba: "msg", textos: {}, rapidas: [], fretes: "", motivos: [] };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
 
@@ -301,6 +312,96 @@ function htmlVip() {
     <div class="cartao"><h2>Resultado</h2><p><b>${v.entraram}</b> clientes pediram o link · <b>${v.recusaram}</b> recusaram o convite.</p></div>`;
 }
 // ----- painel de números -----
+// ---- Painel ao vivo: funil do momento, carga dos atendentes e lista geral de conversas
+const fmtSeg = (s) => s == null ? "—" : s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)}h ${String(Math.round((s % 3600) / 60)).padStart(2, "0")}min`;
+const brlP = (x) => "R$ " + Number(x || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Limites (segundos) a partir dos quais o cartão fica com selo vermelho de atraso.
+const LIMITE_ATRASO = { robo: 600, fila: 300, separacao: 600 };
+let timerAgora = null;
+function pararAgora() { clearInterval(timerAgora); timerAgora = null; }
+function iniciarAgora() {
+  pararAgora(); carregarAgora(); carregarListaPainel();
+  timerAgora = setInterval(() => { if (S.aba !== "pai") return pararAgora(); if (!document.hidden) carregarAgora(); }, 30000);
+}
+async function carregarAgora() {
+  const { data, error } = await sb.rpc("wa_painel_agora");
+  if (error) { console.error(error); S.agoraErro = "Não consegui carregar o painel ao vivo: " + error.message; } else { S.agora = data; S.agoraErro = ""; }
+  const el = document.getElementById("pai-agora"); if (el) el.innerHTML = htmlAgora();
+  const sel = document.querySelector('select[data-lf="vend"]'); // as opções de atendente vêm desta consulta
+  if (sel && S.agora) sel.innerHTML = `<option value="">Todos os atendentes</option>` + (S.agora.atendentes || []).map((a) => `<option value="${esc(a.user_id)}" ${S.lf.vend === a.user_id ? "selected" : ""}>${esc(a.nome)}</option>`).join("");
+}
+async function carregarListaPainel() {
+  const f = S.lf, agora = new Date();
+  const desde = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (f.dias - 1)), ate = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
+  const { data, error } = await sb.rpc("wa_painel_conversas", { desde: desde.toISOString(), ate: ate.toISOString(), p_status: f.status || null, p_vendedor: f.vend || null, p_busca: f.q || null });
+  if (error) { console.error(error); S.listaErro = "Não consegui carregar a lista: " + error.message; } else { S.lista = data; S.listaErro = ""; }
+  const el = document.getElementById("pai-lista"); if (el) el.innerHTML = htmlLista();
+}
+function htmlAgora() {
+  const A = S.agora;
+  if (S.agoraErro) return `<p class="erro">${esc(S.agoraErro)}</p>`;
+  if (!A) return `<p class="dica">Carregando…</p>`;
+  const E = A.etapas;
+  const cartao = (cor, titulo, o, opc = {}) => {
+    const atraso = opc.lim && o.mais_antiga_seg != null && o.mais_antiga_seg > opc.lim;
+    return `<div style="flex:1 1 130px;min-width:120px;background:${cor};color:#fff;border-radius:12px;padding:10px 8px;text-align:center">
+      <div style="font-size:13px;font-weight:700">${esc(titulo)}</div>
+      <div style="font-size:34px;font-weight:800;line-height:1.1">${o.n}</div>
+      <div style="font-size:12px;min-height:16px">${opc.sem_tempo || o.mais_antiga_seg == null ? "" : `mais antiga: ${fmtSeg(o.mais_antiga_seg)}`}${atraso ? ` <span style="background:#b42318;border-radius:8px;padding:0 6px;font-weight:800">atrasada</span>` : ""}</div>
+      <div style="font-size:12px;font-weight:700;opacity:.95">${brlP(o.valor)}</div></div>`;
+  };
+  const seta = `<div style="align-self:center;color:var(--cinza);font-size:20px">→</div>`;
+  return `<div class="linha" style="align-items:stretch">
+      ${cartao("#6b7280", "Robô", E.robo, { lim: LIMITE_ATRASO.robo })}${seta}
+      ${cartao("#d99a00", "Fila", E.fila, { lim: LIMITE_ATRASO.fila })}${seta}
+      ${cartao("#0891b2", "Em atendimento", E.atendendo, { sem_tempo: true })}${seta}
+      ${cartao("#7c3aed", "Separação", E.separacao, { lim: LIMITE_ATRASO.separacao })}${seta}
+      ${cartao("#16a34a", "Enviados hoje", E.enviados_hoje, { sem_tempo: true })}</div>
+    <div class="linha" style="align-items:stretch">
+      ${cartao("#a16207", "Abandonados hoje", E.abandonados_hoje, { sem_tempo: true })}
+      ${cartao("#57534e", "Cancelados hoje", E.cancelados_hoje, { sem_tempo: true })}</div>
+    <p class="dica">Atualiza sozinho a cada 30 s (atualizado às ${new Date(A.agora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}). O valor é o dos pedidos ainda em aberto (aguardando, liberados ou sendo enviados); em "Enviados hoje" é o dos pedidos já gravados no Automatiza.
+    <button type="button" class="sec" data-atualizar-agora="1" style="padding:2px 10px;margin-left:6px">Atualizar agora</button></p>
+    <h3 style="font-size:13px">Atendentes agora</h3>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--cinza)"><th>Atendente</th><th style="text-align:right">Em atendimento</th><th style="text-align:right">Cliente esperando</th><th style="text-align:right">Atend. hoje</th><th style="text-align:right">Pedidos hoje</th><th style="text-align:right">Pedidos no mês</th><th style="text-align:right">Ticket médio (mês)</th></tr></thead><tbody>
+      ${(A.atendentes || []).map((a) => `<tr style="border-top:1px solid var(--borda)"><td>${esc(a.nome)}${a.codigo ? ` <span class="dica">· ${esc(a.codigo)}</span>` : ""}</td>
+        <td style="text-align:right">${a.em_atendimento}</td>
+        <td style="text-align:right;${a.esperando_seg > 300 ? "color:var(--vermelho);font-weight:700" : ""}">${a.esperando_seg == null ? "—" : fmtSeg(a.esperando_seg)}</td>
+        <td style="text-align:right">${a.atend_hoje}</td>
+        <td style="text-align:right">${a.pedidos_hoje} / ${brlP(a.valor_hoje)}</td>
+        <td style="text-align:right">${a.pedidos_mes} / ${brlP(a.valor_mes)}</td>
+        <td style="text-align:right">${a.pedidos_mes ? brlP(a.valor_mes / a.pedidos_mes) : "—"}</td></tr>`).join("") || `<tr><td colspan="7" class="dica">Nenhum atendente cadastrado.</td></tr>`}
+    </tbody></table></div>
+    <p class="dica">"Cliente esperando" = há quanto tempo o cliente mandou a última mensagem e ainda não recebeu resposta nas conversas desse atendente (vermelho acima de 5 min). Pedidos = pedidos que ele liberou para o Automatiza.</p>`;
+}
+const ST_LISTA = { robo: ["Robô", "#6b7280"], fila: ["Fila", "#d99a00"], separacao: ["Separação", "#7c3aed"], atendimento: ["Em atendimento", "#0891b2"], vendido: ["Vendido", "#16a34a"], finalizado: ["Finalizado", "#2563eb"], cancelado: ["Cancelado", "#57534e"], abandonado: ["Abandonado", "#a16207"] };
+function htmlLista() {
+  if (S.listaErro) return `<p class="erro">${esc(S.listaErro)}</p>`;
+  if (!S.lista) return `<p class="dica">Carregando…</p>`;
+  const dt = (x) => new Date(x).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const tempo = (m) => m == null ? "—" : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}min`;
+  return `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--cinza)"><th>Última mensagem</th><th>Cliente</th><th>Atendente</th><th style="text-align:right">Valor</th><th>Status</th><th style="text-align:right">Tempo</th><th></th></tr></thead><tbody>
+    ${S.lista.map((c) => { const [rot, cor] = ST_LISTA[c.status] || [c.status, "#6b7280"]; return `<tr style="border-top:1px solid var(--borda)"><td>${dt(c.quando)}</td><td>${esc(c.nome || "—")}<br><span class="dica">${esc(c.telefone || "")}</span></td><td>${esc(c.atendente || "—")}</td><td style="text-align:right">${c.valor > 0 ? brlP(c.valor) : "—"}</td><td><span style="background:${cor};color:#fff;border-radius:9px;padding:1px 8px;font-size:12px;font-weight:700">${rot}</span></td><td style="text-align:right">${tempo(c.tempo_min)}</td><td><a href="../?abrir=${encodeURIComponent(c.id)}${AMBIENTE_TESTE ? "&ambiente=teste" : ""}" title="Abrir a conversa no painel de atendimento" style="text-decoration:none">👁</a></td></tr>`; }).join("") || `<tr><td colspan="7" class="dica">Nenhuma conversa com esses filtros.</td></tr>`}
+    </tbody></table></div>${S.lista.length >= 300 ? `<p class="dica">Mostrando as 300 mais recentes. Use os filtros para refinar.</p>` : ""}`;
+}
+function filtrosLista() {
+  const f = S.lf;
+  const opt = (v, r, atual) => `<option value="${esc(v)}" ${String(atual) === String(v) ? "selected" : ""}>${esc(r)}</option>`;
+  return `<div class="linha">
+    <select data-lf="dias" aria-label="Período">${[[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]].map(([v, r]) => opt(v, r, f.dias)).join("")}</select>
+    <select data-lf="status" aria-label="Status">${opt("", "Todos os status", f.status)}${Object.entries(ST_LISTA).map(([k, [r]]) => opt(k, r, f.status)).join("")}</select>
+    <select data-lf="vend" aria-label="Atendente">${opt("", "Todos os atendentes", f.vend)}${(S.agora?.atendentes || []).map((a) => opt(a.user_id, a.nome, f.vend)).join("")}</select>
+    <input data-lf="q" type="search" placeholder="Buscar nome ou telefone" value="${esc(f.q)}" style="flex:1 1 180px;padding:8px;border:1px solid var(--borda);border-radius:10px"></div>`;
+}
+let timerBusca = null;
+document.addEventListener("input", (ev) => {
+  const e = ev.target.closest?.("[data-lf]"); if (!e || e.tagName !== "INPUT") return;
+  S.lf.q = e.value.trim(); clearTimeout(timerBusca); timerBusca = setTimeout(carregarListaPainel, 400);
+});
+document.addEventListener("change", (ev) => {
+  const e = ev.target.closest?.("[data-lf]"); if (!e || e.tagName !== "SELECT") return;
+  S.lf[e.dataset.lf] = e.dataset.lf === "dias" ? Number(e.value) : e.value; carregarListaPainel();
+});
 async function carregarPainel() {
   const dias = S.pdias || 7, agora = new Date();
   const inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (dias - 1)); // meia-noite local
@@ -324,7 +425,9 @@ function htmlPainel() {
   const ped = P.pedidos || {}, av = P.avaliacoes || {}, jg = P.jogo || {}, vp = P.vip || {};
   const dia = (d) => d.split("-").reverse().slice(0, 2).join("/");
   const hrs = Array.from({ length: 24 }, (_, h) => ({ h, n: (P.por_hora.find((x) => x.h === h) || {}).n || 0 }));
-  return `<div class="cartao"><h2>Números do atendimento</h2>${seletor}
+  return `<div class="cartao"><h2>Agora</h2><div id="pai-agora">${htmlAgora()}</div></div>
+    <div class="cartao"><h2>Conversas</h2>${filtrosLista()}<div id="pai-lista">${htmlLista()}</div></div>
+    <div class="cartao"><h2>Números do atendimento</h2>${seletor}
       <div class="linha">${kpi(n(P.conversas), "conversas iniciadas", `${n(P.clientes_novos)} clientes novos`)}${kpi(n(P.msgs_recebidas), "mensagens dos clientes", `robô: ${n(P.msgs_robo)} · vendedores: ${n(P.msgs_vendedor)}`)}
       ${kpi(pct(P.conversas - P.encaminhadas, P.conversas), "resolvidas só pelo robô", `${n(P.encaminhadas)} foram para atendente`)}${kpi(P.resposta_mediana_min == null ? "—" : P.resposta_mediana_min + " min", "1ª resposta do vendedor", "mediana, a partir da 1ª mensagem do cliente")}</div>
       ${P.sem_resposta_pessoa > 0 ? `<p class="dica">⚠️ ${n(P.sem_resposta_pessoa)} conversa(s) foram para a fila e ficaram sem nenhuma resposta de vendedor.</p>` : ""}
@@ -431,9 +534,10 @@ function htmlRapidas() {
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b || !S.eu) return;
   try {
-    if (b.dataset.ir === "voltar") return (location.href = "../");
+    if (b.dataset.ir === "voltar") return (location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
-    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") carregarPainel(); return; }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); return; }
+    if (b.dataset.atualizarAgora) { carregarAgora(); return carregarListaPainel(); }
     if (b.dataset.pdias) { S.pdias = Number(b.dataset.pdias); desenhar(); return carregarPainel(); }
     if (b.dataset.salvar) {
       const chave = b.dataset.salvar, texto = document.querySelector(`[data-txt="${CSS.escape(chave)}"]`).value.trim();
