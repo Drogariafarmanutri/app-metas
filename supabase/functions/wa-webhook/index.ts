@@ -1073,6 +1073,12 @@ async function numerosEspelho(): Promise<Set<string>> {
   const { data } = await db.from("wa_config").select("valor").eq("chave", "numeros_espelho").maybeSingle();
   return new Set(String(data?.valor ?? "").split(",").map((x) => x.trim()).filter(Boolean));
 }
+// Telefones de TESTE (wa_config "espelho_testadores", separados por vírgula): num número em modo espelho, as mensagens SÓ deles seguem o fluxo normal do robô
+// (o robô responde); as de todos os outros clientes continuam só contadas. Comparação por DDD + 8 últimos dígitos (com ou sem o 9).
+async function testadoresEspelho(): Promise<Set<string>> {
+  const { data } = await db.from("wa_config").select("valor").eq("chave", "espelho_testadores").maybeSingle();
+  return new Set(String(data?.valor ?? "").split(",").map((x) => chaveBloqueio(x.trim())).filter((x): x is string => !!x));
+}
 async function registrarEspelho(numeroId: string, v: any) {
   const n = (v.messages ?? []).length;
   if (!n) return;
@@ -1107,10 +1113,18 @@ Deno.serve(async (req: Request) => {
     const espelho = await numerosEspelho();
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
-        const v = change.value ?? {};
+        let v = change.value ?? {};
         const numeroId = v.metadata?.phone_number_id as string | undefined;
         if (!numeroId) continue;
-        if (espelho.has(numeroId)) { await registrarEspelho(numeroId, v); continue; }
+        if (espelho.has(numeroId)) {
+          const testadores = await testadoresEspelho();
+          const ehTestador = (m: any) => { const k = chaveBloqueio(String(m?.from ?? "")); return !!k && testadores.has(k); };
+          const outras = (v.messages ?? []).filter((m: any) => !ehTestador(m));
+          const dosTestadores = (v.messages ?? []).filter(ehTestador);
+          if (outras.length) await registrarEspelho(numeroId, { ...v, messages: outras });
+          if (!dosTestadores.length) continue;
+          v = { ...v, messages: dosTestadores };
+        }
         const nomes = new Map<string, string>((v.contacts ?? []).map((c: any) => [c.wa_id, c.profile?.name]));
         for (const m of v.messages ?? []) await guardarMensagem(numeroId, nomes.get(m.from) ?? null, m);
         for (const s of v.statuses ?? []) {
