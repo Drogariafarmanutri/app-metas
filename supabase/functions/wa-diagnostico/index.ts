@@ -9,6 +9,9 @@ const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
 const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://drogariafarmanutri.github.io").split(",").map((s) => s.trim());
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const G = "https://graph.facebook.com/v21.0";
+// Contas da Farmanutri na Meta (identificadores, não são segredo). O token de usuário do sistema nem sempre lista as contas
+// no debug_token, então cada uma é consultada direto; as que o token não alcança aparecem com o erro da Meta.
+const CONTAS_CONHECIDAS = ["1146803436929516", "983663573907347", "725113817169160", "1670181474590637"];
 
 async function graph(caminho: string, token = WA_TOKEN): Promise<any> {
   try {
@@ -44,13 +47,14 @@ Deno.serve(async (req: Request) => {
   const ids = new Set<string>();
   for (const e of escopos) if (String(e?.scope ?? "").startsWith("whatsapp_business")) for (const t of e?.target_ids ?? []) ids.add(String(t));
 
+  for (const id of CONTAS_CONHECIDAS) ids.add(id);
   const contas = [];
   for (const id of ids) {
     const info = await graph(`/${id}?fields=name,currency,account_review_status`);
     const nums = await graph(`/${id}/phone_numbers?fields=id,display_phone_number,verified_name,status,platform_type,is_on_biz_app`);
     const apps = await graph(`/${id}/subscribed_apps`);
     contas.push({
-      id, nome: info?.name ?? null, erro_conta: info?.erro ?? null,
+      id, acessivel: !info?.erro, nome: info?.name ?? null, erro_conta: info?.erro ?? null,
       numeros: nums?.data ?? { erro: nums?.erro },
       apps_inscritos: (apps?.data ?? []).map((a: any) => ({ id: a?.whatsapp_business_api_data?.id ?? null, nome: a?.whatsapp_business_api_data?.name ?? null, link: a?.whatsapp_business_api_data?.link ?? null, override: a?.override_callback_uri ?? null })),
       erro_apps: apps?.erro ?? null,
