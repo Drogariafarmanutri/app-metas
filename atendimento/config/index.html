@@ -222,11 +222,17 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
+}
+function htmlMeta() {
+  return `<div class="cartao"><h2>Conexão com a Meta (só leitura)</h2>
+    <p class="dica">Mostra quais contas e números do WhatsApp o token do robô enxerga e quais apps recebem as mensagens de cada conta. Não envia nem altera nada. O token não aparece.</p>
+    <div class="linha"><button class="primario" type="button" id="b-meta">Consultar a Meta</button></div>
+    <pre id="r-meta" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -716,6 +722,16 @@ document.addEventListener("click", async (ev) => {
   }
 });
 
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("#b-meta"); if (!b) return;
+  const saida = document.getElementById("r-meta"); b.disabled = true; saida.textContent = "Consultando…";
+  try {
+    const { data } = await sb.auth.getSession();
+    const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-diagnostico`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: "{}" });
+    saida.textContent = r.ok ? JSON.stringify(await r.json(), null, 2) : `Não consegui consultar (código ${r.status}).`;
+  } catch (e) { saida.textContent = "Não consegui consultar. Tente de novo."; }
+  b.disabled = false;
+});
 async function chamarFn(corpo) {
   const { data } = await sb.auth.getSession();
   const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-send`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: JSON.stringify(corpo) });

@@ -1,0 +1,68 @@
+// Diagnóstico SÓ DE LEITURA da conexão com a Meta. Só o gerente logado pode chamar.
+// Pergunta à Meta, com o WA_TOKEN já guardado, quais contas do WhatsApp (WABA) o token enxerga,
+// quais números há em cada uma e quais apps estão inscritos nelas (quem recebe o webhook).
+// NUNCA devolve o token. Não envia mensagem nem altera nada na Meta.
+// Corpo: {} (nada). Resposta: { token: {...}, contas: [{ id, nome, numeros: [...], apps_inscritos: [...] }] }
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
+const ALLOWED = (Deno.env.get("ALLOWED_ORIGINS") ?? "https://drogariafarmanutri.github.io").split(",").map((s) => s.trim());
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const G = "https://graph.facebook.com/v21.0";
+
+async function graph(caminho: string, token = WA_TOKEN): Promise<any> {
+  try {
+    const r = await fetch(`${G}${caminho}${caminho.includes("?") ? "&" : "?"}access_token=${encodeURIComponent(token)}`);
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? j : { erro: j?.error?.message ?? `http_${r.status}` };
+  } catch (e) { return { erro: String((e as Error)?.message ?? e) }; }
+}
+
+Deno.serve(async (req: Request) => {
+  const origin = req.headers.get("origin") ?? "";
+  const cors = {
+    "Access-Control-Allow-Origin": ALLOWED.includes(origin) ? origin : ALLOWED[0],
+    "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin",
+  };
+  const json = (s: number, b: unknown) => new Response(JSON.stringify(b, null, 2), { status: s, headers: { ...cors, "content-type": "application/json" } });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
+
+  const jwt = (req.headers.get("authorization") ?? "").replace(/^Bearer /i, "");
+  const { data: u } = await db.auth.getUser(jwt);
+  if (!u?.user) return json(401, { error: "login_necessario" });
+  const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", u.user.id).maybeSingle();
+  if (!(g?.gestor === true && !g.bloqueado)) return json(403, { error: "so_gerente" });
+
+  if (!WA_TOKEN) return json(200, { token: { definido: false }, aviso: "Este ambiente não tem o segredo WA_TOKEN." });
+
+  // Que token é este e a que contas ele tem acesso (sem mostrar o token).
+  const dt = await graph(`/debug_token?input_token=${encodeURIComponent(WA_TOKEN)}`);
+  const d = dt?.data ?? {};
+  const escopos = Array.isArray(d.granular_scopes) ? d.granular_scopes : [];
+  const ids = new Set<string>();
+  for (const e of escopos) if (String(e?.scope ?? "").startsWith("whatsapp_business")) for (const t of e?.target_ids ?? []) ids.add(String(t));
+
+  const contas = [];
+  for (const id of ids) {
+    const info = await graph(`/${id}?fields=name,currency,account_review_status`);
+    const nums = await graph(`/${id}/phone_numbers?fields=id,display_phone_number,verified_name,status,platform_type,is_on_biz_app`);
+    const apps = await graph(`/${id}/subscribed_apps`);
+    contas.push({
+      id, nome: info?.name ?? null, erro_conta: info?.erro ?? null,
+      numeros: nums?.data ?? { erro: nums?.erro },
+      apps_inscritos: (apps?.data ?? []).map((a: any) => ({ id: a?.whatsapp_business_api_data?.id ?? null, nome: a?.whatsapp_business_api_data?.name ?? null, link: a?.whatsapp_business_api_data?.link ?? null, override: a?.override_callback_uri ?? null })),
+      erro_apps: apps?.erro ?? null,
+    });
+  }
+
+  return json(200, {
+    token: {
+      definido: true, tipo: d.type ?? null, app: d.application ?? null, valido: d.is_valid ?? null,
+      expira: d.expires_at ? new Date(d.expires_at * 1000).toISOString() : (d.expires_at === 0 ? "nunca" : null),
+      escopos: d.scopes ?? null, erro: dt?.erro ?? null,
+    },
+    contas,
+  });
+});
