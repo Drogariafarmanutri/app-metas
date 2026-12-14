@@ -1066,6 +1066,26 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   }
 }
 
+// MODO ESPELHO: números listados em wa_config "numeros_espelho" (ids de número da Meta, separados por vírgula) só são CONTADOS.
+// Nada é gravado do cliente, nenhuma conversa é criada e o robô não responde. Serve para provar que as mensagens de um número
+// que ainda é atendido por outro sistema (BotVendas) chegam aqui, sem atender ninguém em duplicidade.
+async function numerosEspelho(): Promise<Set<string>> {
+  const { data } = await db.from("wa_config").select("valor").eq("chave", "numeros_espelho").maybeSingle();
+  return new Set(String(data?.valor ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+}
+async function registrarEspelho(numeroId: string, v: any) {
+  const n = (v.messages ?? []).length;
+  if (!n) return;
+  const tipos = (v.messages ?? []).map((m: any) => String(m.type ?? "?")).join(",");
+  const { data: t } = await db.from("wa_config").select("valor").eq("chave", "espelho_total").maybeSingle();
+  const total = (parseInt(String(t?.valor ?? "0"), 10) || 0) + n;
+  const agora = new Date().toISOString();
+  await db.from("wa_config").upsert([
+    { chave: "espelho_total", valor: String(total), atualizado_em: agora },
+    { chave: "espelho_ultimo", valor: `${numeroId} | ${tipos} | ${agora}`, atualizado_em: agora },
+  ], { onConflict: "chave" });
+}
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
 
@@ -1084,11 +1104,13 @@ Deno.serve(async (req: Request) => {
 
   try {
     const payload = JSON.parse(corpo);
+    const espelho = await numerosEspelho();
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
         const v = change.value ?? {};
         const numeroId = v.metadata?.phone_number_id as string | undefined;
         if (!numeroId) continue;
+        if (espelho.has(numeroId)) { await registrarEspelho(numeroId, v); continue; }
         const nomes = new Map<string, string>((v.contacts ?? []).map((c: any) => [c.wa_id, c.profile?.name]));
         for (const m of v.messages ?? []) await guardarMensagem(numeroId, nomes.get(m.from) ?? null, m);
         for (const s of v.statuses ?? []) {

@@ -61,7 +61,12 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const { data: esp } = await db.from("wa_config").select("chave, valor").in("chave", ["numeros_espelho", "espelho_total", "espelho_ultimo"]);
+  const espelho: Record<string, string> = {};
+  for (const e of esp ?? []) espelho[e.chave] = e.valor;
+
   return json(200, {
+    espelho,
     token: {
       definido: true, tipo: d.type ?? null, app: d.application ?? null, valido: d.is_valid ?? null,
       expira: d.expires_at ? new Date(d.expires_at * 1000).toISOString() : (d.expires_at === 0 ? "nunca" : null),
