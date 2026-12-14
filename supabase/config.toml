@@ -24,3 +24,7 @@ verify_jwt = false
 # Simulador (só funciona no projeto de testes, com WA_SIMULAR=1; na produção responde 404).
 [functions.wa-simulador]
 verify_jwt = false
+
+# Diagnóstico da conexão com a Meta (só leitura; confere o login de gerente dentro da função).
+[functions.wa-diagnostico]
+verify_jwt = false
