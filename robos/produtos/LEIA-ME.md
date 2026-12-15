@@ -29,6 +29,13 @@ Envia a foto de cada produto do catálogo para o Supabase, para o atendente mand
 O resultado fica em `sincronizar_fotos.log`. Usa o mesmo `config.ini` do robô de produtos.
 As fotos são reduzidas (até 640 px) e ficam no bucket público `wa-produtos` do Supabase.
 
+**De onde vêm as fotos (por ordem):**
+1. A foto do Automatiza, quando é foto de verdade. A maioria dos produtos tem só o ícone cinza de "sem foto" (imagem de menos de 5 KB), que **não** é enviado.
+2. A foto do site da Farmanutri (`https://drogariafarmanutri.com.br/img/<código>.webp`), para os produtos do catálogo que o site publica com foto (`catalogo.json`, campo `img`). Se o site mudar de endereço, coloque no `config.ini` uma seção `[site]` com `url = https://...`.
+3. Sem foto em nenhum dos dois: o ícone cinza que já estava no Supabase é apagado e o robô responde só com texto e preço.
+
+A foto do Automatiza (de verdade) sempre ganha da do site. A primeira rodada depois desta atualização baixa as fotos do site (milhares, leva um tempo); depois só vai o que mudou.
+
 ## Produtos habituais do cliente (sincronizar_habituais.py)
 Descobre o que cada cliente costuma comprar (últimos 12 meses, pelo menos 2 compras do mesmo produto) para o bot mostrar a lista
 "o que você costuma levar" enquanto o atendente é chamado. Só trabalha com telefones que já conversaram com o bot.
