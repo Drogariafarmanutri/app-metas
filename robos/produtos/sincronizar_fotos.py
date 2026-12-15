@@ -2,6 +2,13 @@
 
 Roda no SV-MATRIZ uma vez por dia (ver LEIA-ME.md). Só LÊ o MySQL do Automatiza; nada é gravado nele.
 Só envia fotos novas ou alteradas (compara o md5 da imagem com o que já está no Supabase).
+
+Fonte das fotos, por ordem:
+  1) a foto do Automatiza, se for uma foto de verdade (a maioria dos produtos tem só o ícone cinza de "sem foto",
+     imagem pequena, menos de 5 KB);
+  2) a foto do site da Farmanutri (https://drogariafarmanutri.com.br/img/<código>.webp), para os produtos do catálogo
+     que o site já publica com foto;
+  3) nenhuma: o ícone cinza NÃO vai para o Supabase (e é apagado de lá), para o robô responder só com texto e preço.
 Precisa da biblioteca Pillow:  pip install pillow
 Configuração: o mesmo config.ini do sincronizar_produtos.py.
 """
@@ -29,6 +36,9 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 LOTE = 10          # fotos por envio
 LADO = 640         # lado maior da foto, em pixels (nunca aumenta foto pequena)
 QUALIDADE = 78
+MIN_REAL = 5000    # imagem do Automatiza com menos bytes que isso é o ícone cinza de "sem foto" (não há nada entre 5 e 6 KB)
+MARCA_SITE = "site:v1"  # "hash" guardado para foto vinda do site (mude o v1 para forçar baixar tudo de novo)
+SITE_PADRAO = "https://drogariafarmanutri.com.br"
 
 
 def log(msg):
@@ -79,6 +89,40 @@ def para_jpeg(bruto):
     return saida.getvalue()
 
 
+def planejar(guardado, automatiza, ids_site, ids_catalogo):
+    """Decide o que fazer. `automatiza`: {código: (md5, bytes)} só de quem tem imagem lá.
+
+    Devolve (reais, do_site, apagar):
+      reais    - códigos com foto de verdade no Automatiza que são novos ou mudaram;
+      do_site  - códigos sem foto de verdade no Automatiza, com foto no site, que ainda não vieram do site;
+      apagar   - códigos cujo ícone cinza está guardado no Supabase e que não têm foto em lugar nenhum.
+    """
+    reais_todas = {c: h for c, (h, n) in automatiza.items() if n >= MIN_REAL}
+    reais = [c for c, h in reais_todas.items() if guardado.get(c) != h]
+    candidatos = [c for c in ids_site if c in ids_catalogo and c not in reais_todas]
+    do_site = [c for c in candidatos if guardado.get(c) != MARCA_SITE]
+    apagar = [c for c, h in guardado.items() if h != MARCA_SITE and c not in reais_todas and c not in ids_site]
+    return reais, do_site, apagar
+
+
+def ids_do_site(base):
+    """Códigos dos produtos que o site publica com foto (catalogo.json). Falhou: devolve None (nada é apagado)."""
+    try:
+        req = urllib.request.Request(base + "/catalogo.json", headers={"User-Agent": "RoboFotosFarmanutri"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            j = json.loads(r.read())
+        return {int(p["id"]) for p in j["produtos"] if p.get("img")}
+    except Exception as e:
+        log(f"site indisponível ({e}); fotos do site e limpeza do ícone cinza ficam para a próxima rodada")
+        return None
+
+
+def baixar_do_site(base, codigo):
+    req = urllib.request.Request(f"{base}/img/{codigo}.webp", headers={"User-Agent": "RoboFotosFarmanutri"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read()
+
+
 def main():
     cfg = configparser.ConfigParser()
     if not cfg.read(os.path.join(AQUI, "config.ini"), encoding="utf-8"):
@@ -86,6 +130,7 @@ def main():
         return 2
     destino = cfg["supabase"]["url"].rstrip("/") + "/functions/v1/wa-sync-produtos"
     token = cfg["supabase"]["sync_token"]
+    site = cfg["site"]["url"].rstrip("/") if cfg.has_section("site") and cfg["site"].get("url") else SITE_PADRAO
 
     # 1) o que já está no Supabase
     guardado, apos = {}, 0
@@ -104,11 +149,19 @@ def main():
                           database=cfg["mysql"].get("database", "automatiza"), charset="utf8mb4",
                           read_timeout=600)
     with con.cursor() as cur:
-        cur.execute("select Codigo, md5(mercImagem) from mercadoria where mercImagem is not null "
+        cur.execute("select distinct product_id from view_botvendas_produto")
+        catalogo = {int(c[0]) for c in cur.fetchall()}
+        cur.execute("select Codigo, md5(mercImagem), length(mercImagem) from mercadoria where mercImagem is not null "
                     "and length(mercImagem) > 0 and Codigo in (select distinct product_id from view_botvendas_produto)")
-        todas = {int(c): h for c, h in cur.fetchall()}
-    novas = [c for c, h in todas.items() if guardado.get(c) != h]
-    log(f"{len(todas)} produtos com foto; {len(novas)} novas ou alteradas")
+        automatiza = {int(c): (h, int(n)) for c, h, n in cur.fetchall()}
+    todas = {c: h for c, (h, n) in automatiza.items()}
+    site_ids = ids_do_site(site)
+    novas, do_site, apagar = planejar(guardado, automatiza, site_ids or set(), catalogo)
+    if site_ids is None:   # sem o site não dá para saber quem tem foto lá: não apaga nada
+        do_site, apagar = [], []
+    iconos = sum(1 for n in (v[1] for v in automatiza.values()) if n < MIN_REAL)
+    log(f"{len(automatiza)} produtos com imagem no Automatiza ({iconos} são o ícone cinza); "
+        f"{len(novas)} fotos reais novas ou alteradas; {len(do_site or [])} do site; {len(apagar)} ícones a apagar")
 
     # 3) baixa, converte e envia só as novas
     enviadas = falhas = 0
@@ -131,7 +184,26 @@ def main():
         if (i // LOTE) % 50 == 49:
             log(f"andamento: {enviadas} enviadas de {len(novas)}")
     con.close()
-    log(f"ok: {enviadas} fotos enviadas; {falhas} ignoradas")
+
+    # 4) produtos sem foto de verdade no Automatiza, mas com foto no site
+    do_site_ok = 0
+    for n, codigo in enumerate(do_site, 1):
+        try:
+            jpg = para_jpeg(baixar_do_site(site, codigo))
+            r = enviar(destino, token, {"fotos": [{"product_id": codigo, "hash": MARCA_SITE, "jpg": base64.b64encode(jpg).decode()}]})
+            do_site_ok += r.get("gravadas", 0)
+        except Exception as e:
+            falhas += 1
+            log(f"foto do site do produto {codigo} ignorada: {e}")
+        if n % 500 == 0:
+            log(f"andamento (site): {do_site_ok} enviadas de {len(do_site)}")
+
+    # 5) ícone cinza guardado e sem foto em lugar nenhum: apaga, para o robô responder só com texto
+    apagadas = 0
+    for i in range(0, len(apagar), 200):
+        r = enviar(destino, token, {"remover": apagar[i:i + 200]})
+        apagadas += r.get("removidas", 0)
+    log(f"ok: {enviadas} fotos do Automatiza e {do_site_ok} do site enviadas; {apagadas} ícones apagados; {falhas} ignoradas")
     return 0
 
 
