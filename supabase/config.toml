@@ -28,3 +28,6 @@ verify_jwt = false
 # Diagnóstico da conexão com a Meta (só leitura; confere o login de gerente dentro da função).
 [functions.wa-diagnostico]
 verify_jwt = false
+
+[functions.sicoob-diagnostico]
+verify_jwt = false
