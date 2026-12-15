@@ -414,6 +414,8 @@ async function carregarVendedores() {
     const l = String(f?.valor || "").split(",").map((x) => Number(x.trim().replace(",", "."))).filter((x) => x > 0 && x <= 99);
     S.fretes = l.length ? [...new Set(l)].sort((a, b) => a - b) : null;
   } catch (e) { S.fretes = null; }
+  // O botão "Cobrar por Pix" só aparece quando o gerente liga o Pix (wa_config pix_ativo = sim), depois de cadastrar os segredos do Sicoob.
+  try { const { data: px } = await sb.from("wa_config").select("valor").eq("chave", "pix_ativo").maybeSingle(); S.pixAtivo = String(px?.valor || "").trim().toLowerCase() === "sim"; } catch (e) { S.pixAtivo = false; }
 }
 async function carregarRapidas() {
   const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores,imagens,produtos,valida_ate").order("atalho");
@@ -656,7 +658,7 @@ function pedidoHTML(c) {
         ${Number(p.cupom_desconto) > 0 ? `<p class="ped-ok">🎟 Cupom aplicado: −${brl(Number(p.cupom_desconto))} (já descontado nos itens e no total).</p>` : S.cupom && ed ? `<p class="ped-cli">🎟 Cupom ${Number(S.cupom.pct)}% disponível: entra ao <b>Salvar</b> ou <b>Enviar</b> se os itens que contam somarem ${brl(Number(S.cupom.venda_minima))} (fraldas e leites não contam).</p>` : ""}
         <p class="ped-total">Total: <span id="ped-total2-${p.id}">${brl(totalPedido(p))}</span> <small>(produtos + frete)</small></p>
         ${dono && p.status === "liberado" ? `<div class="ped-acoes"><button type="button" class="sec" data-ped-acao="reabrir" data-pid="${p.id}">Desfazer envio</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div><p class="ped-cli">Se o robô ainda não gravou, dá para desfazer e corrigir o pedido.</p>` : ""}
-        ${ed ? `<div class="ped-acoes">${pag === "PIX" ? `<button type="button" class="primario" data-ped-acao="pix" data-pid="${p.id}">💠 Cobrar por Pix</button>` : ""}<button type="button" class="${pag === "PIX" ? "sec" : "primario"}" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
+        ${ed ? `<div class="ped-acoes">${pag === "PIX" && S.pixAtivo ? `<button type="button" class="primario" data-ped-acao="pix" data-pid="${p.id}">💠 Cobrar por Pix</button>` : ""}<button type="button" class="${pag === "PIX" && S.pixAtivo ? "sec" : "primario"}" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
       </div></details>`;
   }).join("");
 }
@@ -818,7 +820,7 @@ raiz.addEventListener("click", async (ev) => {
     const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid), acao = "pedido_" + t.dataset.pedAcao;
     if (!p) return;
     if (acao === "pedido_cancelar" && !confirm("Cancelar este pedido? Ele não será enviado ao Automatiza.")) return;
-    if (acao === "pedido_liberar" && !confirm(p.pagamento === "PIX" || val(p, "pagamento") === "PIX" ? "Enviar ao Automatiza SEM cobrar o Pix agora? (Use \"Cobrar por Pix\" para só enviar depois do pagamento.)" : "Enviar este pedido ao Automatiza? Confira o frete e o vendedor.")) return;
+    if (acao === "pedido_liberar" && !confirm(S.pixAtivo && val(p, "pagamento") === "PIX" ? "Enviar ao Automatiza SEM cobrar o Pix agora? (Use \"Cobrar por Pix\" para só enviar depois do pagamento.)" : "Enviar este pedido ao Automatiza? Confira o frete e o vendedor.")) return;
     if (acao === "pedido_pix" && !confirm(`Cobrar ${brl(totalPedido(p))} por Pix? O código vai para o cliente agora e o pedido só segue ao Automatiza depois do pagamento.`)) return;
     if (acao === "pedido_pix_cancelar" && !confirm("Cancelar a cobrança Pix? O cliente não poderá mais pagar por ela.")) return;
     return executar({ conversa_id: S.aberta, pedido_id: pid, acao, dados: dadosPedido(p) }, () => {
