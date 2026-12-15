@@ -77,7 +77,7 @@ Deno.serve(async (req: Request) => {
     const { data: conv } = await db.from("wa_conversas").select("id,status,etapa").eq("contato_id", contato.id).order("criado_em", { ascending: false }).limit(1).maybeSingle();
     if (!conv) return json({ mensagens: [], status: null });
     const { data: msgs } = await db.from("wa_mensagens").select("id,direcao,origem,tipo,texto,wa_id,criado_em")
-      .eq("conversa_id", conv.id).gte("criado_em", String(b.depois || "1970-01-01T00:00:00Z")).order("criado_em").limit(100);
+      .eq("conversa_id", conv.id).neq("tipo", "nota").gte("criado_em", String(b.depois || "1970-01-01T00:00:00Z")).order("criado_em").limit(100);
     return json({ status: conv.status, etapa: conv.etapa, mensagens: (msgs ?? []).map((m) => ({
       id: m.id, direcao: m.direcao, origem: m.origem, tipo: m.tipo, texto: m.texto, criado_em: m.criado_em, interativo: m.direcao === "saida" ? interativoDe(m.wa_id) : null })) });
   }

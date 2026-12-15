@@ -47,7 +47,7 @@ export async function buscarParaIA(db: any, consulta: string): Promise<string> {
 }
 
 export async function montarConversa(db: any, conversaId: string): Promise<{ historico: string; vazio: boolean }> {
-  const { data: msgs } = await db.from("wa_mensagens").select("direcao,origem,tipo,texto,criado_em").eq("conversa_id", conversaId).order("criado_em", { ascending: false }).limit(30);
+  const { data: msgs } = await db.from("wa_mensagens").select("direcao,origem,tipo,texto,criado_em").eq("conversa_id", conversaId).neq("tipo", "nota").order("criado_em", { ascending: false }).limit(30);
   const linhas = ((msgs ?? []) as any[]).reverse().map((m) => {
     const quem = m.direcao === "entrada" ? "Cliente" : m.origem === "vendedor" ? "Atendente" : "Robô";
     const t = (m.texto ?? "").trim() || (m.tipo !== "text" ? `[${m.tipo}]` : "");
