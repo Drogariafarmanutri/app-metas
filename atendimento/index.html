@@ -460,6 +460,12 @@ const ERROS = {
   motivo_invalido: "Escolha o motivo do cancelamento.",
   motivo_pede_obs: "Escreva uma observação para esse motivo.",
   pedido_em_andamento: "Há um pedido já liberado ou enviado ao Automatiza. Use Finalizar em vez de Cancelar.",
+  pix_forma: "Para cobrar por Pix, escolha PIX em Pagamento.",
+  pix_nao_configurado: "O Pix ainda não está configurado neste ambiente (faltam os segredos do Sicoob).",
+  sicoob_recusou: "O Sicoob não respondeu ou recusou. Tente de novo em instantes.",
+  pix_pago: "Este pedido já foi pago por Pix. Fale com o gerente para devolver o dinheiro, se precisar.",
+  pix_em_andamento: "Há um Pix aguardando pagamento. Cancele a cobrança antes de mudar o pedido.",
+  janela_24h: "Passaram 24 h da última mensagem do cliente: não dá para mandar o código do Pix agora.",
 };
 const CAMPOS_PED = { itens: "pelo menos 1 produto", pagamento: "a forma de pagamento", vendedor: "o vendedor (escolha seu nome)", rua: "a rua", numero: "o número", bairro: "o bairro", frete: "o frete" };
 const msgErro = (e) => (e.message === "pedido_incompleto" ? `Falta preencher: ${CAMPOS_PED[e.detalhe] || e.detalhe}.` : ERROS[e.message]) || "Não deu certo. Confira a internet e tente de novo.";
@@ -593,7 +599,7 @@ function painelHTML() {
 const FRETES_PADRAO = [3, 5, 7, 10, 12, 15];
 const fretes = () => (S.fretes?.length ? S.fretes : FRETES_PADRAO);
 const FORMAS = { PIX: "PIX", CARTAO: "Cartão", DINHEIRO: "Dinheiro" };
-const statusPed = (p) => p.status === "enviado" && p.fase === "faturado" ? "cupom finalizado, saiu para entrega" : p.status === "enviado" && p.fase === "entregue" ? "entregue" : p.status === "enviado" ? "gravado no Automatiza, em separação" : STATUS_PED[p.status] || p.status;
+const statusPed = (p) => p.pix_status === "ativa" && (p.status === "aguardando" || p.status === "erro") ? "aguardando o Pix" : p.pix_status === "paga" && p.status === "liberado" ? "Pix pago, o robô grava em instantes" : p.status === "enviado" && p.fase === "faturado" ? "cupom finalizado, saiu para entrega" : p.status === "enviado" && p.fase === "entregue" ? "entregue" : p.status === "enviado" ? "gravado no Automatiza, em separação" : STATUS_PED[p.status] || p.status;
 const STATUS_PED = { aguardando: "aguardando revisão", liberado: "liberado, o robô grava em instantes", enviando: "enviando ao Automatiza…", enviado: "gravado no Automatiza", erro: "erro ao enviar" };
 const vend = () => (S.meuCodigo && S.vendedores.some((v) => v.id === S.meuCodigo) ? S.meuCodigo : Number(localStorage.getItem("vendedor_id") || 0) || "");
 const val = (p, k, padrao = "") => { const d = S.edit[p.id]; return d && d[k] !== undefined ? d[k] : (p[k] ?? padrao); };
@@ -616,7 +622,8 @@ function pedidoHTML(c) {
   if (!S.pedidos.length) return "";
   const dono = minhas(c);
   return S.pedidos.map((p, n) => {
-    const ed = dono && (p.status === "aguardando" || p.status === "erro");
+    const pixAtiva = p.pix_status === "ativa" && (p.status === "aguardando" || p.status === "erro");
+    const ed = dono && (p.status === "aguardando" || p.status === "erro") && !pixAtiva;
     const entrega = String(val(p, "entrega", true)) !== "false" && String(val(p, "entrega", true)) !== "0";
     const dis = ed ? "" : "disabled";
     const aberto = S.pedAberto[p.id] ?? (p.status === "aguardando" || p.status === "erro");
@@ -631,6 +638,9 @@ function pedidoHTML(c) {
         ${p.erro ? `<p class="ped-erro">⚠️ ${esc(p.erro)}</p>` : ""}
         ${p.status === "enviado" ? `<p class="ped-ok">✅ Gravado no Automatiza: pedido nº ${esc(p.automatiza_codigo)} (cliente ${esc(p.cliente_codigo)}).</p>` : ""}
         ${!ed && p.status !== "enviado" && p.status !== "erro" && !dono ? `<p class="ped-cli">Assuma a conversa para revisar este pedido.</p>` : ""}
+        ${pixAtiva ? `<div class="ped-pix"><p class="ped-ok">⏳ Aguardando o Pix de ${brl(p.pix_valor)} (vence às ${hora(p.pix_expira_em)}). Quando o Sicoob confirmar, o pedido vai sozinho para o Automatiza.</p>${p.pix_erro ? `<p class="ped-erro">⚠️ ${esc(p.pix_erro)}</p>` : ""}${dono ? `<div class="ped-acoes"><button type="button" class="sec" data-ped-acao="pix_verificar" data-pid="${p.id}">Verificar pagamento agora</button><button type="button" class="perigo" data-ped-acao="pix_cancelar" data-pid="${p.id}">Cancelar cobrança</button></div>` : ""}</div>` : ""}
+        ${p.pix_status === "paga" ? `<p class="ped-ok">✅ Pix pago: ${brl(p.pix_valor)} às ${hora(p.pix_pago_em)}.</p>${p.pix_erro ? `<p class="ped-erro">⚠️ ${esc(p.pix_erro)}</p>` : ""}` : ""}
+        ${p.pix_status === "expirada" && (p.status === "aguardando" || p.status === "erro") ? `<p class="ped-erro">⌛ O Pix venceu sem pagamento. Gere outro ou envie o pedido por outra forma de pagamento.</p>` : ""}
         ${itens}
         ${p.endereco_texto ? `<p class="ped-cli">Endereço que o cliente escreveu: “${esc(p.endereco_texto)}”</p>` : ""}
         <div class="ped-grade">
@@ -646,7 +656,7 @@ function pedidoHTML(c) {
         ${Number(p.cupom_desconto) > 0 ? `<p class="ped-ok">🎟 Cupom aplicado: −${brl(Number(p.cupom_desconto))} (já descontado nos itens e no total).</p>` : S.cupom && ed ? `<p class="ped-cli">🎟 Cupom ${Number(S.cupom.pct)}% disponível: entra ao <b>Salvar</b> ou <b>Enviar</b> se os itens que contam somarem ${brl(Number(S.cupom.venda_minima))} (fraldas e leites não contam).</p>` : ""}
         <p class="ped-total">Total: <span id="ped-total2-${p.id}">${brl(totalPedido(p))}</span> <small>(produtos + frete)</small></p>
         ${dono && p.status === "liberado" ? `<div class="ped-acoes"><button type="button" class="sec" data-ped-acao="reabrir" data-pid="${p.id}">Desfazer envio</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div><p class="ped-cli">Se o robô ainda não gravou, dá para desfazer e corrigir o pedido.</p>` : ""}
-        ${ed ? `<div class="ped-acoes"><button type="button" class="primario" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
+        ${ed ? `<div class="ped-acoes">${pag === "PIX" ? `<button type="button" class="primario" data-ped-acao="pix" data-pid="${p.id}">💠 Cobrar por Pix</button>` : ""}<button type="button" class="${pag === "PIX" ? "sec" : "primario"}" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
       </div></details>`;
   }).join("");
 }
@@ -733,6 +743,15 @@ async function executar(corpo, ok) {
   S.ocupado = false;
   await atualizar(true);
 }
+// Enquanto há um Pix aguardando pagamento na conversa aberta, confere com o Sicoob a cada ~10 s (a rotina do servidor também confere a cada minuto).
+async function conferirPix() {
+  const c = atual(); if (!c || !minhas(c) || document.hidden || S.ocupado) return;
+  const p = (S.pedidos || []).find((x) => x.pix_status === "ativa"); if (!p) return;
+  if (Date.now() - (S.pixConf || 0) < 10000) return; S.pixConf = Date.now();
+  const antes = (S.pedidos || []).map((x) => x.status + x.pix_status).join();
+  try { await chamar({ conversa_id: S.aberta, pedido_id: p.id, acao: "pedido_pix_verificar", dados: {} }); await carregarPedidos(); } catch (e) { console.error(e); return; }
+  if ((S.pedidos || []).map((x) => x.status + x.pix_status).join() !== antes) { toast("Pix atualizado."); desenhar(); }
+}
 async function atualizar(forcar) {
   if (document.hidden && !forcar) { await carregarLista(); return; } // aba em segundo plano: só confere a lista para tocar o aviso
   const okl = await carregarLista();
@@ -799,9 +818,11 @@ raiz.addEventListener("click", async (ev) => {
     const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid), acao = "pedido_" + t.dataset.pedAcao;
     if (!p) return;
     if (acao === "pedido_cancelar" && !confirm("Cancelar este pedido? Ele não será enviado ao Automatiza.")) return;
-    if (acao === "pedido_liberar" && !confirm("Enviar este pedido ao Automatiza? Confira o frete e o vendedor.")) return;
+    if (acao === "pedido_liberar" && !confirm(p.pagamento === "PIX" || val(p, "pagamento") === "PIX" ? "Enviar ao Automatiza SEM cobrar o Pix agora? (Use \"Cobrar por Pix\" para só enviar depois do pagamento.)" : "Enviar este pedido ao Automatiza? Confira o frete e o vendedor.")) return;
+    if (acao === "pedido_pix" && !confirm(`Cobrar ${brl(totalPedido(p))} por Pix? O código vai para o cliente agora e o pedido só segue ao Automatiza depois do pagamento.`)) return;
+    if (acao === "pedido_pix_cancelar" && !confirm("Cancelar a cobrança Pix? O cliente não poderá mais pagar por ela.")) return;
     return executar({ conversa_id: S.aberta, pedido_id: pid, acao, dados: dadosPedido(p) }, () => {
-      delete S.edit[pid]; toast(acao === "pedido_liberar" ? "Pedido liberado: o robô grava no Automatiza em até 1 minuto." : acao === "pedido_salvar" ? "Pedido salvo." : acao === "pedido_reabrir" ? "Pedido voltou para revisão." : "Pedido cancelado.");
+      delete S.edit[pid]; toast(acao === "pedido_pix" ? "Pix enviado ao cliente. Aguardando o pagamento." : acao === "pedido_pix_verificar" ? "Conferi com o Sicoob." : acao === "pedido_pix_cancelar" ? "Cobrança cancelada." : acao === "pedido_liberar" ? "Pedido liberado: o robô grava no Automatiza em até 1 minuto." : acao === "pedido_salvar" ? "Pedido salvo." : acao === "pedido_reabrir" ? "Pedido voltou para revisão." : "Pedido cancelado.");
     });
   }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
@@ -956,7 +977,7 @@ async function iniciar() {
   clearInterval(timer);
   // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 30 s).
   S.tick = 0;
-  timer = setInterval(() => { if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
+  timer = setInterval(() => { conferirPix(); if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
 }
 // Tempo real: a Supabase avisa quando entra mensagem ou muda uma conversa; aí recarregamos na hora.
 let canal = null, rtTimer = null;

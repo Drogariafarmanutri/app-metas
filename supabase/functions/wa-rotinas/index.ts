@@ -9,6 +9,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 Deno.serve(async () => {
   const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
   const resultado: Record<string, unknown> = {};
+  try { const { confirmarPix } = await import("../_shared/pixpedido.ts"); resultado.pix = await confirmarPix(db, WA_TOKEN); } catch (e) { console.error("pix", String(e)); resultado.pix = { erro: String(e) }; }
   try { resultado.avaliacao = await pedirAvaliacoes(db, WA_TOKEN); } catch (e) { console.error("avaliacao", String(e)); resultado.avaliacao = { erro: String(e) }; }
   try { resultado.recuperacao = await recuperarConversas(db, WA_TOKEN); } catch (e) { console.error("recuperacao", String(e)); resultado.recuperacao = { erro: String(e) }; }
   try { resultado.menu_ajuda = await ajudarQuemParouNoMenu(db, WA_TOKEN); } catch (e) { console.error("menu_ajuda", String(e)); resultado.menu_ajuda = { erro: String(e) }; }
