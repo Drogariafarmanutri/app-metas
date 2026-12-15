@@ -104,7 +104,16 @@ Deno.serve(async (req: Request) => {
     const { error } = await db.from("wa_vendedores").upsert(linhas, { onConflict: "id" });
     return error ? resp(500, { erro: "upsert" }) : resp(200, { ok: true, gravados: linhas.length });
   }
-  // Fotos: { hashes: true, apos: <product_id> } lista o que já está guardado; { fotos: [{ product_id, hash, jpg }] } grava.
+  // Fotos: { hashes: true, apos: <product_id> } lista o que já está guardado; { fotos: [{ product_id, hash, jpg }] } grava;
+  // { remover: [product_id, ...] } apaga a foto (usado para tirar o ícone cinza de "sem foto").
+  if (Array.isArray(corpo.remover)) {
+    const ids = corpo.remover.map(Number).filter((n: number) => Number.isInteger(n) && n > 0);
+    if (!ids.length || ids.length > 500) return resp(400, { erro: "remover" });
+    const rm = await db.storage.from("wa-produtos").remove(ids.map((i: number) => `${i}.jpg`));
+    if (rm.error) { console.error("remover foto", rm.error.message); return resp(500, { erro: "storage" }); }
+    const { error } = await db.from("wa_produto_fotos").delete().in("product_id", ids);
+    return error ? resp(500, { erro: "apagar" }) : resp(200, { ok: true, removidas: ids.length });
+  }
   if (corpo.hashes) {
     const { data, error } = await db.from("wa_produto_fotos").select("product_id,hash").gt("product_id", Number(corpo.apos ?? 0)).order("product_id").limit(1000);
     if (error) return resp(500, { erro: "listar" });
