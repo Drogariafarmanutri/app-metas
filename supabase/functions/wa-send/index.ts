@@ -7,7 +7,7 @@
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
-//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
+//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
@@ -145,6 +145,23 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
   if (!ped) return { status: 404, corpo: { error: "pedido_nao_encontrado" } };
   const agora = new Date().toISOString();
 
+  if (acao === "pedido_pix_verificar") {
+    const { verificarPedidoPix } = await import("../_shared/pixpedido.ts");
+    return { status: 200, corpo: { ok: true, ...(await verificarPedidoPix(db, pedidoId, WA_TOKEN)) } };
+  }
+  if (acao === "pedido_pix_cancelar") {
+    const { cancelarPixDoPedido } = await import("../_shared/pixpedido.ts");
+    const r = await cancelarPixDoPedido(db, ped, WA_TOKEN);
+    return r === "paga" ? { status: 409, corpo: { error: "pix_pago" } } : r === "erro" ? { status: 502, corpo: { error: "sicoob_recusou" } } : { status: 200, corpo: { ok: true } };
+  }
+  if ((acao === "pedido_cancelar" || acao === "pedido_reabrir") && ped.pix_status === "paga") return { status: 409, corpo: { error: "pix_pago" } };
+  if (acao === "pedido_cancelar" && ped.pix_status === "ativa") {
+    // Cobrança aberta: fecha antes (se o cliente já pagou, o pedido segue e não pode ser cancelado).
+    const { cancelarPixDoPedido } = await import("../_shared/pixpedido.ts");
+    const r = await cancelarPixDoPedido(db, ped, WA_TOKEN);
+    if (r === "paga") return { status: 409, corpo: { error: "pix_pago" } };
+    if (r === "erro") return { status: 502, corpo: { error: "sicoob_recusou" } };
+  }
   if (acao === "pedido_cancelar") {
     const { data: l } = await db.from("wa_pedidos").update({ status: "cancelado", atualizado_em: agora }).eq("id", pedidoId).in("status", ["aguardando", "erro", "liberado"]).select("id");
     if (l?.length) await devolverCupom(db, [pedidoId]);
@@ -155,8 +172,9 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
     const { data: l } = await db.from("wa_pedidos").update({ status: "aguardando", liberado_por: null, atualizado_em: agora }).eq("id", pedidoId).eq("status", "liberado").select("id");
     return l?.length ? { status: 200, corpo: { ok: true } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
   }
-  if (acao !== "pedido_salvar" && acao !== "pedido_liberar") return { status: 400, corpo: { error: "acao_invalida" } };
+  if (acao !== "pedido_salvar" && acao !== "pedido_liberar" && acao !== "pedido_pix") return { status: 400, corpo: { error: "acao_invalida" } };
   if (ped.status !== "aguardando" && ped.status !== "erro") return { status: 409, corpo: { error: "pedido_ja_enviado" } };
+  if (ped.pix_status === "ativa") return { status: 409, corpo: { error: "pix_em_andamento" } }; // cancele a cobrança antes de mexer no pedido
 
   // Quantidades: o atendente só muda quantidade ou tira item; o preço continua o que o cliente viu.
   const q = new Map<number, number>((Array.isArray(d.itens) ? d.itens : []).map((i: any) => [Number(i.id), Math.max(0, Math.min(99, Math.trunc(Number(i.q) || 0)))]));
@@ -174,7 +192,7 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
     total: itens.reduce((a, i) => a + cents(i.p) * i.q, 0) / 100 + (frete ?? 0),
     atualizado_em: agora,
   };
-  if (acao === "pedido_liberar") {
+  if (acao === "pedido_liberar" || acao === "pedido_pix") {
     if (!itens.length) return falta("itens");
     if (!pagamento) return falta("pagamento");
     if (!campos.vendedor_id) return falta("vendedor");
@@ -185,12 +203,43 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
       if (frete == null) return falta("frete");
     }
   }
+  // Pix: confere antes de gastar qualquer coisa (Sicoob configurado, janela de 24 h aberta para mandar o código).
+  const pixMod = acao === "pedido_pix" ? await import("../_shared/sicoob.ts") : null;
+  if (acao === "pedido_pix") {
+    if (pagamento !== "PIX") return { status: 400, corpo: { error: "pix_forma" } };
+    if (!pixMod!.sicoobConfigurado()) return { status: 503, corpo: { error: "pix_nao_configurado" } };
+    const { data: cv } = await db.from("wa_conversas").select("ultima_msg_cliente_em").eq("id", conversaId).maybeSingle();
+    if (!WA_TOKEN || !cv?.ultima_msg_cliente_em || Date.now() - Date.parse(cv.ultima_msg_cliente_em) > (24 * 60 - 5) * 60 * 1000) return { status: 409, corpo: { error: "janela_24h" } };
+  }
   // Cupom do jogo: aplica depois das validações (assim um erro nunca deixa o cupom preso); liberar marca como usado.
   const rc = await aplicarCupomNoPedido(db, ped.telefone ?? null, pedidoId, campos.itens as Item[], acao === "pedido_liberar");
   campos.itens = rc.itens as typeof campos.itens;
   campos.total = rc.itens.reduce((a, i) => a + cents(i.p) * i.q, 0) / 100 + (frete ?? 0);
-  const upd: Record<string, unknown> = { ...campos, cupom_id: rc.aplicado ? rc.cupom?.id ?? null : null, cupom_desconto: rc.aplicado ? rc.desconto : null, ...(acao === "pedido_liberar" ? { status: "liberado", liberado_por: eu, erro: null } : {}) };
+  let pix: { txid: string; copia: string; expira: string } | null = null;
+  if (acao === "pedido_pix") {
+    if (!(campos.total >= 0.01)) return falta("itens");
+    const { novoTxid } = await import("../_shared/pix.ts");
+    const txid = novoTxid(pedidoId), exp = 900;
+    try {
+      const c = await pixMod!.criarCobranca({ txid, valor: campos.total, expiracaoSeg: exp, descricao: `Pedido Farmanutri #${pedidoId}` });
+      pix = { txid, copia: c.copiaCola, expira: new Date(Date.now() + exp * 1000).toISOString() };
+    } catch (e) { console.error("pix: criar cobrança falhou", pedidoId, (e as any)?.codigo, (e as any)?.detalhe); return { status: 502, corpo: { error: "sicoob_recusou" } }; }
+  }
+  const upd: Record<string, unknown> = { ...(pix ? { pix_txid: pix.txid, pix_status: "ativa", pix_valor: campos.total, pix_copia_cola: pix.copia, pix_expira_em: pix.expira, pix_pago_em: null, pix_e2e: null, pix_erro: null, pix_cobrado_por: eu } : {}), ...campos, cupom_id: rc.aplicado ? rc.cupom?.id ?? null : null, cupom_desconto: rc.aplicado ? rc.desconto : null, ...(acao === "pedido_liberar" ? { status: "liberado", liberado_por: eu, erro: null } : {}) };
   const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", pedidoId).in("status", ["aguardando", "erro"]).select("id");
+  if (pix) {
+    const fechar = async (motivo: string) => {
+      try { await pixMod!.cancelarCobranca(pix!.txid); } catch (e) { console.error("pix: desfazer cobrança", String((e as Error)?.message ?? e)); }
+      await db.from("wa_pedidos").update({ pix_status: "cancelada" }).eq("id", pedidoId).eq("pix_txid", pix!.txid);
+      return { status: 502, corpo: { error: motivo } };
+    };
+    if (!l?.length) { try { await pixMod!.cancelarCobranca(pix.txid); } catch { /* a cobrança vence sozinha */ } return { status: 409, corpo: { error: "pedido_ja_enviado" } }; }
+    const { enviarTextoWa } = await import("../_shared/pixpedido.ts");
+    const { TEXTOS_PIX } = await import("../_shared/pix.ts");
+    if (!(await enviarTextoWa(db, WA_TOKEN, conversaId, TEXTOS_PIX.cobranca({ pedido: pedidoId, total: Number(campos.total), ate: pix.expira }), eu))) return await fechar("meta_recusou");
+    if (!(await enviarTextoWa(db, WA_TOKEN, conversaId, pix.copia, eu))) return await fechar("meta_recusou");
+    return { status: 200, corpo: { ok: true, pix: { expira_em: pix.expira } } };
+  }
   return l?.length ? { status: 200, corpo: { ok: true, cupom: rc.cupom ? { pct: Number(rc.cupom.pct), aplicado: rc.aplicado, desconto: rc.desconto, falta: rc.minimoFaltando } : null } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
 }
 
