@@ -484,7 +484,7 @@ function desenhar() {
   const foco = document.activeElement?.id;
   const rasc = document.getElementById("texto")?.value;
   if (S.aberta && rasc != null) S.rascunhos[S.aberta] = rasc;
-  const nFila = porAba("fila").length, nMeus = porAba("meus").length, nBot = porAba("bot").length, nSep = porAba("sep").length;
+  const nFila = porAba("fila").length, nMeus = porAba("meus").length, nBot = porAba("bot").length, nSep = porAba("sep").length, nSepMsg = porAba("sep").filter(clienteEscreveuNaSep).length;
   const lista = S.aba === "equipe" ? [...porAba("equipe"), ...S.encerradas] : porAba(S.aba);
   raiz.innerHTML = `
   <div class="app ${S.aberta ? "com-conversa" : ""}">
@@ -495,7 +495,7 @@ function desenhar() {
         <button type="button" id="b-sair">Sair</button></div></div>
       <div class="abas" role="tablist">
         <button role="tab" data-aba="fila" aria-selected="${S.aba === "fila"}">Fila<span class="n ${nFila ? "alerta" : ""}">${nFila}</span></button>
-        <button role="tab" data-aba="sep" aria-selected="${S.aba === "sep"}">Separação<span class="n ${nSep ? "alerta" : ""}">${nSep}</span></button>
+        <button role="tab" data-aba="sep" aria-selected="${S.aba === "sep"}">Separação<span class="n ${nSep ? "alerta" : ""}">${nSep}</span>${nSepMsg ? `<span class="n alerta" title="Clientes que escreveram e aguardam resposta">💬 ${nSepMsg}</span>` : ""}</button>
         <button role="tab" data-aba="meus" aria-selected="${S.aba === "meus"}">Meus<span class="n">${nMeus}</span></button>
         <button role="tab" data-aba="bot" aria-selected="${S.aba === "bot"}">Robô<span class="n">${nBot}</span></button>
         ${S.gerente || S.transHoje.size ? `<button role="tab" data-aba="equipe" aria-selected="${S.aba === "equipe"}">Equipe<span class="n">${porAba("equipe").length}</span></button>` : ""}
@@ -531,14 +531,17 @@ function dialogoHTML() {
     <label>Observação${m?.requer_obs ? " (obrigatória)" : " (opcional)"}<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
     <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="perigo" id="b-dlg-ok" ${falta ? "disabled" : ""}>Cancelar conversa</button></div></div></div>`;
 }
+// Na SEPARAÇÃO: o cliente escreveu depois do último movimento (aviso do robô ou resposta da equipe) e ninguém respondeu ainda.
+const clienteEscreveuNaSep = (c) => c.status === "fila" && c.setor === "separacao" && !!c.ultima_msg_cliente_em && c.ultima_msg_cliente_em >= (c.ultima_msg_em || "");
 function itemHTML(c) {
   const espera = c.status === "fila" ? `<span class="etq espera">espera ${ha(c.ultima_msg_cliente_em || c.ultima_msg_em)}</span>` : "";
   const sep = c.status === "fila" && c.setor === "separacao" ? `<span class="etq">separação</span>` : "";
   const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" ? `<span class="etq">👤 ${esc(nomeAtendente(c.vendedor_id))}${minhas(c) ? " (você)" : ""}</span>` : c.status === "fechada" ? (c.cancelada_em ? `<span class="etq canc">cancelada</span>` : `<span class="etq">finalizada</span>`) + (c.vendedor_id ? `<span class="etq">${esc(nomeAtendente(c.vendedor_id))}</span>` : "") : "";
+  const escreveu = clienteEscreveuNaSep(c) ? `<span class="etq nova">💬 cliente escreveu</span>` : "";
   const nova = S.naoLidas.has(c.id) ? `<span class="etq nova">● mensagem nova</span>` : "";
   return `<button class="item" data-id="${c.id}" ${c.id === S.aberta ? 'aria-current="true"' : ""}>
     <div class="l1"><span>${esc(nomeDe(c))}</span><span>${ha(c.ultima_msg_em)}</span></div>
-    <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${nova}${espera}${sep}${quem}</div></button>`;
+    <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${nova}${escreveu}${espera}${sep}${quem}</div></button>`;
 }
 function painelHTML() {
   const c = atual();
