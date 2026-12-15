@@ -1,6 +1,7 @@
 // Recebe o catálogo do Automatiza enviado pelo robô (robos/produtos/sincronizar_produtos.py).
 // Segredo: SYNC_TOKEN (o mesmo configurado no robô, enviado no cabeçalho x-sync-token).
 // Fotos: { hashes: true, apos } (lista o que já está guardado)  ou  { fotos: [{ product_id, hash, jpg }] } (grava até 20).
+// TV: { tv_alerta: true } lista a fila de atendimento (só leitura).
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
 //   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado (e avisa o cliente: enviado para separação);
 //   { acompanhar: true } lista os pedidos gravados sem desfecho; { pedido_andamento: { id, evento: faturado|entregue|cancelado } } (faturado: avisa saída p/ entrega e encerra a conversa); { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
@@ -30,6 +31,24 @@ Deno.serve(async (req: Request) => {
 
   let corpo: any;
   try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
+  // Farmanutri TV: { tv_alerta: true } devolve a fila do BOTFARMANUTRI (só leitura): clientes aguardando atendente e
+  // clientes que escreveram na separação. A TV (PHP no SV-MATRIZ) decide os limites e mostra o alerta.
+  if (corpo.tv_alerta) {
+    const { data } = await db.from("wa_conversas")
+      .select("id,setor,ultima_msg_em,ultima_msg_cliente_em,wa_contatos(nome)")
+      .eq("status", "fila").order("ultima_msg_em", { ascending: true }).limit(100);
+    const agora = Date.now();
+    const lista = (data ?? []).map((c: any) => {
+      const desde = Date.parse(c.ultima_msg_cliente_em ?? c.ultima_msg_em);
+      const escreveu = !!c.ultima_msg_cliente_em && c.ultima_msg_cliente_em >= c.ultima_msg_em;
+      return { id: c.id, setor: c.setor ?? "televendas", nome: String(c.wa_contatos?.nome ?? "").trim().split(/\s+/)[0] ?? "",
+               seg: Math.max(0, Math.round((agora - desde) / 1000)), escreveu };
+    });
+    return resp(200, {
+      fila: lista.filter((c: any) => c.setor !== "separacao"),
+      separacao: lista.filter((c: any) => c.setor === "separacao" && c.escreveu),
+    });
+  }
   // Produtos habituais (robos/produtos/sincronizar_habituais.py): { habituais_pendentes: true } lista telefones a atualizar;
   // { habituais: [{ telefone, itens: [{ product_id, nome, compras, ultima }] }] } grava (lista vazia = conferido, sem histórico).
   if (corpo.habituais_pendentes) {
