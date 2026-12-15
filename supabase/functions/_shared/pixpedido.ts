@@ -2,7 +2,7 @@
 // Usado pelo wa-send (botões do atendente) e pelo wa-rotinas (a cada minuto). Cada passo "reserva" a mudança no banco antes de avisar o cliente,
 // então nenhuma mensagem sai duas vezes mesmo se duas execuções rodarem juntas.
 import { cancelarCobranca, consultarCobranca } from "./sicoob.ts";
-import { TEXTOS_PIX } from "./pix.ts";
+import { brlPix, TEXTOS_PIX } from "./pix.ts";
 
 const JANELA_MS = (24 * 60 - 5) * 60 * 1000; // o WhatsApp só aceita texto livre até 24 h depois da última mensagem do cliente
 const numeroParaEnvio = (tel: string) => {
@@ -47,6 +47,8 @@ async function marcarPaga(db: any, waToken: string, ped: any, pago: number, e2e:
     return m?.length ? "paga" : "ativa";
   }
   await db.from("wa_cupons").update({ status: "usado", usado_em: agora }).eq("pedido_id", ped.id).eq("status", "reservado");
+  // Nota interna na conversa (o cliente não recebe): o vendedor vê no histórico que o Pix entrou e que o pedido já foi liberado.
+  await db.from("wa_mensagens").insert({ conversa_id: ped.conversa_id, direcao: "saida", origem: "bot", tipo: "nota", texto: `💠 Pix de ${brlPix(pago)} confirmado. O pedido nº ${ped.id} foi enviado ao Automatiza.` });
   await enviarTextoWa(db, waToken, ped.conversa_id, TEXTOS_PIX.pago(pago));
   return "paga";
 }
