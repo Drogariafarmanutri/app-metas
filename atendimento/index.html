@@ -148,6 +148,10 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .emoji-pop button{border:0;background:none;font-size:24px;width:40px;height:40px;border-radius:8px;cursor:pointer}
 .emoji-pop button:hover,.emoji-pop button:focus-visible{background:#EEF2F6}
 .nada{margin:auto;color:var(--cinza);text-align:center;padding:24px}
+#faixa-pix{position:fixed;top:0;left:0;right:0;z-index:60;display:flex;flex-direction:column;gap:6px;padding:8px}
+.faixa-pix-item{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#0a7a3d;color:#fff;border-radius:10px;padding:10px 12px;box-shadow:0 4px 14px #0004;font-size:15px}
+.faixa-pix-item span{flex:1 1 220px}.faixa-pix-item button{border:0;border-radius:8px;padding:8px 12px;font-weight:700;background:#fff;color:#0a5a2e;cursor:pointer;min-height:40px}
+.nota-sis{margin:6px auto;width:fit-content;max-width:90%;background:#e8f5ec;color:#0a5a2e;border:1px dashed #7bbf94;border-radius:10px;padding:6px 12px;font-size:13px;text-align:center}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9}
 
 @media (max-width:760px){
@@ -560,6 +564,7 @@ function painelHTML() {
   const bolhas = S.msgs.map((m) => {
     const d = dia(m.criado_em); let sep = "";
     if (d !== ultimoDia) { ultimoDia = d; sep = `<div class="meta" style="text-align:center;color:var(--cinza);font-size:12px">${d}</div>`; }
+    if (m.tipo === "nota") return `${sep}<div class="nota-sis">${esc(m.texto)} <span class="meta">${hora(m.criado_em)}</span></div>`;
     const url = m.midia_path && S.urls && S.urls[m.midia_path];
     const mime = m.midia_mime || "";
     let anexo = "";
@@ -745,6 +750,36 @@ async function executar(corpo, ok) {
   S.ocupado = false;
   await atualizar(true);
 }
+// Pix pago: faixa verde com o nome do cliente + som quando um Pix cobrado por mim é confirmado (aparece também para quem estava com outra conversa aberta
+// ou acabou de entrar). "Ok" ou "Abrir conversa" dispensa o aviso (lembrado neste navegador).
+const lerPixVistos = () => { try { return new Set(JSON.parse(localStorage.getItem("pix_vistos") || "[]")); } catch (e) { return new Set(); } };
+const gravarPixVisto = (id) => { try { const s = lerPixVistos(); s.add(id); localStorage.setItem("pix_vistos", JSON.stringify([...s].slice(-200))); } catch (e) { /* sem armazenamento */ } };
+function desenharFaixaPix() {
+  let el = document.getElementById("faixa-pix");
+  if (!(S.pixFaixa || []).length) { el?.remove(); return; }
+  if (!el) { el = document.createElement("div"); el.id = "faixa-pix"; el.setAttribute("role", "status"); document.body.append(el); }
+  el.innerHTML = S.pixFaixa.map((p) => `<div class="faixa-pix-item"><span>💚 <b>Pix pago</b> — ${esc(p.nome || fone(p.telefone) || "Cliente")} · ${brl(p.pix_valor)}. O pedido já foi enviado ao Automatiza.</span><button type="button" data-pix-abrir="${esc(p.conversa_id)}" data-pix-id="${p.id}">Abrir conversa</button><button type="button" data-pix-ok="${p.id}">Ok</button></div>`).join("");
+}
+async function carregarPixPagos() {
+  if (!S.eu) return;
+  const desde = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
+  const { data, error } = await sb.from("wa_pedidos").select("id,conversa_id,nome,telefone,pix_valor,pix_pago_em").eq("pix_status", "paga").eq("pix_cobrado_por", S.eu).gte("pix_pago_em", desde).order("pix_pago_em", { ascending: false }).limit(10);
+  if (error) return console.error(error);
+  const vistos = lerPixVistos(), novos = (data || []).filter((p) => !vistos.has(p.id)), antes = new Set((S.pixFaixa || []).map((p) => p.id));
+  S.pixFaixa = novos;
+  if (novos.some((p) => !antes.has(p.id)) && S.pixFaixaIniciada) { bip("msg"); const p = novos[0]; notificar("💚 Pix pago", `${p.nome || fone(p.telefone) || "Cliente"} · ${brl(p.pix_valor)}`, "pix"); }
+  S.pixFaixaIniciada = true;
+  desenharFaixaPix();
+}
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("#faixa-pix button"); if (!b) return;
+  const id = Number(b.dataset.pixOk || b.dataset.pixId);
+  gravarPixVisto(id); S.pixFaixa = (S.pixFaixa || []).filter((p) => p.id !== id); desenharFaixaPix();
+  const conv = b.dataset.pixAbrir; if (!conv) return;
+  if (S.conversas.some((c) => c.id === conv)) {
+    S.aberta = conv; S.naoLidas.delete(conv); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
+  } else toast("Essa conversa já foi encerrada.");
+});
 // Enquanto há um Pix aguardando pagamento na conversa aberta, confere com o Sicoob a cada ~10 s (a rotina do servidor também confere a cada minuto).
 async function conferirPix() {
   const c = atual(); if (!c || !minhas(c) || document.hidden || S.ocupado) return;
@@ -979,7 +1014,7 @@ async function iniciar() {
   clearInterval(timer);
   // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 30 s).
   S.tick = 0;
-  timer = setInterval(() => { conferirPix(); if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
+  timer = setInterval(() => { conferirPix(); if (Date.now() - (S.pixLista || 0) > 8000) { S.pixLista = Date.now(); carregarPixPagos(); } if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
 }
 // Tempo real: a Supabase avisa quando entra mensagem ou muda uma conversa; aí recarregamos na hora.
 let canal = null, rtTimer = null;
