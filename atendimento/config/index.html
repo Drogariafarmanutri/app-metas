@@ -234,7 +234,11 @@ function htmlMeta() {
     <div class="linha"><button class="primario" type="button" id="b-meta">Consultar a Meta</button></div>
     <div class="linha" style="margin-top:10px"><button class="sec" type="button" data-meta-acao="inscrever">Inscrever o app na conta do 3212-4433</button> <button class="sec" type="button" data-meta-acao="desinscrever">Desinscrever o app</button></div>
     <p class="dica">Inscrever faz as mensagens do 3212-4433 também chegarem ao BOTFARMANUTRI. Com o número em modo espelho, o robô só conta (não responde). Desinscrever desfaz, sem tocar no BotVendas.</p>
-    <pre id="r-meta" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>`;
+    <pre id="r-meta" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>
+    <div class="cartao"><h2>Pix Sicoob (só teste)</h2>
+    <p class="dica">Confere se os segredos do Sicoob estão cadastrados, se este ambiente aceita o certificado e se o Sicoob entrega um token. Não cria cobrança. Nada secreto aparece.</p>
+    <div class="linha"><button class="primario" type="button" id="b-sicoob">Testar o Sicoob</button></div>
+    <pre id="r-sicoob" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>`;
 }
 function htmlMensagens() {
   const extras = Object.keys(S.textos).filter((k) => !CHAVES_MSG.has(k) && k !== "abre" && k !== "fecha");
@@ -734,6 +738,16 @@ document.addEventListener("click", async (ev) => {
     const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-diagnostico`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: ba ? JSON.stringify({ acao: ba.dataset.metaAcao, waba: "983663573907347" }) : "{}" });
     saida.textContent = r.ok ? JSON.stringify(await r.json(), null, 2) : `Não consegui consultar (código ${r.status}).`;
   } catch (e) { saida.textContent = "Não consegui consultar. Tente de novo."; }
+  b.disabled = false;
+});
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("#b-sicoob"); if (!b) return;
+  const saida = document.getElementById("r-sicoob"); b.disabled = true; saida.textContent = "Testando…";
+  try {
+    const { data } = await sb.auth.getSession();
+    const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/sicoob-diagnostico`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: "{}" });
+    saida.textContent = r.ok ? JSON.stringify(await r.json(), null, 2) : `Não consegui testar (código ${r.status}).`;
+  } catch (e) { saida.textContent = "Não consegui testar. Tente de novo."; }
   b.disabled = false;
 });
 async function chamarFn(corpo) {
