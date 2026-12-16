@@ -82,7 +82,7 @@ Deno.serve(async (req: Request) => {
     const r = corpo.pedido_resultado, id = Number(r.id);
     if (!Number.isFinite(id)) return resp(400, { erro: "id" });
     const upd = r.ok
-      ? { status: "enviado", automatiza_codigo: num(r.codigo), cliente_codigo: num(r.cliente), enviado_em: new Date().toISOString(), erro: null, atualizado_em: new Date().toISOString() }
+      ? { status: "enviado", automatiza_codigo: num(r.codigo), automatiza_partes: Array.isArray(r.partes) ? r.partes.slice(0, 8).map((x: any) => ({ filial: Number(x.filial), codigo: Number(x.codigo) })) : null, cliente_codigo: num(r.cliente), enviado_em: new Date().toISOString(), erro: null, atualizado_em: new Date().toISOString() }
       : { status: "erro", erro: String(r.erro ?? "erro").slice(0, 500), atualizado_em: new Date().toISOString() };
     const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", id).eq("status", "enviando").select("id");
     if (!l?.length) return resp(409, { erro: "pedido_nao_esta_enviando" });
@@ -103,8 +103,8 @@ Deno.serve(async (req: Request) => {
   // Acompanhamento: o robô pergunta quais pedidos gravados ainda não tiveram desfecho e informa o que viu no Automatiza.
   if (corpo.acompanhar) {
     const desde = new Date(Date.now() - 3 * 86400000).toISOString();
-    const { data } = await db.from("wa_pedidos").select("id,automatiza_codigo").eq("status", "enviado").is("fase", null).gte("enviado_em", desde).not("automatiza_codigo", "is", null).order("id").limit(100);
-    return resp(200, { itens: data ?? [] });
+    const { data } = await db.from("wa_pedidos").select("id,automatiza_codigo,automatiza_partes").eq("status", "enviado").is("fase", null).gte("enviado_em", desde).not("automatiza_codigo", "is", null).order("id").limit(100);
+    return resp(200, { itens: (data ?? []).map((d: any) => ({ id: d.id, automatiza_codigo: d.automatiza_codigo, partes: d.automatiza_partes })) });
   }
   if (corpo.pedido_andamento) {
     const a = corpo.pedido_andamento, id = Number(a.id), evento = String(a.evento ?? "");
