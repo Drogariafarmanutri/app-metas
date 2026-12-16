@@ -135,6 +135,14 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .anexo button{background:none;border:0;color:var(--azul-escuro);font-weight:700;font-size:16px;padding:4px 8px}
 .prod .tarja{display:inline-block;font-size:11px;font-weight:700;background:#FDE8E8;color:#9B1C1C;border-radius:8px;padding:1px 7px;margin-top:3px}
 .prod .p button{margin-top:5px;background:#fff;border:1px solid var(--borda);border-radius:12px;padding:4px 10px;font-size:12px}
+.prod .topo-busca{display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:5;background:#fff;padding:2px 0 6px}
+.prod .topo-busca input{flex:1;min-width:0}
+.prod .p .fechar-busca,.prod .topo-busca .fechar-busca{margin:0;flex:none;background:var(--azul-escuro);color:#fff;border:0;border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700}
+.prod .cod{font-size:12px;color:var(--cinza);font-weight:600}
+.prod .est{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px;margin-top:2px}
+.prod .est-t{width:100%;color:var(--cinza);font-size:12px}
+.prod .loja-op{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.prod .loja-op.zero{color:var(--cinza);text-decoration:line-through;cursor:not-allowed}
 .prod .vazio{color:var(--cinza);font-size:13px;padding:6px 0}
 .compor{display:flex;gap:8px;padding:8px 14px 12px;background:#fff;align-items:flex-end}
 .compor textarea{flex:1;resize:none;border:1.5px solid var(--campo);border-radius:12px;padding:10px;max-height:140px;min-height:44px}
@@ -228,7 +236,7 @@ function inserirNoTexto(txt) {
 const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
-  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set() },
+  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {} },
   anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
   equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(),
 };
@@ -640,7 +648,7 @@ function pedidoHTML(c) {
     const dis = ed ? "" : "disabled";
     const aberto = S.pedAberto[p.id] ?? (p.status === "aguardando" || p.status === "erro");
     const campo = (k, rotulo, extra = "") => `<label>${rotulo}<input data-ped-campo="${k}" value="${esc(val(p, k))}" ${dis} ${extra}></label>`;
-    const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade"></label>`).join("");
+    const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.l ? ` · fatura: ${LOJAS[i.l] || "loja " + i.l}` : ""}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade"></label>`).join("");
     const frete = fretes().includes(Number(val(p, "frete"))) || val(p, "frete") === "" || val(p, "frete") === null ? "" : `<option value="${esc(val(p, "frete"))}" selected>R$ ${esc(val(p, "frete"))}</option>`;
     const pag = val(p, "pagamento", "");
     const vendSel = String(val(p, "vendedor_id", "") || vend());
@@ -696,6 +704,14 @@ function agrupar(linhas) {
   const total = (p) => Object.values(p.lojas).reduce((a, l) => a + Math.max(0, Number(l.estoque) || 0), 0);
   return [...m.values()].sort((a, b) => (total(b) > 0) - (total(a) > 0) || total(b) - total(a) || String(a.titulo).localeCompare(String(b.titulo), "pt-BR")).slice(0, 15);
 }
+// Loja que vai faturar o item: a marcada pelo vendedor; senão a matriz (se tiver estoque); senão a de maior estoque.
+function lojaPadrao(p) {
+  const q = (k) => Math.max(0, Number(p.lojas[k]?.estoque) || 0);
+  const marcada = S.prod.loja[p.id];
+  if (marcada && q(marcada) > 0) return Number(marcada);
+  if (q(1) > 0) return 1;
+  return Number(Object.keys(LOJAS).sort((a, b) => q(b) - q(a))[0]);
+}
 function prodHTML() {
   if (!S.aberta) return "";
   const P = S.prod;
@@ -704,16 +720,16 @@ function prodHTML() {
     const ref = p.lojas[1] || Object.values(p.lojas)[0];
     const promo = ref.preco_promo != null && ref.preco_promo < ref.preco;
     const preco = promo ? `<s>${brl(ref.preco)}</s>${brl(ref.preco_promo)}` : brl(ref.preco);
-    const est = Object.keys(LOJAS).map((k) => { const q = p.lojas[k]?.estoque ?? 0; return `<span class="${q > 0 ? "" : "zero"}">${LOJAS[k]} ${Math.floor(q)}</span>`; }).join(" · ");
+    const fat = lojaPadrao(p);
+    const est = Object.keys(LOJAS).map((k) => { const q = p.lojas[k]?.estoque ?? 0; return `<label class="loja-op ${q > 0 ? "" : "zero"}" title="${q > 0 ? "Faturar este item nesta loja" : "Sem estoque nesta loja"}"><input type="radio" name="loja-${p.id}" value="${k}" data-loja-prod="${p.id}" ${Number(k) === fat ? "checked" : ""} ${q > 0 ? "" : "disabled"}> ${LOJAS[k]} ${Math.floor(q)}</label>`; }).join("");
     const tem = P.fotos.has(Number(p.id));
-    return `<div class="p">${tem ? `<img class="mini" src="${FOTOS_URL}/${p.id}.jpg" alt="" loading="lazy">` : ""}<div class="cor"><b>${esc(p.titulo)}</b><div class="preco">${preco}</div><div class="est">Estoque: ${est}</div>
+    return `<div class="p">${tem ? `<img class="mini" src="${FOTOS_URL}/${p.id}.jpg" alt="" loading="lazy">` : ""}<div class="cor"><b>${esc(p.titulo)}</b><div class="cod">Código ${p.id}</div><div class="preco">${preco}</div><div class="est"><span class="est-t">Estoque · marque a loja que vai faturar:</span>${est}</div>
       ${p.tarja || p.receita ? `<span class="tarja">${esc(p.tarja || "Controlado")}${p.receita ? " · exige receita" : ""}</span>` : ""}
-      <div><button type="button" class="add-ped" data-add-pedido="${p.id}">🛒 Adicionar ao pedido</button><button type="button" data-inserir="${p.id}">Inserir na resposta</button>${tem ? `<button type="button" data-inserir-foto="${p.id}">Inserir com foto</button>` : ""}</div></div></div>`;
+      <div><button type="button" class="add-ped" data-add-pedido="${p.id}">🛒 Adicionar ao pedido (${LOJAS[fat]})</button><button type="button" data-inserir="${p.id}">Inserir na resposta</button>${tem ? `<button type="button" data-inserir-foto="${p.id}">Inserir com foto</button>` : ""}</div></div></div>`;
   }).join("");
   const vazio = P.buscando ? "Buscando…" : P.erro ? "Não foi possível buscar agora." : P.q.trim().length < 2 ? "Digite o nome do produto ou o código de barras." : "Nenhum produto encontrado.";
-  return `<div class="prod"><input id="q-prod" type="search" inputmode="search" placeholder="Nome do produto ou código de barras" autocomplete="off" value="${esc(P.q)}">
-    <div class="res" id="res-prod">${cartoes || `<div class="vazio">${vazio}</div>`}</div>
-    <div class="barra-prod" style="padding:4px 0 0;border:0"><button type="button" id="b-prod">Fechar busca</button></div></div>`;
+  return `<div class="prod"><div class="topo-busca"><input id="q-prod" type="search" inputmode="search" placeholder="Nome do produto ou código de barras" autocomplete="off" value="${esc(P.q)}"><button type="button" id="b-prod" class="fechar-busca">✕ Fechar busca</button></div>
+    <div class="res" id="res-prod">${cartoes || `<div class="vazio">${vazio}</div>`}</div></div>`;
 }
 let buscaTimer = null, buscaSeq = 0;
 function buscarProduto() {
@@ -776,6 +792,10 @@ async function carregarPixPagos() {
   S.pixFaixaIniciada = true;
   desenharFaixaPix();
 }
+document.addEventListener("change", (ev) => {
+  const r = ev.target; if (!r.dataset || r.dataset.lojaProd == null) return;
+  S.prod.loja[r.dataset.lojaProd] = Number(r.value); atualizarResultados();
+});
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest && ev.target.closest("#faixa-pix button"); if (!b) return;
   const id = Number(b.dataset.pixOk || b.dataset.pixId);
@@ -892,7 +912,7 @@ raiz.addEventListener("click", async (ev) => {
     if (!minhas(atual() || {})) { toast("Assuma a conversa para montar o pedido."); return; }
     S.ocupado = true;
     try {
-      const r = await chamar({ conversa_id: S.aberta, acao: "pedido_adicionar", produto_id: Number(t.dataset.addPedido), qtd: 1 });
+      const r = await chamar({ conversa_id: S.aberta, acao: "pedido_adicionar", produto_id: Number(t.dataset.addPedido), qtd: 1, loja: S.prod.loja[t.dataset.addPedido] ? Number(S.prod.loja[t.dataset.addPedido]) : undefined });
       S.pedAberto[r.pedido_id] = true;
       toast("Adicionado ao pedido. Confira os itens no painel Pedido.");
     } catch (e) { console.error(e); toast(msgErro(e)); }
