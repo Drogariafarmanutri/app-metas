@@ -153,22 +153,21 @@ TAXA_ENTREGA_DESCRICAO = "ENTREGA 99"
 
 
 def gravar(conn, p, filial, canal, parceiro=0):
-    """Grava um pedido (3 tabelas) numa transação. Devolve (codigo do pedido no Automatiza, código do cliente)."""
+    """Grava um pedido numa transação. O carrinho é um só (um Pix, um total), mas cada item é faturado pela loja escolhida
+    pelo vendedor (campo "l" do item = código da filial): sai um pedido do Automatiza por loja. Itens sem loja vão para a filial padrão.
+    O frete e o troco ficam no pedido principal. Devolve (código do pedido principal, código do cliente, [{"filial", "codigo"}...])."""
     itens = p.get("itens") or []
     if not itens:
         raise ValueError("pedido sem itens")
     entrega = bool(p.get("entrega"))
-    liquido = sum(dinheiro(i["p"]) * int(i["q"]) for i in itens)
-    tabela = sum(dinheiro(i.get("pt") or i["p"]) * int(i["q"]) for i in itens)
-    desconto = max(Decimal("0"), tabela - liquido)
+    por_loja = {}
+    for i in itens:
+        por_loja.setdefault(int(i.get("l") or filial), []).append(i)
+    principal = filial if filial in por_loja else sorted(por_loja)[0]
+    ordem = [principal] + sorted(f for f in por_loja if f != principal)
     frete = dinheiro(p.get("frete")) if entrega else Decimal("0.00")
-    total = liquido + frete
-    taxa_qtd = int(frete) if frete > 0 and frete == int(frete) and frete <= 99 else 0  # frete quebrado não cabe no item de R$ 1,00: segue no campo Frete
-    if taxa_qtd:
-        frete_campo = Decimal("0.00")
-    else:
-        frete_campo = frete
-    if total <= 0:
+    total_geral = sum(dinheiro(i["p"]) * int(i["q"]) for i in itens) + frete
+    if total_geral <= 0:
         raise ValueError("total inválido")
     forma = p.get("pagamento")
     if forma not in FORMAS:
@@ -179,53 +178,67 @@ def gravar(conn, p, filial, canal, parceiro=0):
     troco_para = dinheiro(p.get("troco_para")) if forma == "DINHEIRO" and p.get("troco_para") else None
     fone = fone_nacional(p.get("telefone"))
     agora = datetime.now().replace(microsecond=0)
-    obs = f"BOTFARMANUTRI #{p['id']}"
-    if troco_para and troco_para > total:
-        obs += f" - TROCO PARA R$ {troco_para}"
     ref = texto(p.get("referencia"), 250)
     cur = conn.cursor()
     cliente = achar_cliente(cur, p.get("cpf"), fone)
     if cliente == 1:
-        cliente = criar_cliente(cur, p, fone, filial) or 1
+        cliente = criar_cliente(cur, p, fone, principal) or 1
     nome = texto(p.get("nome"), 100, True) or "CLIENTE WHATSAPP"
-    cur.execute(
-        "insert into pedido_ecommerce (filiCodigo, Codigo_Cliente, Codigo_Vendedor, peecCodigo_Ecommerce, peecData_Cadastro, peecData_Atualizacao,"
-        " peecCanal, peecParceiro, peecValor_Total, peecValor_Frete, peecValor_Desconto, peecUltimo_Evento, peecData_Entrega, peecNome_Cliente,"
-        " peecTelefone_Cliente, peecEmail_Cliente, peecDocumento_Cliente, peecCep_Entrega, peecLogradouro_Entrega, peecNumero_Entrega,"
-        " peecBairro_Entrega, peecCidade_Entrega, peecUF_Entrega, peecComplemento_Entrega, peecReferencia_Entrega, peecTroco_Pagamento,"
-        " peecTransporte_Metodo, peecObservacoes_Entrega, Situacao, Status_Transmissao, Codigo_Parceiro_Ecommerce)"
-        " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-        (filial, cliente, int(p["vendedor_id"]), str(OFFSET_CODIGO + int(p["id"])), agora, agora, canal, canal, total, frete_campo, desconto, "Confirmado",
-         agora.date(), nome, fone, "", "".join(c for c in str(p.get("cpf") or "") if c.isdigit())[:14] or " ",
-         "".join(c for c in str(p.get("cep") or "") if c.isdigit())[:8], texto(p.get("rua"), 200, True), texto(p.get("numero"), 20),
-         texto(p.get("bairro"), 100, True), texto(p.get("cidade"), 100, True) or "MONTES CLAROS", (texto(p.get("uf"), 2, True) or "MG"),
-         texto(p.get("complemento"), 150), ref, troco_para if (troco_para and troco_para > total) else total,
-         "Delivery" if entrega else "Retirada", obs[:500], "ATIVO", "N", int(parceiro or 0)))
-    codigo = cur.lastrowid
-    if not codigo:
-        raise RuntimeError("o Automatiza não devolveu o código do pedido")
-    for i in itens:
-        q = int(i["q"])
-        valor_tab = dinheiro(i.get("pt") or i["p"])
-        valor = dinheiro(i["p"])
+    partes = []
+    for k, fil in enumerate(ordem, 1):
+        itens_p = por_loja[fil]
+        liquido = sum(dinheiro(i["p"]) * int(i["q"]) for i in itens_p)
+        tabela = sum(dinheiro(i.get("pt") or i["p"]) * int(i["q"]) for i in itens_p)
+        desconto = max(Decimal("0"), tabela - liquido)
+        frete_p = frete if fil == principal else Decimal("0.00")
+        total = liquido + frete_p
+        taxa_qtd = int(frete_p) if frete_p > 0 and frete_p == int(frete_p) and frete_p <= 99 else 0  # frete quebrado não cabe no item de R$ 1,00: segue no campo Frete
+        frete_campo = Decimal("0.00") if taxa_qtd else frete_p
+        obs = f"BOTFARMANUTRI #{p['id']}"
+        if len(ordem) > 1:
+            obs += f" - PARTE {k}/{len(ordem)} DO CARRINHO (total R$ {total_geral})"
+        if troco_para and troco_para > total_geral and fil == principal:
+            obs += f" - TROCO PARA R$ {troco_para}"
+        troco_campo = troco_para if (troco_para and troco_para > total_geral and fil == principal and len(ordem) == 1) else total
         cur.execute(
-            "insert into itens_pedido_ecommerce (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, Codigo_Mercadoria, itpeDescricao_Mercadoria,"
-            " itpeQuantidade, itpeValor, itpeTotalProduto, itpeTotalFrete, itpeTotalDesconto, itpeTotalOutros, itpeTotalLiquido, itpeNome_Pbm, itpeNumero_Autorizacao)"
-            " values (%s,%s,%s,%s,%s,%s,%s,0,%s,0,%s,'','')",
-            (codigo, filial, int(i["id"]), texto(i["t"], 200), q, valor_tab, valor_tab * q, max(Decimal("0"), valor_tab - valor) * q, valor * q))
-    if taxa_qtd:
-        valor_taxa = Decimal(taxa_qtd)
+            "insert into pedido_ecommerce (filiCodigo, Codigo_Cliente, Codigo_Vendedor, peecCodigo_Ecommerce, peecData_Cadastro, peecData_Atualizacao,"
+            " peecCanal, peecParceiro, peecValor_Total, peecValor_Frete, peecValor_Desconto, peecUltimo_Evento, peecData_Entrega, peecNome_Cliente,"
+            " peecTelefone_Cliente, peecEmail_Cliente, peecDocumento_Cliente, peecCep_Entrega, peecLogradouro_Entrega, peecNumero_Entrega,"
+            " peecBairro_Entrega, peecCidade_Entrega, peecUF_Entrega, peecComplemento_Entrega, peecReferencia_Entrega, peecTroco_Pagamento,"
+            " peecTransporte_Metodo, peecObservacoes_Entrega, Situacao, Status_Transmissao, Codigo_Parceiro_Ecommerce)"
+            " values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (fil, cliente, int(p["vendedor_id"]), str(OFFSET_CODIGO + int(p["id"])), agora, agora, canal, canal, total, frete_campo, desconto, "Confirmado",
+             agora.date(), nome, fone, "", "".join(c for c in str(p.get("cpf") or "") if c.isdigit())[:14] or " ",
+             "".join(c for c in str(p.get("cep") or "") if c.isdigit())[:8], texto(p.get("rua"), 200, True), texto(p.get("numero"), 20),
+             texto(p.get("bairro"), 100, True), texto(p.get("cidade"), 100, True) or "MONTES CLAROS", (texto(p.get("uf"), 2, True) or "MG"),
+             texto(p.get("complemento"), 150), ref, troco_campo,
+             "Delivery" if entrega else "Retirada", obs[:500], "ATIVO", "N", int(parceiro or 0)))
+        codigo = cur.lastrowid
+        if not codigo:
+            raise RuntimeError("o Automatiza não devolveu o código do pedido")
+        for i in itens_p:
+            q = int(i["q"])
+            valor_tab = dinheiro(i.get("pt") or i["p"])
+            valor = dinheiro(i["p"])
+            cur.execute(
+                "insert into itens_pedido_ecommerce (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, Codigo_Mercadoria, itpeDescricao_Mercadoria,"
+                " itpeQuantidade, itpeValor, itpeTotalProduto, itpeTotalFrete, itpeTotalDesconto, itpeTotalOutros, itpeTotalLiquido, itpeNome_Pbm, itpeNumero_Autorizacao)"
+                " values (%s,%s,%s,%s,%s,%s,%s,0,%s,0,%s,'','')",
+                (codigo, fil, int(i["id"]), texto(i["t"], 200), q, valor_tab, valor_tab * q, max(Decimal("0"), valor_tab - valor) * q, valor * q))
+        if taxa_qtd:
+            valor_taxa = Decimal(taxa_qtd)
+            cur.execute(
+                "insert into itens_pedido_ecommerce (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, Codigo_Mercadoria, itpeDescricao_Mercadoria,"
+                " itpeQuantidade, itpeValor, itpeTotalProduto, itpeTotalFrete, itpeTotalDesconto, itpeTotalOutros, itpeTotalLiquido, itpeNome_Pbm, itpeNumero_Autorizacao)"
+                " values (%s,%s,%s,%s,%s,1.00,%s,0,0,0,%s,'','')",
+                (codigo, fil, TAXA_ENTREGA_CODIGO, TAXA_ENTREGA_DESCRICAO, taxa_qtd, valor_taxa, valor_taxa))
         cur.execute(
-            "insert into itens_pedido_ecommerce (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, Codigo_Mercadoria, itpeDescricao_Mercadoria,"
-            " itpeQuantidade, itpeValor, itpeTotalProduto, itpeTotalFrete, itpeTotalDesconto, itpeTotalOutros, itpeTotalLiquido, itpeNome_Pbm, itpeNumero_Autorizacao)"
-            " values (%s,%s,%s,%s,%s,1.00,%s,0,0,0,%s,'','')",
-            (codigo, filial, TAXA_ENTREGA_CODIGO, TAXA_ENTREGA_DESCRICAO, taxa_qtd, valor_taxa, valor_taxa))
-    cur.execute(
-        "insert into itens_pedido_ecommerce_pagamento (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, ipepPagamento_Realizado, ipepCodigo_Condicao_Pagamento,"
-        " ipepForma_Pagamento, ipepDescricao_Pagamento, ipepValor_Total, ipepQuantidade_Parcelas_Pagamento, ipepNSU_Pagamento, ipepBandeira_Pagamento,"
-        " ipepGateway_Pagamento, ipepCodigo_Transacao_Pagamento) values (%s,%s,0,%s,%s,%s,%s,1,'','','custom-payment',%s)",
-        (codigo, filial, cond, nome_forma, nome_forma, total, str(codigo)))
-    return codigo, cliente
+            "insert into itens_pedido_ecommerce_pagamento (Codigo_Pedido_Ecommerce, filiCodigo_Pedido_Ecommerce, ipepPagamento_Realizado, ipepCodigo_Condicao_Pagamento,"
+            " ipepForma_Pagamento, ipepDescricao_Pagamento, ipepValor_Total, ipepQuantidade_Parcelas_Pagamento, ipepNSU_Pagamento, ipepBandeira_Pagamento,"
+            " ipepGateway_Pagamento, ipepCodigo_Transacao_Pagamento) values (%s,%s,0,%s,%s,%s,%s,1,'','','custom-payment',%s)",
+            (codigo, fil, cond, nome_forma, nome_forma, total, str(codigo)))
+        partes.append({"filial": fil, "codigo": codigo})
+    return partes[0]["codigo"], cliente, partes
 
 
 def conectar(cfg):
@@ -322,25 +335,31 @@ def evento_do_pedido(situacao, ultimo_evento, notas):
 
 
 def acompanhar(conn, url, token, filial, canal):
-    """Só lê o Automatiza: vê se os pedidos já gravados foram faturados (cupom finalizado) ou cancelados e avisa o Supabase."""
+    """Só lê o Automatiza: vê se os pedidos já gravados foram faturados (cupom finalizado) ou cancelados e avisa o Supabase.
+    Pedido repartido por loja: só é faturado/entregue quando TODAS as partes estiverem; só é cancelado quando todas forem canceladas."""
     itens = enviar(url, token, {"acompanhar": True}).get("itens", [])
-    codigos = [int(i["automatiza_codigo"]) for i in itens if i.get("automatiza_codigo") is not None]
-    if not codigos:
-        return
     cur = conn.cursor()
-    cur.execute("select p.Codigo, p.Situacao, p.peecUltimo_Evento, "
-                "(select count(*) from nota n where n.Codigo_Pedido_Ecommerce = p.Codigo and n.filiCodigo_Pedido_Ecommerce = p.filiCodigo) "
-                "from pedido_ecommerce p where p.filiCodigo = %s and p.peecCanal = %s and p.Codigo in (" + ",".join(["%s"] * len(codigos)) + ")",
-                [filial, canal] + codigos)
-    estado = {int(r[0]): (r[1], r[2], r[3]) for r in cur.fetchall()}
     for i in itens:
-        cod = i.get("automatiza_codigo")
-        if cod is None or int(cod) not in estado:
+        partes = i.get("partes") or ([{"filial": filial, "codigo": i["automatiza_codigo"]}] if i.get("automatiza_codigo") is not None else [])
+        eventos = []
+        for pt in partes:
+            cur.execute("select p.Situacao, p.peecUltimo_Evento, "
+                        "(select count(*) from nota n where n.Codigo_Pedido_Ecommerce = p.Codigo and n.filiCodigo_Pedido_Ecommerce = p.filiCodigo) "
+                        "from pedido_ecommerce p where p.filiCodigo = %s and p.peecCanal = %s and p.Codigo = %s", [int(pt["filial"]), canal, int(pt["codigo"])])
+            r = cur.fetchone()
+            eventos.append(evento_do_pedido(*r) if r else "ausente")
+        if not eventos or "ausente" in eventos:
             continue
-        evento = evento_do_pedido(*estado[int(cod)])
-        if evento:
-            enviar(url, token, {"pedido_andamento": {"id": i["id"], "evento": evento}})
-            log(f"pedido {i['id']} (Automatiza {cod}): {evento}")
+        if all(e == "cancelado" for e in eventos):
+            evento = "cancelado"
+        elif any(e is None or e == "cancelado" for e in eventos):
+            continue  # ainda falta alguma parte (ou uma parte foi cancelada e outra segue): não decide
+        elif all(e == "entregue" for e in eventos):
+            evento = "entregue"
+        else:
+            evento = "faturado"
+        enviar(url, token, {"pedido_andamento": {"id": i["id"], "evento": evento}})
+        log(f"pedido {i['id']} (Automatiza {i.get('automatiza_codigo')}, {len(partes)} parte(s)): {evento}")
 
 
 def main():
@@ -366,15 +385,15 @@ def main():
         pedidos = enviar(url, token, {"pedidos": True}).get("itens", [])
         for p in pedidos:
             try:
-                codigo, cliente = gravar(conn, p, filial, canal, parceiro)
+                codigo, cliente, partes = gravar(conn, p, filial, canal, parceiro)
                 conn.commit()
             except Exception as e:
                 conn.rollback()
                 log(f"pedido {p['id']}: ERRO {e}")
                 informar(url, token, {"id": p["id"], "ok": False, "erro": str(e)[:400]})
                 continue
-            log(f"pedido {p['id']} gravado no Automatiza: código {codigo}, cliente {cliente}")
-            informar(url, token, {"id": p["id"], "ok": True, "codigo": codigo, "cliente": cliente})
+            log(f"pedido {p['id']} gravado no Automatiza: código {codigo}, cliente {cliente}" + (f", partes {partes}" if len(partes) > 1 else ""))
+            informar(url, token, {"id": p["id"], "ok": True, "codigo": codigo, "cliente": cliente, "partes": partes if len(partes) > 1 else None})
         try:
             acompanhar(conn, url, token, filial, canal)
         except Exception as e:
