@@ -7,7 +7,7 @@
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
-//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd: põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
+//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
@@ -104,7 +104,7 @@ const txt = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0
 const dig = (v: unknown, n: number) => String(v ?? "").replace(/\D/g, "").slice(0, n);
 const cents = (v: number) => Math.round(v * 100);
 // O atendente pôs um produto da busca no pedido: usa o pedido em revisão da conversa ou abre um novo (mesmas regras de preço do robô).
-async function adicionarProduto(conversaId: string, produtoId: number, qtd: number, contato: { telefone?: string; nome?: string | null }): Promise<{ status: number; corpo: unknown }> {
+async function adicionarProduto(conversaId: string, produtoId: number, qtd: number, contato: { telefone?: string; nome?: string | null }, lojaEscolhida?: number): Promise<{ status: number; corpo: unknown }> {
   if (!Number.isInteger(produtoId) || produtoId < 1) return { status: 400, corpo: { error: "produto_nao_encontrado" } };
   const q = Math.min(99, Math.max(1, Math.floor(Number(qtd) || 1)));
   const { data: linhas } = await db.from("wa_produtos").select("product_id,shop_id,titulo,preco,preco_promo,estoque,receita").eq("product_id", produtoId);
@@ -114,7 +114,11 @@ async function adicionarProduto(conversaId: string, produtoId: number, qtd: numb
   const preco = promo ?? (ref.preco != null && ref.preco > 0 ? Number(ref.preco) : null);
   if (preco == null) return { status: 409, corpo: { error: "produto_sem_preco" } };
   if (linhas.reduce((a: number, l: any) => a + Math.max(0, Number(l.estoque) || 0), 0) <= 0) return { status: 409, corpo: { error: "produto_sem_estoque" } };
-  const novo = { id: produtoId, t: String(ref.titulo), p: preco, pt: ref.preco != null ? Number(ref.preco) : preco, q, r: !!ref.receita };
+  // Loja que vai faturar o item: a escolhida pelo atendente (precisa ter estoque); senão a matriz, se tiver estoque; senão a de maior estoque.
+  const est = (l: any) => Math.max(0, Number(l.estoque) || 0);
+  const escolhida = linhas.find((l: any) => l.shop_id === lojaEscolhida && est(l) > 0);
+  const faturar = escolhida ?? linhas.find((l: any) => l.shop_id === 1 && est(l) > 0) ?? [...linhas].sort((a: any, b: any) => est(b) - est(a))[0];
+  const novo = { id: produtoId, t: String(ref.titulo), p: preco, pt: ref.preco != null ? Number(ref.preco) : preco, q, r: !!ref.receita, l: Number(faturar.shop_id) };
   const soma = (itens: any[], frete: number | null) => (itens.reduce((a, i) => a + cents(i.p) * i.q, 0) + cents(frete ?? 0)) / 100;
 
   const { data: aberto } = await db.from("wa_pedidos").select("id,itens,frete").eq("conversa_id", conversaId).in("status", ["aguardando", "erro"]).order("id", { ascending: false }).limit(1);
@@ -133,7 +137,7 @@ async function adicionarProduto(conversaId: string, produtoId: number, qtd: numb
   }
   const itens = ((ped.itens ?? []) as any[]).map((i) => ({ ...i }));
   const ex = itens.find((i) => i.id === produtoId);
-  if (ex) ex.q = Math.min(99, ex.q + q);
+  if (ex) { ex.q = Math.min(99, ex.q + q); if (escolhida) ex.l = novo.l; }
   else { if (itens.length >= 30) return { status: 409, corpo: { error: "limite_itens" } }; itens.push(novo); }
   const { data: l } = await db.from("wa_pedidos").update({ itens, total: soma(itens, ped.frete != null ? Number(ped.frete) : null), atualizado_em: agora }).eq("id", ped.id).in("status", ["aguardando", "erro"]).select("id");
   return l?.length ? { status: 200, corpo: { ok: true, pedido_id: ped.id } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
@@ -323,7 +327,7 @@ Deno.serve(async (req: Request) => {
     return json(r.status, r.corpo);
   }
   if (corpo.acao === "atendentes") return json(200, { atendentes: await listaAtendentes(), gerente: await ehGerente(u.user.id) });
-  const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd } = corpo;
+  const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd, loja } = corpo;
   const imagensAtalho: string[] = Array.isArray(corpo.imagens) ? corpo.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
   const produtosAtalho: number[] = [...new Set((Array.isArray(corpo.produtos) ? corpo.produtos : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0 && n < 1e9))].slice(0, 10);
   if (!conversa_id) return json(400, { error: "dados_invalidos" });
@@ -352,7 +356,7 @@ Deno.serve(async (req: Request) => {
 
   if (acao === "pedido_adicionar") {
     if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
-    const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome });
+    const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome }, Number(loja));
     return json(r.status, r.corpo);
   }
 

@@ -849,6 +849,110 @@ function cartaoVendaLoja(v, m, destaque) {
     </section>`;
 }
 
+// ---------------------------------------------------------------------------
+// Calendário de faturamento diário (Gestão › Vendas): total faturado em cada dia, de uma filial ou de todas
+// ---------------------------------------------------------------------------
+if (typeof document !== "undefined" && !document.getElementById("css-calendario")) {
+  const st = document.createElement("style");
+  st.id = "css-calendario";
+  st.textContent = `
+    .cal-topo { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .cal-topo h2 { margin:0; text-transform:capitalize; }
+    .cal-nav { border:1px solid var(--borda); background:var(--branco); color:var(--azul); border-radius:9999px; width:36px; height:36px; font-size:18px; font-weight:800; cursor:pointer; }
+    .cal-nav:disabled { opacity:.35; cursor:default; }
+    .cal-lojas { display:flex; gap:6px; flex-wrap:wrap; }
+    .cal-chip { border:1px solid var(--borda); background:var(--branco); color:inherit; border-radius:9999px; padding:6px 12px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+    .cal-chip[aria-pressed="true"] { background:var(--azul); border-color:var(--azul); color:var(--branco); }
+    .cal-grade { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:4px; }
+    .cal-sem { text-align:center; font-size:11px; font-weight:700; opacity:.6; padding:2px 0; }
+    .cal-dia { min-height:52px; border-radius:8px; border:1px solid transparent; padding:3px 2px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; font:inherit; color:inherit; background:transparent; }
+    .cal-dia small { font-size:10px; opacity:.7; line-height:1; align-self:flex-start; padding-left:3px; }
+    .cal-dia b { font-size:11px; line-height:1.1; text-align:center; word-break:keep-all; }
+    .cal-dia.vazio { visibility:hidden; }
+    .cal-dia.sem { opacity:.4; }
+    .cal-dia.tem { cursor:pointer; border-color:var(--borda); }
+    .cal-dia.hoje { box-shadow:inset 0 0 0 2px var(--azul); }
+    .cal-dia.sel { box-shadow:inset 0 0 0 2px var(--ouro); }
+    .cal-det { border-top:1px solid var(--borda); padding-top:8px; display:flex; flex-direction:column; gap:4px; }
+  `;
+  document.head.appendChild(st);
+}
+
+const MESES_CAL = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const brlCurto = (v) => {
+  const a = Math.abs(v);
+  if (a >= 100000) return `${v < 0 ? "-" : ""}${Math.round(a / 1000)} mil`;
+  if (a >= 1000) return `${v < 0 ? "-" : ""}${(a / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mil`;
+  return String(Math.round(v));
+};
+
+function gestaoCalendario(g) {
+  const cal = g.vendas?.calendario;
+  const chaves = cal ? Object.keys(cal.meses || {}).sort() : [];
+  if (!chaves.length) return "";
+  if (!chaves.includes(estado.calMes)) { estado.calMes = chaves[chaves.length - 1]; estado.calDia = null; }
+  if (estado.calLoja && !(cal.lojas || []).includes(estado.calLoja)) estado.calLoja = "";
+  const mes = estado.calMes;
+  const loja = estado.calLoja || "";
+  const dias = cal.meses[mes] || {};
+  const [ano, m] = mes.split("-").map(Number);
+  const nDias = new Date(ano, m, 0).getDate();
+  const inicio = new Date(ano, m - 1, 1).getDay();            // 0 = domingo
+  const t = new Date();
+  const hojeIso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+  const iso = (d) => `${mes}-${String(d).padStart(2, "0")}`;
+  const tem = (i) => !!dias[i] && (!loja || loja in (dias[i].l || {}));
+  const val = (i) => (!dias[i] ? 0 : loja ? dias[i].l?.[loja] || 0 : dias[i].t);
+  const lista = Array.from({ length: nDias }, (_, k) => iso(k + 1)).filter(tem);
+  const total = lista.reduce((s, i) => s + val(i), 0);
+  const max = Math.max(1, ...lista.map(val));
+  const melhor = lista.length ? lista.reduce((a, b) => (val(b) > val(a) ? b : a)) : null;
+  const i0 = chaves.indexOf(mes);
+  let celulas = "";
+  for (let k = 0; k < inicio; k++) celulas += `<div class="cal-dia vazio"></div>`;
+  for (let d = 1; d <= nDias; d++) {
+    const i = iso(d);
+    const cls = `cal-dia${i === hojeIso ? " hoje" : ""}${i === estado.calDia ? " sel" : ""}`;
+    if (tem(i)) {
+      const calor = Math.round(8 + Math.max(0, val(i) / max) * 40);
+      celulas += `<button type="button" class="${cls} tem" data-cal-dia="${i}" style="background:color-mix(in srgb, var(--azul) ${calor}%, var(--branco))" aria-label="${d} de ${MESES_CAL[m - 1]}: ${brl(val(i))}"><small>${d}</small><b>${brlCurto(val(i))}</b></button>`;
+    } else {
+      celulas += `<div class="${cls}${i < hojeIso ? " sem" : ""}"><small>${d}</small>${i < hojeIso ? "<b>–</b>" : ""}</div>`;
+    }
+  }
+  const sel = estado.calDia && estado.calDia.startsWith(mes) && tem(estado.calDia) ? estado.calDia : null;
+  let detalhe = "";
+  if (sel) {
+    const dd = dias[sel];
+    const quando = new Date(`${sel}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
+    const porLoja = Object.entries(dd.l || {}).sort((a, b) => b[1] - a[1]);
+    detalhe = `<div class="cal-det">
+      <div class="linha-base"><strong style="text-transform:capitalize">${esc(quando)}</strong><strong>${brl(val(sel), 2)}</strong></div>
+      ${loja ? `<span class="nota">${esc(loja)} · ${pct(dd.t ? val(sel) / dd.t : null, 1)} da rede no dia (${brl(dd.t)})</span>`
+        : `<span class="nota">${num(dd.n, 0)} atendimentos${dd.n ? ` · ticket ${brl(dd.t / dd.n, 2)}` : ""}</span>
+           ${porLoja.map(([n, v]) => `<div class="prod"><div class="prod-nome">${esc(n)}</div><strong>${brl(v, 2)}</strong></div>`).join("")}`}
+    </div>`;
+  }
+  return `
+    <section class="cartao" style="gap:10px">
+      <div class="cal-topo">
+        <button type="button" class="cal-nav" data-cal-mes="${chaves[i0 - 1] || ""}" ${i0 <= 0 ? "disabled" : ""} aria-label="Mês anterior">‹</button>
+        <h2>Faturamento por dia · ${MESES_CAL[m - 1]} ${ano}</h2>
+        <button type="button" class="cal-nav" data-cal-mes="${chaves[i0 + 1] || ""}" ${i0 >= chaves.length - 1 ? "disabled" : ""} aria-label="Próximo mês">›</button>
+      </div>
+      <div class="cal-lojas" role="group" aria-label="Filial">
+        <button type="button" class="cal-chip" data-cal-loja="" aria-pressed="${!loja}">Todas</button>
+        ${(cal.lojas || []).map((n) => `<button type="button" class="cal-chip" data-cal-loja="${esc(n)}" aria-pressed="${loja === n}">${esc(n)}</button>`).join("")}
+      </div>
+      <div class="cal-grade">
+        ${["D", "S", "T", "Q", "Q", "S", "S"].map((x) => `<div class="cal-sem">${x}</div>`).join("")}
+        ${celulas}
+      </div>
+      <span class="nota" style="font-size:13px">${loja ? esc(loja) : "Todas as lojas"}: <b>${brl(total)}</b> em ${lista.length} dia(s)${lista.length ? ` · média ${brl(total / lista.length)}/dia · melhor dia ${dataCurta(melhor)} (${brl(val(melhor))})` : ""}. Toque em um dia para ver o detalhe.</span>
+      ${detalhe}
+    </section>`;
+}
+
 function gestaoVendas(g) {
   const v = g.vendas;
   if (!v) return `<section class="cartao"><p style="margin:0;font-weight:600">As vendas por loja aparecem depois da próxima sincronização.</p></section>`;
@@ -869,6 +973,7 @@ function gestaoVendas(g) {
   return `
     ${cartaoVendaLoja(v.total, mg["Total da rede"], true)}
     <p class="nota" style="margin:-4px 4px 0">${esc(v.regra_meta || "")}.${estado.anterior ? "" : " A marca na barra é onde a loja deveria estar hoje."}</p>
+    ${gestaoCalendario(g)}
     ${v.lojas.map((l) => cartaoVendaLoja(l, mg[l.loja])).join("")}
     ${dias && Object.keys(medias).length ? `
     <section class="cartao" style="gap:8px">
@@ -2102,6 +2207,16 @@ app.addEventListener("click", async (e) => {
   }
   if (e.target.closest("[data-acao=trocar-mes]")) { trocarMes(); return; }
   if (clicarPopular(e)) return;
+  const calCtl = e.target.closest("[data-cal-mes], [data-cal-loja], [data-cal-dia]");
+  if (calCtl) {
+    if (calCtl.dataset.calMes) { estado.calMes = calCtl.dataset.calMes; estado.calDia = null; }
+    else if (calCtl.dataset.calDia) estado.calDia = estado.calDia === calCtl.dataset.calDia ? null : calCtl.dataset.calDia;
+    else if (calCtl.hasAttribute("data-cal-loja")) estado.calLoja = calCtl.dataset.calLoja;
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+    return;
+  }
   const seg = e.target.closest("[data-gestao-aba]");
   if (seg) { estado.gestaoAba = seg.dataset.gestaoAba; render(); return; }
   const semE = e.target.closest("[data-escala-semana]");
