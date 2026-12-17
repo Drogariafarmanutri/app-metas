@@ -31,7 +31,7 @@ export async function enviarTextoWa(db: any, waToken: string, conversaId: string
   return true;
 }
 
-const COLUNAS = "id,conversa_id,status,pix_txid,pix_status,pix_valor,pix_expira_em,pix_cobrado_por";
+const COLUNAS = "id,conversa_id,status,pix_txid,pix_status,pix_valor,pix_expira_em,pix_cobrado_por,pix_aviso_expirando_em";
 
 /** Pago: o pedido é liberado ao Automatiza (como o botão "Enviar") e o cupom reservado vira usado. */
 async function marcarPaga(db: any, waToken: string, ped: any, pago: number, e2e: string | null): Promise<string> {
@@ -72,6 +72,14 @@ export async function verificarPedidoPix(db: any, pedidoId: number, waToken: str
     const { data: l } = await db.from("wa_pedidos").update({ pix_status: "expirada", pix_erro: null, atualizado_em: new Date().toISOString() }).eq("id", pedidoId).eq("pix_status", "ativa").select("id");
     if (l?.length) await enviarTextoWa(db, waToken, ped.conversa_id, TEXTOS_PIX.expirou(pedidoId));
     return { situacao: "expirada" };
+  }
+  // Faltando 5 min ou menos para vencer (e ainda não vencido): avisa uma vez só.
+  if (!ped.pix_aviso_expirando_em && ped.pix_expira_em) {
+    const faltam = Date.parse(ped.pix_expira_em) - Date.now();
+    if (faltam > 0 && faltam <= 5 * 60 * 1000) {
+      const { data: l } = await db.from("wa_pedidos").update({ pix_aviso_expirando_em: new Date().toISOString() }).eq("id", pedidoId).eq("pix_status", "ativa").is("pix_aviso_expirando_em", null).select("id");
+      if (l?.length) await enviarTextoWa(db, waToken, ped.conversa_id, TEXTOS_PIX.avisoExpirando(pedidoId));
+    }
   }
   await db.from("wa_pedidos").update({ pix_erro: null }).eq("id", pedidoId).eq("pix_status", "ativa").not("pix_erro", "is", null);
   return { situacao: "ativa" };
