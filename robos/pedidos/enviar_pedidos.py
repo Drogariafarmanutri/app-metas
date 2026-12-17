@@ -23,7 +23,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import pymysql
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-OFFSET_CODIGO = 9000000  # peecCodigo_Ecommerce = 9000000 + id do pedido (nunca colide com os códigos do BotVendas)
+OFFSET_CODIGO = 0  # peecCodigo_Ecommerce = id do pedido (sem prefixo: o Automatiza já separa BOTFARMANUTRI do BotVendas pelo parceiro/peecParceiro, não precisa de faixa de número reservada)
 FORMAS = {"PIX": ("28", "PIX SICOB"), "CARTAO": ("3", "CARTAO"), "DINHEIRO": ("1", "DINHEIRO")}  # condição de pagamento do Automatiza
 PENDENTES = os.path.join(AQUI, "resultados_pendentes.json")
 VENDEDORES_MARCA = os.path.join(AQUI, "vendedores_ultima.txt")

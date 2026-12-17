@@ -127,6 +127,7 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .prod .p b{display:block;font-size:14px}
 .prod .preco{font-size:15px;font-weight:700;margin-top:2px}
 .prod .preco s{font-weight:400;color:var(--cinza);margin-right:6px;font-size:13px}
+.prod .preco .preco-edit{font-size:15px;font-weight:700;width:90px;padding:2px 4px;border:1px solid var(--borda);border-radius:6px;font-family:inherit}
 .prod .est{font-size:12px;color:var(--cinza);margin-top:2px}
 .prod .est .zero{opacity:.55}
 .prod .p{display:flex;gap:10px;align-items:flex-start}.prod .p>div.cor{flex:1;min-width:0}
@@ -239,7 +240,7 @@ function inserirNoTexto(txt) {
 const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
-  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {} },
+  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {} },
   anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
   equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(), transfEstoque: [],
 };
@@ -618,7 +619,7 @@ function painelHTML() {
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso ${!dono && (S.gerente || S.transHoje.has(c.id)) ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
-    ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
+    ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button><button type="button" id="b-total" class="ia" title="Coloca na mensagem só o valor total do pedido atual">💰 Enviar total</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
@@ -656,6 +657,11 @@ function textoCarrinho() {
   const linhas = itens.map((i) => `• ${i.q}x ${i.t} — ${brl(i.p * i.q)}`).join("\n");
   const frete = p.frete != null && p.frete !== "" ? Number(p.frete) : null;
   return (`🛒 *Seu pedido até agora*\n${linhas}\n` + (frete != null ? `Entrega: ${brl(frete)}\n` : "") + `\n*Total: ${brl(totalPedido(p))}*`).replace(/\u00a0/g, " ");
+}
+// Só o valor total (sem listar os itens), para o atendente enviar rapidinho ao cliente.
+function textoTotal() {
+  const p = pedidoAberto(); if (!p) return "";
+  return `*Total do seu pedido: ${brl(totalPedido(p))}*`;
 }
 function pedidoHTML(c) {
   if (!S.pedidos.length) return "";
@@ -738,7 +744,9 @@ function prodHTML() {
   const cartoes = P.itens.map((p) => {
     const ref = p.lojas[1] || Object.values(p.lojas)[0];
     const promo = ref.preco_promo != null && ref.preco_promo < ref.preco;
-    const preco = promo ? `<s>${brl(ref.preco)}</s>${brl(ref.preco_promo)}` : brl(ref.preco);
+    const base = Number(promo ? ref.preco_promo : ref.preco);
+    const atual = Math.max(base, Number(P.preco[p.id] ?? base));
+    const preco = `${promo ? `<s>${brl(ref.preco)}</s> ` : ""}<input type="number" class="preco-edit" min="${base}" step="0.01" inputmode="decimal" data-preco-prod="${p.id}" value="${atual.toFixed(2)}" title="Pode aumentar o preço final antes de enviar ao cliente">`;
     const fat = lojaPadrao(p);
     const est = Object.keys(LOJAS).map((k) => { const q = p.lojas[k]?.estoque ?? 0; return `<label class="loja-op ${q > 0 ? "" : "zero"}" title="${q > 0 ? "Faturar este item nesta loja" : "Sem estoque nesta loja"}"><input type="radio" name="loja-${p.id}" value="${k}" data-loja-prod="${p.id}" ${Number(k) === fat ? "checked" : ""} ${q > 0 ? "" : "disabled"}> ${LOJAS[k]} ${Math.floor(q)}</label>`; }).join("");
     const tem = P.fotos.has(Number(p.id));
@@ -812,8 +820,13 @@ async function carregarPixPagos() {
   desenharFaixaPix();
 }
 document.addEventListener("change", (ev) => {
-  const r = ev.target; if (!r.dataset || r.dataset.lojaProd == null) return;
-  S.prod.loja[r.dataset.lojaProd] = Number(r.value); atualizarResultados();
+  const r = ev.target; if (!r.dataset) return;
+  if (r.dataset.lojaProd != null) { S.prod.loja[r.dataset.lojaProd] = Number(r.value); return atualizarResultados(); }
+  if (r.dataset.precoProd != null) {
+    const base = Number(r.min), v = Number(r.value);
+    S.prod.preco[r.dataset.precoProd] = !Number.isFinite(v) || v < base ? base : v;
+    return atualizarResultados();
+  }
 });
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest && ev.target.closest("#faixa-pix button"); if (!b) return;
@@ -920,8 +933,8 @@ raiz.addEventListener("click", async (ev) => {
     catch (e) { console.error(e); toast(e.message === "sem_campanha" ? "Não há campanha do jogo ativa (o gerente liga em ⚙ Configurações)." : e.message === "janela_24h" ? "Passou de 24 h da última mensagem do cliente: não dá para enviar agora." : msgErro(e)); }
     S.ocupado = false; return;
   }
-  if (t.id === "b-carrinho") {
-    const box = document.getElementById("texto"), tx = textoCarrinho();
+  if (t.id === "b-carrinho" || t.id === "b-total") {
+    const box = document.getElementById("texto"), tx = t.id === "b-total" ? textoTotal() : textoCarrinho();
     if (box && tx) { box.value = box.value ? box.value + "\n\n" + tx : tx; S.rascunhos[S.aberta] = box.value; box.focus(); box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 140) + "px"; }
     return;
   }
@@ -932,7 +945,7 @@ raiz.addEventListener("click", async (ev) => {
     if (!minhas(atual() || {})) { toast("Assuma a conversa para montar o pedido."); return; }
     S.ocupado = true;
     try {
-      const r = await chamar({ conversa_id: S.aberta, acao: "pedido_adicionar", produto_id: Number(t.dataset.addPedido), qtd: 1, loja: S.prod.loja[t.dataset.addPedido] ? Number(S.prod.loja[t.dataset.addPedido]) : undefined });
+      const r = await chamar({ conversa_id: S.aberta, acao: "pedido_adicionar", produto_id: Number(t.dataset.addPedido), qtd: 1, loja: S.prod.loja[t.dataset.addPedido] ? Number(S.prod.loja[t.dataset.addPedido]) : undefined, preco_final: S.prod.preco[t.dataset.addPedido] ?? undefined });
       S.pedAberto[r.pedido_id] = true;
       toast("Adicionado ao pedido. Confira os itens no painel Pedido.");
     } catch (e) { console.error(e); toast(msgErro(e)); }
@@ -947,7 +960,9 @@ raiz.addEventListener("click", async (ev) => {
     if (p && box && !box.disabled) {
       const ref = p.lojas[1] || Object.values(p.lojas)[0];
       const promo = ref.preco_promo != null && ref.preco_promo < ref.preco;
-      const linha = `${p.titulo}: ${promo ? `de ${brl(ref.preco)} por ${brl(ref.preco_promo)}` : brl(ref.preco)}`;
+      const base = Number(promo ? ref.preco_promo : ref.preco);
+      const atual = Math.max(base, Number(S.prod.preco[p.id] ?? base));
+      const linha = `${p.titulo}: ${atual !== base ? brl(atual) : (promo ? `de ${brl(ref.preco)} por ${brl(ref.preco_promo)}` : brl(ref.preco))}`;
       box.value = box.value ? box.value + "\n" + linha : linha; box.focus(); S.rascunhos[S.aberta] = box.value;
       if (comFoto) { S.anexo[S.aberta] = { id: p.id, titulo: p.titulo }; desenhar(); document.getElementById("texto")?.focus(); }
     } else toast("Assuma a conversa para inserir na resposta.");

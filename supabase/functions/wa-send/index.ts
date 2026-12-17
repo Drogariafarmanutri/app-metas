@@ -7,7 +7,7 @@
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
-//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
+//   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
@@ -104,15 +104,17 @@ const txt = (v: unknown, n: number) => (typeof v === "string" ? v.trim().slice(0
 const dig = (v: unknown, n: number) => String(v ?? "").replace(/\D/g, "").slice(0, n);
 const cents = (v: number) => Math.round(v * 100);
 // O atendente pôs um produto da busca no pedido: usa o pedido em revisão da conversa ou abre um novo (mesmas regras de preço do robô).
-async function adicionarProduto(conversaId: string, produtoId: number, qtd: number, contato: { telefone?: string; nome?: string | null }, lojaEscolhida?: number): Promise<{ status: number; corpo: unknown }> {
+async function adicionarProduto(conversaId: string, produtoId: number, qtd: number, contato: { telefone?: string; nome?: string | null }, lojaEscolhida?: number, precoFinal?: number): Promise<{ status: number; corpo: unknown }> {
   if (!Number.isInteger(produtoId) || produtoId < 1) return { status: 400, corpo: { error: "produto_nao_encontrado" } };
   const q = Math.min(99, Math.max(1, Math.floor(Number(qtd) || 1)));
   const { data: linhas } = await db.from("wa_produtos").select("product_id,shop_id,titulo,preco,preco_promo,estoque,receita").eq("product_id", produtoId);
   if (!linhas?.length) return { status: 404, corpo: { error: "produto_nao_encontrado" } };
   const ref = linhas.find((l: any) => l.shop_id === 1) ?? linhas[0];
   const promo = ref.preco_promo != null && ref.preco != null && ref.preco_promo > 0 && ref.preco_promo < ref.preco ? Number(ref.preco_promo) : null;
-  const preco = promo ?? (ref.preco != null && ref.preco > 0 ? Number(ref.preco) : null);
+  let preco = promo ?? (ref.preco != null && ref.preco > 0 ? Number(ref.preco) : null);
   if (preco == null) return { status: 409, corpo: { error: "produto_sem_preco" } };
+  // O atendente pode subir o preço final antes de enviar ao cliente (nunca descer: a validação é sempre contra o preço de tabela).
+  if (precoFinal != null && Number.isFinite(Number(precoFinal)) && Number(precoFinal) > preco) preco = Math.round(Number(precoFinal) * 100) / 100;
   if (linhas.reduce((a: number, l: any) => a + Math.max(0, Number(l.estoque) || 0), 0) <= 0) return { status: 409, corpo: { error: "produto_sem_estoque" } };
   // Loja que vai faturar o item: a escolhida pelo atendente (precisa ter estoque); senão a matriz, se tiver estoque; senão a de maior estoque.
   const est = (l: any) => Math.max(0, Number(l.estoque) || 0);
@@ -229,7 +231,7 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
       pix = { txid, copia: c.copiaCola, expira: new Date(Date.now() + exp * 1000).toISOString() };
     } catch (e) { console.error("pix: criar cobrança falhou", pedidoId, (e as any)?.codigo, (e as any)?.detalhe); return { status: 502, corpo: { error: "sicoob_recusou" } }; }
   }
-  const upd: Record<string, unknown> = { ...(pix ? { pix_txid: pix.txid, pix_status: "ativa", pix_valor: campos.total, pix_copia_cola: pix.copia, pix_expira_em: pix.expira, pix_pago_em: null, pix_e2e: null, pix_erro: null, pix_cobrado_por: eu } : {}), ...campos, cupom_id: rc.aplicado ? rc.cupom?.id ?? null : null, cupom_desconto: rc.aplicado ? rc.desconto : null, ...(acao === "pedido_liberar" ? { status: "liberado", liberado_por: eu, erro: null } : {}) };
+  const upd: Record<string, unknown> = { ...(pix ? { pix_txid: pix.txid, pix_status: "ativa", pix_valor: campos.total, pix_copia_cola: pix.copia, pix_expira_em: pix.expira, pix_pago_em: null, pix_e2e: null, pix_erro: null, pix_cobrado_por: eu, pix_aviso_expirando_em: null } : {}), ...campos, cupom_id: rc.aplicado ? rc.cupom?.id ?? null : null, cupom_desconto: rc.aplicado ? rc.desconto : null, ...(acao === "pedido_liberar" ? { status: "liberado", liberado_por: eu, erro: null } : {}) };
   const { data: l } = await db.from("wa_pedidos").update(upd).eq("id", pedidoId).in("status", ["aguardando", "erro"]).select("id");
   if (pix) {
     const fechar = async (motivo: string) => {
@@ -356,7 +358,7 @@ Deno.serve(async (req: Request) => {
 
   if (acao === "pedido_adicionar") {
     if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
-    const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome }, Number(loja));
+    const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome }, Number(loja), corpo.preco_final != null ? Number(corpo.preco_final) : undefined);
     return json(r.status, r.corpo);
   }
 
