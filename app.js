@@ -348,6 +348,7 @@ function moldura(aba, titulo, subtitulo, corpo) {
         <div class="marca"><img class="simbolo" src="icones/simbolo-64.png" alt="" width="26" height="26"><span>FARMANUTRI</span></div>
         <div class="topo-linha">
           <button type="button" class="topo-mes" data-acao="trocar-mes" aria-label="${estado.anterior ? "Voltar ao mês atual" : "Ver o mês anterior"}">${esc(nomeMes(d?.mesano))} <span aria-hidden="true">⇄</span></button>
+          <a class="topo-atendimento" href="atendimento/" aria-label="Abrir o atendimento BOTFARMANUTRI">Atendimento</a>
           <button class="sair" data-acao="sair" type="button">Sair</button>
         </div>
       </div>

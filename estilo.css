@@ -342,3 +342,5 @@ nav.abas a { font-size: 11.5px; }
 .pop-ret-lista { display: flex; flex-direction: column; gap: 8px; }
 .pop-ret { display: flex; flex-direction: column; gap: 3px; background: var(--gelo); border-radius: 12px; padding: 10px 12px; text-decoration: none; color: var(--tinta); }
 .pop-ret-txt { font-size: 14px; line-height: 19px; font-weight: 600; }
+
+.topo-atendimento { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 9999px; border: 1px solid rgba(255,255,255,.7); color: var(--branco); font-size: 13px; font-weight: 700; text-decoration: none; }
