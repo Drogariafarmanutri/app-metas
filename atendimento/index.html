@@ -104,6 +104,9 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .b .foto{display:block;max-width:100%;max-height:320px;border-radius:8px}
 .b audio{display:block;width:240px;max-width:100%}
 .aviso{margin:0;padding:8px 14px;background:#FFF4CC;border-top:1px solid #E4C84A;font-size:13px}
+.aviso-transf{margin:0;padding:8px 14px;background:#FFE4C4;border-bottom:2px solid #D98C2B;font-size:12px}
+.aviso-transf ul{margin:4px 0 0;padding-left:18px}
+.aviso-transf li{margin:2px 0}
 .rapidas{display:flex;gap:6px;overflow-x:auto;padding:8px 14px 0;background:#fff;border-top:1px solid var(--borda)}
 .sugestao{margin:8px 14px 0;padding:10px 12px;background:#EEF0FF;border:1px solid #B9C0F5;border-radius:12px}
 .sug-t{font-size:12px;font-weight:700;color:#2D3A9E;margin-bottom:4px}
@@ -238,7 +241,7 @@ const S = {
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {} },
   anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
-  equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(),
+  equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(), transfEstoque: [],
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -367,6 +370,20 @@ async function carregarTransHoje() {
   const { data, error } = await sb.from("wa_transferencias").select("conversa_id").gte("criado_em", ini).limit(500);
   if (error) return console.error(error);
   S.transHoje = new Set((data || []).map((x) => x.conversa_id));
+}
+// Pedido do BOTFARMANUTRI com produto só em estoque numa filial diferente da que fecha a venda: a loja de origem
+// precisa confirmar a transferência pela tela do Automatiza ("Solicitar transferência de produtos").
+async function carregarTransferenciasEstoque() {
+  const { data, error } = await sb.from("wa_transferencias_estoque")
+    .select("id,filial_origem,filial_destino,codigo_mercadoria,descricao,quantidade,criado_em")
+    .eq("status", "pendente").order("criado_em", { ascending: true }).limit(50);
+  if (error) return console.error(error);
+  const primeira = !S.transfEstoqueCarregado;
+  const antes = new Set((S.transfEstoque || []).map((t) => t.id));
+  const novas = (data || []).filter((t) => !antes.has(t.id));
+  S.transfEstoque = data || [];
+  S.transfEstoqueCarregado = true;
+  if (!primeira && novas.length) { bip(); toast(novas.length > 1 ? `${novas.length} transferências de estoque pendentes.` : "Nova transferência de estoque pendente."); }
 }
 async function carregarEncerradas() {
   if (!S.gerente) return;
@@ -497,6 +514,8 @@ function desenhar() {
   raiz.innerHTML = `
   <div class="app ${S.aberta ? "com-conversa" : ""}">
     <section class="lateral" aria-label="Conversas">
+      ${S.transfEstoque.length ? `<div class="aviso-transf">📦 ${S.transfEstoque.length > 1 ? `${S.transfEstoque.length} transferências de estoque pendentes` : "Transferência de estoque pendente"}:
+        <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
       <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
         <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
@@ -818,13 +837,14 @@ async function atualizar(forcar) {
   if (document.hidden && !forcar) { await carregarLista(); return; } // aba em segundo plano: só confere a lista para tocar o aviso
   const okl = await carregarLista();
   await carregarTransHoje();
+  await carregarTransferenciasEstoque();
   if (S.gerente && S.aba === "equipe") await carregarEncerradas();
   await carregarMsgs();
   await carregarPedidos();
   if (S.aberta && !S.cliente) await carregarCliente();
   const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
+  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 
@@ -1022,7 +1042,7 @@ async function iniciar() {
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
-  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje()]);
+  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje(), carregarTransferenciasEstoque()]);
   // ?abrir=ID (link do painel gerencial): o gerente abre direto essa conversa, mesmo encerrada.
   try {
     const abrir = new URLSearchParams(location.search).get("abrir");

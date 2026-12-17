@@ -151,11 +151,20 @@ def criar_cliente(cur, p, fone, filial):
 TAXA_ENTREGA_CODIGO = 53325
 TAXA_ENTREGA_DESCRICAO = "ENTREGA 99"
 
+# Para lojas diferentes da Matriz, o serviço do Automatiza que deveria transformar o pedido_ecommerce em pré-venda
+# (SincronizadorEcommerce) só funciona para a filial 1. O robô NÃO cria a pré-venda remota diretamente: testamos à
+# exaustão em 17/12/2026 (pedido 2453) e o Automatiza cancela sozinho qualquer pré-venda REMOTA/ATIVO criada por
+# fora assim que ela é ligada a um Codigo_Pedido_Ecommerce ou tem os campos prveTele_* alterados (gatilho/processo
+# de fundo não documentado). Em vez disso: o item fica registrado no pedido_ecommerce normalmente (conferência
+# manual possível) e o robô avisa a loja de origem do estoque para confirmar a transferência pela tela do
+# Automatiza ("Solicitar transferência de produtos"), que gera uma Nota Fiscal de transferência de verdade.
+
 
 def gravar(conn, p, filial, canal, parceiro=0):
     """Grava um pedido numa transação. O carrinho é um só (um Pix, um total), mas cada item é faturado pela loja escolhida
     pelo vendedor (campo "l" do item = código da filial): sai um pedido do Automatiza por loja. Itens sem loja vão para a filial padrão.
-    O frete e o troco ficam no pedido principal. Devolve (código do pedido principal, código do cliente, [{"filial", "codigo"}...])."""
+    O frete e o troco ficam no pedido principal. Devolve (código do pedido principal, código do cliente, [{"filial", "codigo"}...],
+    [{"filial_origem", "filial_destino", "itens"}...] com as transferências que precisam ser avisadas para lojas != Matriz)."""
     itens = p.get("itens") or []
     if not itens:
         raise ValueError("pedido sem itens")
@@ -185,6 +194,7 @@ def gravar(conn, p, filial, canal, parceiro=0):
         cliente = criar_cliente(cur, p, fone, principal) or 1
     nome = texto(p.get("nome"), 100, True) or "CLIENTE WHATSAPP"
     partes = []
+    transferencias = []
     for k, fil in enumerate(ordem, 1):
         itens_p = por_loja[fil]
         liquido = sum(dinheiro(i["p"]) * int(i["q"]) for i in itens_p)
@@ -237,8 +247,15 @@ def gravar(conn, p, filial, canal, parceiro=0):
             " ipepForma_Pagamento, ipepDescricao_Pagamento, ipepValor_Total, ipepQuantidade_Parcelas_Pagamento, ipepNSU_Pagamento, ipepBandeira_Pagamento,"
             " ipepGateway_Pagamento, ipepCodigo_Transacao_Pagamento) values (%s,%s,0,%s,%s,%s,%s,1,'','','custom-payment',%s)",
             (codigo, fil, cond, nome_forma, nome_forma, total, str(codigo)))
+        if fil != 1:
+            # O Automatiza só converte pedido_ecommerce em pré-venda sozinho para a filial 1 (SincronizadorEcommerce
+            # com bug confirmado em 17/12/2026). Para as demais lojas, não dá pra criar a pré-venda por fora (ver
+            # comentário acima de TAXA_ENTREGA_CODIGO): o pedido fica registrado e o chamador avisa a loja de
+            # origem do estoque para confirmar a transferência.
+            transferencias.append({"filial_origem": fil, "filial_destino": principal,
+                                    "itens": [{"codigo": int(i["id"]), "descricao": i["t"], "quantidade": int(i["q"])} for i in itens_p]})
         partes.append({"filial": fil, "codigo": codigo})
-    return partes[0]["codigo"], cliente, partes
+    return partes[0]["codigo"], cliente, partes, transferencias
 
 
 def conectar(cfg):
@@ -385,7 +402,7 @@ def main():
         pedidos = enviar(url, token, {"pedidos": True}).get("itens", [])
         for p in pedidos:
             try:
-                codigo, cliente, partes = gravar(conn, p, filial, canal, parceiro)
+                codigo, cliente, partes, transferencias = gravar(conn, p, filial, canal, parceiro)
                 conn.commit()
             except Exception as e:
                 conn.rollback()
@@ -394,6 +411,12 @@ def main():
                 continue
             log(f"pedido {p['id']} gravado no Automatiza: código {codigo}, cliente {cliente}" + (f", partes {partes}" if len(partes) > 1 else ""))
             informar(url, token, {"id": p["id"], "ok": True, "codigo": codigo, "cliente": cliente, "partes": partes if len(partes) > 1 else None})
+            for t in transferencias:
+                try:
+                    enviar(url, token, {"transferencia_necessaria": {"pedido_id": p["id"], **t}})
+                    log(f"pedido {p['id']}: avisada transferência da filial {t['filial_origem']} para {t['filial_destino']}")
+                except Exception as e:
+                    log(f"pedido {p['id']}: não consegui avisar transferência da filial {t['filial_origem']}: {e}")
         try:
             acompanhar(conn, url, token, filial, canal)
         except Exception as e:
