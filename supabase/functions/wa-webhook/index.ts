@@ -273,11 +273,12 @@ const IDS_TEXTO: Record<string, string> = { m1: "1", m5: "5", menu: "menu", cart
 function idDoInterativo(m: any): string | null {
   return m?.type === "interactive" ? (m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? null) : null;
 }
-function acaoDoId(id: string | null): { texto?: string; add?: number; prod?: number; pedido?: string } | null {
+function acaoDoId(id: string | null): { texto?: string; add?: number; precoFinal?: number; prod?: number; pedido?: string } | null {
   if (!id) return null;
   if (/^(ped:[er]|end:[sn]|cpf:[sn]|pag:(PIX|CARTAO|DINHEIRO)|troco:nao)$/.test(id)) return { pedido: id };
   if (Object.prototype.hasOwnProperty.call(IDS_TEXTO, id)) return { texto: IDS_TEXTO[id] };
-  const a = id.match(/^add:(\d{1,9})$/); if (a) return { add: Number(a[1]) };
+  // "add:<id>" (preço de catálogo) ou "add:<id>:<centavos>" (preço que o atendente ajustou na mensagem, só pra cima).
+  const a = id.match(/^add:(\d{1,9})(?::(\d{1,9}))?$/); if (a) return { add: Number(a[1]), precoFinal: a[2] != null ? Number(a[2]) / 100 : undefined };
   const p = id.match(/^prod:(\d{1,9})$/); if (p) return { prod: Number(p[1]) };
   return null;
 }
@@ -598,13 +599,15 @@ export function lerFormulario(bruto: unknown): { entrega: boolean; pagamento: Pa
 
 // Cliente em atendimento (fila ou com vendedor) tocou em "Quero este"/lista de produtos: o item entra no pedido em revisão do atendente
 // (mesmas regras de preço do atendente: promoção quando houver, estoque somado das lojas) e o cliente recebe a confirmação.
-async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, telefone: string, nome: string | null, produtoId: number) {
+async function incluirNoPedidoDoAtendente(conversaId: number, numeroId: string, telefone: string, nome: string | null, produtoId: number, precoFinal?: number) {
   const dizer = (x: string) => enviarTexto(conversaId, numeroId, telefone, x);
   const { data: linhas } = await db.from("wa_produtos").select(COLS).eq("product_id", produtoId);
   const p = agrupar((linhas ?? []) as Linha[]).find((x) => x.id === produtoId);
   if (!p) { await dizer("Não achei esse produto agora. Um atendente vai te ajudar. 💚"); return; }
-  const preco = precoDoCarrinho(p);
+  let preco = precoDoCarrinho(p);
   if (preco == null) { await dizer(`*${p.titulo}* está sem valor no catálogo. O atendente confirma com você. 💚`); return; }
+  // Preço que o atendente ajustou (só pra cima) na mensagem que trouxe este botão — veja o id "add:<id>:<centavos>".
+  if (precoFinal != null && Number.isFinite(precoFinal) && precoFinal > preco) preco = Math.round(precoFinal * 100) / 100;
   if (p.estoque <= 0) { await dizer(`⛔ *${p.titulo}* está sem estoque no momento. O atendente pode sugerir outra opção.`); return; }
   const novo = { id: p.id, t: p.titulo, p: preco, q: 1, r: p.receita, pt: p.preco ?? preco };
   const soma = (itens: any[], frete: number | null) => (itens.reduce((a, i) => a + Math.round(i.p * 100) * i.q, 0) + Math.round((frete ?? 0) * 100)) / 100;
@@ -745,7 +748,7 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
   }
   if (conversa.status !== "bot") { // já está na fila ou com vendedor: o bot só trata o toque em "Quero este"/lista de produtos
     const a = acaoDoId(idDoInterativo(m));
-    if (a?.add != null) await incluirNoPedidoDoAtendente(conversa.id, numeroId, telefone, nome, a.add);
+    if (a?.add != null) await incluirNoPedidoDoAtendente(conversa.id, numeroId, telefone, nome, a.add, a.precoFinal);
     return;
   }
   const textos = await carregarTextos();

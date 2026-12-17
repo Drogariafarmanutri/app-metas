@@ -429,12 +429,35 @@ Deno.serve(async (req: Request) => {
   const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
   if (Date.now() - ult > 24 * 3600 * 1000) return json(409, { error: "janela_24h_encerrada" });
 
-  // Com produto_id vai a foto do produto (bucket público wa-produtos) e o texto vira a legenda.
+  // Com produto_id vai o botão "Quero este" (com foto do produto quando houver; sem foto própria, mas sendo
+  // medicamento, vai uma caixinha ilustrativa com a logo da Farmanutri — a mesma usada no site; sem nenhuma
+  // das duas, só o botão sem imagem). O preço do botão é sempre conferido contra o catálogo aqui (nunca confia
+  // no preco_final que vier do navegador): só aceita se for maior.
+  const GH_PAGES = "https://drogariafarmanutri.github.io/app-metas/atendimento/assets";
   let foto: { id: number; hash: string } | null = null;
+  let imagemGenerica: string | null = null;
+  let produtoIdValido: number | null = null;
+  let precoBotao: number | null = null;
   if (produto_id != null) {
-    const { data: f } = await db.from("wa_produto_fotos").select("product_id,hash").eq("product_id", Number(produto_id)).maybeSingle();
-    if (!f) return json(409, { error: "sem_foto" });
-    foto = { id: f.product_id, hash: f.hash };
+    const pid = Number(produto_id);
+    if (!Number.isInteger(pid) || pid < 1) return json(400, { error: "produto_invalido" });
+    produtoIdValido = pid;
+    const [{ data: f }, { data: linhasProd }] = await Promise.all([
+      db.from("wa_produto_fotos").select("product_id,hash").eq("product_id", pid).maybeSingle(),
+      db.from("wa_produtos").select("shop_id,preco,preco_promo,tarja,receita").eq("product_id", pid),
+    ]);
+    if (f) foto = { id: f.product_id, hash: f.hash };
+    const ref = (linhasProd ?? []).find((l: any) => l.shop_id === 1) ?? linhasProd?.[0];
+    if (ref) {
+      const promo = ref.preco_promo != null && ref.preco != null && ref.preco_promo > 0 && ref.preco_promo < ref.preco ? Number(ref.preco_promo) : null;
+      const catalogo = promo ?? (ref.preco != null && ref.preco > 0 ? Number(ref.preco) : null);
+      const pf = corpo.preco_final != null ? Number(corpo.preco_final) : null;
+      if (catalogo != null && pf != null && Number.isFinite(pf) && pf > catalogo) precoBotao = Math.round(pf * 100) / 100;
+      if (!foto) {
+        if (ref.receita) imagemGenerica = `${GH_PAGES}/img-caixa-medicamento.jpg`;
+        else if (ref.tarja) imagemGenerica = `${GH_PAGES}/img-caixa-mip.jpg`;
+      }
+    }
   }
   const urlAtalho = (p: string) => `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${BUCKET_ATALHOS}/${p}`;
   const enviarMeta = (corpoMeta: unknown) => fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
@@ -477,21 +500,30 @@ Deno.serve(async (req: Request) => {
     await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
     return json(200, { ok: true, lista });
   }
-  const corpoMeta = foto
-    ? { type: "image", image: { link: `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${foto.id}.jpg?v=${foto.hash.slice(0, 8)}`, caption: texto.slice(0, 1000) } }
+  const linkImagem = foto ? `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/wa-produtos/${foto.id}.jpg?v=${foto.hash.slice(0, 8)}` : imagemGenerica;
+  const corpoMeta = linkImagem
+    ? { type: "image", image: { link: linkImagem, caption: texto.slice(0, 1000) } }
     : { type: "text", text: { body: texto } };
-  // Produto com foto: vai com o botão "Quero este" (o cliente toca e o item entra no pedido). Se a Meta recusar, vai a foto simples.
+  // Produto (com foto própria, com a caixinha genérica, ou sem nenhuma): vai com o botão "Quero este" (o cliente toca
+  // e o item entra no pedido, pelo preço que o atendente mandou aqui — veja precoBotao acima). Se a Meta recusar o
+  // botão, vai o texto/foto simples.
   let r: Response, resp: any;
-  if (foto && texto.length <= 1000) {
-    r = await enviarMeta({ type: "interactive", interactive: { type: "button", header: { type: "image", image: { link: (corpoMeta as any).image.link } }, body: { text: texto }, action: { buttons: [{ type: "reply", reply: { id: `add:${foto.id}`, title: "🛒 Quero este" } }] } } });
+  if (produtoIdValido != null && texto.length <= 1000) {
+    const idBotao = `add:${produtoIdValido}${precoBotao != null ? `:${Math.round(precoBotao * 100)}` : ""}`;
+    const botao = { type: "reply", reply: { id: idBotao, title: "🛒 Quero este" } };
+    const interactive = linkImagem
+      ? { type: "button", header: { type: "image", image: { link: linkImagem } }, body: { text: texto }, action: { buttons: [botao] } }
+      : { type: "button", body: { text: texto }, action: { buttons: [botao] } };
+    r = await enviarMeta({ type: "interactive", interactive });
     resp = await r.json().catch(() => ({}));
     if (!r.ok) { console.error("botão do produto recusado", resp?.error?.message); r = await enviarMeta(corpoMeta); resp = await r.json().catch(() => ({})); }
   } else { r = await enviarMeta(corpoMeta); resp = await r.json().catch(() => ({})); }
   if (!r.ok) return json(502, { error: "meta_recusou", detalhe: resp?.error?.message });
 
   await db.from("wa_mensagens").insert({
-    conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: foto ? "image" : "text", texto, status_envio: "sent",
-    ...(foto ? { midia_path: `produto/${foto.id}.jpg`, midia_mime: "image/jpeg" } : {}),
+    conversa_id, wa_id: resp?.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id,
+    tipo: linkImagem ? "image" : (produtoIdValido != null ? "interactive" : "text"), texto, status_envio: "sent",
+    ...(foto ? { midia_path: `produto/${foto.id}.jpg`, midia_mime: "image/jpeg" } : imagemGenerica ? { midia_path: imagemGenerica, midia_mime: "image/jpeg" } : {}),
   });
   await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
   return json(200, { ok: true });
