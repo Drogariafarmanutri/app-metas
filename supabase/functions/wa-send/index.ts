@@ -7,6 +7,7 @@
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
+//   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos) }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -329,6 +330,19 @@ Deno.serve(async (req: Request) => {
     return json(r.status, r.corpo);
   }
   if (corpo.acao === "atendentes") return json(200, { atendentes: await listaAtendentes(), gerente: await ehGerente(u.user.id) });
+
+  // Recado interno do gerente para um vendedor (ou para todos, com "para" vazio) — fica só dentro do painel,
+  // não é mensagem de WhatsApp com cliente.
+  if (corpo.acao === "recado_enviar") {
+    if (!(await ehGerente(u.user.id))) return json(403, { error: "so_gerente" });
+    const texto = typeof corpo.texto === "string" ? corpo.texto.trim().slice(0, 1000) : "";
+    if (!texto) return json(400, { error: "texto_vazio" });
+    const para = corpo.para ? String(corpo.para) : null;
+    if (para && !(await listaAtendentes()).some((a) => a.user_id === para)) return json(400, { error: "vendedor_invalido" });
+    const { data, error } = await db.from("wa_recados").insert({ de: u.user.id, para, texto }).select("id").single();
+    if (error || !data) return json(500, { error: "erro_interno" });
+    return json(200, { ok: true, id: data.id });
+  }
   const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd, loja } = corpo;
   const imagensAtalho: string[] = Array.isArray(corpo.imagens) ? corpo.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
   const produtosAtalho: number[] = [...new Set((Array.isArray(corpo.produtos) ? corpo.produtos : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0 && n < 1e9))].slice(0, 10);

@@ -222,11 +222,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["met", "🔌 Conexão Meta"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
 function htmlMeta() {
   return `<div class="cartao"><h2>Conexão com a Meta (só leitura)</h2>
@@ -487,6 +487,34 @@ function htmlBloq() {
     <div class="cartao"><h2>Números bloqueados (${l.length})</h2>
       ${l.length ? l.map((x) => `<div class="linha"><span><b>${esc(x.telefone)}</b>${x.motivo ? " — " + esc(x.motivo) : ""}<br><span class="dica">bloqueado em ${dt(x.bloqueado_em)} · ${Number(x.tentativas || 0)} mensagem(ns) ignorada(s)${x.ultima_tentativa ? " · última " + dt(x.ultima_tentativa) : ""}</span></span><button class="sec" type="button" data-bloq-del="${esc(x.chave)}">Desbloquear</button></div>`).join("") : '<p class="dica">Nenhum número bloqueado.</p>'}</div>`;
 }
+async function carregarRecados() {
+  const [rd, ld, vd] = await Promise.all([
+    sb.from("wa_recados").select("id,de,para,texto,criado_em").order("id", { ascending: false }).limit(200),
+    sb.from("wa_recados_lidos").select("recado_id,vendedor_id,lido_em"),
+    sb.from("vendedores").select("user_id,nome,ativo,bloqueado").not("user_id", "is", null),
+  ]);
+  S.recados = rd.data || [];
+  S.recadosLidos = ld.data || [];
+  S.vendList = (vd.data || []).filter((v) => v.ativo !== false && !v.bloqueado && v.user_id).map((v) => ({ user_id: v.user_id, nome: String(v.nome || "") })).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  desenhar();
+}
+function htmlRecados() {
+  const dt = (x) => x ? new Date(x).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+  const nomeDe = (uid) => (S.vendList || []).find((v) => v.user_id === uid)?.nome || "(vendedor removido)";
+  const linha = (r) => {
+    const lidos = (S.recadosLidos || []).filter((l) => l.recado_id === r.id);
+    const alvo = r.para ? nomeDe(r.para) : "Todos";
+    const status = r.para ? (lidos.length ? `Lido em ${dt(lidos[0].lido_em)}` : "Ainda não lido") : `Lido por ${lidos.length} de ${(S.vendList || []).length}`;
+    return `<div class="linha"><span><b>${esc(alvo)}:</b> ${esc(r.texto)}<br><span class="dica">enviado ${dt(r.criado_em)} · ${status}</span></span><button class="perigo" type="button" data-recado-del="${r.id}">Apagar</button></div>`;
+  };
+  return `<div class="cartao"><h2>📣 Enviar recado</h2>
+      <p class="dica">Aparece pro vendedor dentro do próprio painel de atendimento (com som de aviso) enquanto ele estiver com a tela aberta, e fica guardado até ele ler.</p>
+      <label>Para<select id="rc-para"><option value="">Todos os vendedores</option>${(S.vendList || []).map((v) => `<option value="${esc(v.user_id)}">${esc(v.nome)}</option>`).join("")}</select></label>
+      <label>Mensagem<textarea id="rc-texto" maxlength="1000"></textarea></label>
+      <div class="linha"><button class="primario" type="button" id="b-recado">Enviar</button></div>
+      <p class="erro" id="e-recado"></p></div>
+    <div class="cartao"><h2>Enviados (${(S.recados || []).length})</h2>${(S.recados || []).length ? S.recados.map(linha).join("") : '<p class="dica">Nenhum recado enviado ainda.</p>'}</div>`;
+}
 function htmlMotivos() {
   const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
     <label>Motivo<input type="text" data-m-nome value="${esc(m.nome)}" maxlength="80"></label>
@@ -548,7 +576,7 @@ document.addEventListener("click", async (ev) => {
   try {
     if (b.dataset.ir === "voltar") return (location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
-    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); return; }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); return; }
     if (b.dataset.atualizarAgora) { carregarAgora(); return carregarListaPainel(); }
     if (b.dataset.pdias) { S.pdias = Number(b.dataset.pdias); desenhar(); return carregarPainel(); }
     if (b.dataset.salvar) {
@@ -574,6 +602,21 @@ document.addEventListener("click", async (ev) => {
       if (error) throw error;
       const { data } = await sb.from("wa_bloqueios").select("chave,telefone,motivo,bloqueado_em,tentativas,ultima_tentativa").order("bloqueado_em", { ascending: false });
       S.bloq = data || []; toast("Número bloqueado."); return desenhar();
+    }
+    if (b.id === "b-recado") {
+      const e = document.getElementById("e-recado"), texto = document.getElementById("rc-texto").value.trim(), para = document.getElementById("rc-para").value || null;
+      if (!texto) { e.textContent = "Escreva a mensagem."; return; }
+      e.textContent = ""; b.disabled = true;
+      try { await chamarFn({ acao: "recado_enviar", texto, para }); } catch (err) { b.disabled = false; e.textContent = "Não consegui enviar. Tente de novo."; return; }
+      toast("Recado enviado."); return carregarRecados();
+    }
+    if (b.dataset.recadoDel) {
+      if (!confirm("Apagar este recado?")) return;
+      b.disabled = true;
+      const { error } = await sb.from("wa_recados").delete().eq("id", Number(b.dataset.recadoDel));
+      if (error) { b.disabled = false; toast("Não consegui apagar."); return; }
+      S.recados = (S.recados || []).filter((r) => r.id !== Number(b.dataset.recadoDel));
+      toast("Apagado."); return desenhar();
     }
     if (b.dataset.bloqDel) {
       if (!confirm("Desbloquear este número? O robô volta a atender as mensagens dele.")) return;
