@@ -107,6 +107,9 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .aviso-transf{margin:0;padding:8px 14px;background:#FFE4C4;border-bottom:2px solid #D98C2B;font-size:12px}
 .aviso-transf ul{margin:4px 0 0;padding-left:18px}
 .aviso-transf li{margin:2px 0}
+.aviso-recado{margin:0;padding:8px 14px;background:#FFF3B0;border-bottom:2px solid #D9A62B;font-size:13px;display:flex;flex-direction:column;gap:6px}
+.aviso-recado .linha{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.aviso-recado button{flex-shrink:0;font-size:12px;padding:4px 10px}
 .rapidas{display:flex;gap:6px;overflow-x:auto;padding:8px 14px 0;background:#fff;border-top:1px solid var(--borda)}
 .sugestao{margin:8px 14px 0;padding:10px 12px;background:#EEF0FF;border:1px solid #B9C0F5;border-radius:12px}
 .sug-t{font-size:12px;font-weight:700;color:#2D3A9E;margin-bottom:4px}
@@ -386,6 +389,21 @@ async function carregarTransferenciasEstoque() {
   S.transfEstoqueCarregado = true;
   if (!primeira && novas.length) { bip(); toast(novas.length > 1 ? `${novas.length} transferências de estoque pendentes.` : "Nova transferência de estoque pendente."); }
 }
+async function carregarRecados() {
+  if (!S.eu) return;
+  const { data, error } = await sb.from("wa_recados").select("id,de,para,texto,criado_em").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: true }).limit(50);
+  if (error) return console.error(error);
+  const { data: lidos, error: errLidos } = await sb.from("wa_recados_lidos").select("recado_id").eq("vendedor_id", S.eu);
+  if (errLidos) return console.error(errLidos);
+  const lidosSet = new Set((lidos || []).map((l) => l.recado_id));
+  const pend = (data || []).filter((r) => !lidosSet.has(r.id));
+  const primeira = !S.recadosCarregado;
+  const antes = new Set((S.recadosPend || []).map((r) => r.id));
+  const novas = pend.filter((r) => !antes.has(r.id));
+  S.recadosPend = pend;
+  S.recadosCarregado = true;
+  if (!primeira && novas.length) bip();
+}
 async function carregarEncerradas() {
   if (!S.gerente) return;
   const { data, error } = await sb.from("wa_conversas")
@@ -517,6 +535,7 @@ function desenhar() {
     <section class="lateral" aria-label="Conversas">
       ${S.transfEstoque.length ? `<div class="aviso-transf">📦 ${S.transfEstoque.length > 1 ? `${S.transfEstoque.length} transferências de estoque pendentes` : "Transferência de estoque pendente"}:
         <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
+      ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></div>`).join("")}</div>` : ""}
       <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
         <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
@@ -853,13 +872,14 @@ async function atualizar(forcar) {
   const okl = await carregarLista();
   await carregarTransHoje();
   await carregarTransferenciasEstoque();
+  await carregarRecados();
   if (S.gerente && S.aba === "equipe") await carregarEncerradas();
   await carregarMsgs();
   await carregarPedidos();
   if (S.aberta && !S.cliente) await carregarCliente();
   const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
+  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 
@@ -869,6 +889,13 @@ raiz.addEventListener("click", async (ev) => {
   if (t.dataset.emoji) return inserirNoTexto(t.dataset.emoji);
   if (t.id === "b-emoji") { S.emoji = !S.emoji; desenhar(); return; }
   if (t.dataset.aba) { S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
+  if (t.dataset.recadoOk) {
+    const id = Number(t.dataset.recadoOk);
+    S.recadosPend = (S.recadosPend || []).filter((r) => r.id !== id); desenhar();
+    const { error } = await sb.from("wa_recados_lidos").insert({ recado_id: id, vendedor_id: S.eu });
+    if (error && error.code !== "23505") console.error(error); // 23505 = já tinha marcado como lido (ex.: outra aba aberta)
+    return;
+  }
   if (t.classList.contains("item")) {
     S.aberta = t.dataset.id; S.naoLidas.delete(S.aberta); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
   }
@@ -1059,7 +1086,7 @@ async function iniciar() {
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
-  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje(), carregarTransferenciasEstoque()]);
+  await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje(), carregarTransferenciasEstoque(), carregarRecados()]);
   // ?abrir=ID (link do painel gerencial): o gerente abre direto essa conversa, mesmo encerrada.
   try {
     const abrir = new URLSearchParams(location.search).get("abrir");
