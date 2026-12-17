@@ -5,6 +5,10 @@
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
 //   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado (e avisa o cliente: enviado para separação);
 //   { acompanhar: true } lista os pedidos gravados sem desfecho; { pedido_andamento: { id, evento: faturado|entregue|cancelado } } (faturado: avisa saída p/ entrega e encerra a conversa); { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
+//   { transferencia_necessaria: { pedido_id, filial_origem, filial_destino, itens: [{codigo, descricao, quantidade}] } }
+//   grava em wa_transferencias_estoque (produto/pedido feito numa filial que o Automatiza não converte sozinho em
+//   pré-venda: precisa de transferência confirmada pela loja antes de vender). Sem WhatsApp: o aviso aparece na
+//   tela do bot (atendimento, consulta direta à tabela) e na Farmanutri TV (via tv_alerta, abaixo).
 // Corpo: { rodada, itens: [...] }  (lote de produtos)   ou   { rodada, fim: true, total }  (encerra a rodada).
 // No fim, apaga os produtos que não vieram nesta rodada (deixaram de existir no Automatiza) — mas só se
 // chegaram pelo menos 99% do total anunciado, para uma rodada incompleta nunca esvaziar o catálogo.
@@ -32,7 +36,8 @@ Deno.serve(async (req: Request) => {
   let corpo: any;
   try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
   // Farmanutri TV: { tv_alerta: true } devolve a fila do BOTFARMANUTRI (só leitura): clientes aguardando atendente e
-  // clientes que escreveram na separação. A TV (PHP no SV-MATRIZ) decide os limites e mostra o alerta.
+  // clientes que escreveram na separação, além das transferências de estoque pendentes entre lojas.
+  // A TV (PHP no SV-MATRIZ) decide os limites e mostra o alerta.
   if (corpo.tv_alerta) {
     const { data } = await db.from("wa_conversas")
       .select("id,setor,ultima_msg_em,ultima_msg_cliente_em,wa_contatos(nome)")
@@ -44,9 +49,13 @@ Deno.serve(async (req: Request) => {
       return { id: c.id, setor: c.setor ?? "televendas", nome: String(c.wa_contatos?.nome ?? "").trim().split(/\s+/)[0] ?? "",
                seg: Math.max(0, Math.round((agora - desde) / 1000)), escreveu };
     });
+    const { data: transf } = await db.from("wa_transferencias_estoque")
+      .select("filial_origem,filial_destino,codigo_mercadoria,descricao,quantidade,criado_em")
+      .eq("status", "pendente").order("criado_em", { ascending: true }).limit(50);
     return resp(200, {
       fila: lista.filter((c: any) => c.setor !== "separacao"),
       separacao: lista.filter((c: any) => c.setor === "separacao" && c.escreveu),
+      transferencias_pendentes: transf ?? [],
     });
   }
   // Produtos habituais (robos/produtos/sincronizar_habituais.py): { habituais_pendentes: true } lista telefones a atualizar;
@@ -115,6 +124,20 @@ Deno.serve(async (req: Request) => {
     if (evento === "cancelado") await db.from("wa_cupons").update({ status: "disponivel", pedido_id: null, usado_em: null }).eq("pedido_id", id).in("status", ["reservado", "usado"]); // cupom do jogo volta ao cliente
     if (evento !== "cancelado") { try { await pedidoFaturado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de saída", String(e)); } }
     return resp(200, { ok: true });
+  }
+  if (corpo.transferencia_necessaria) {
+    const t = corpo.transferencia_necessaria;
+    const pedidoId = Number(t.pedido_id), filOrigem = Number(t.filial_origem), filDestino = Number(t.filial_destino);
+    const itens = Array.isArray(t.itens) ? t.itens : [];
+    if (!Number.isFinite(pedidoId) || !Number.isFinite(filOrigem) || !Number.isFinite(filDestino) || !itens.length) return resp(400, { erro: "transferencia" });
+    const linhas = itens.map((i: any) => ({
+      pedido_id: pedidoId, filial_origem: filOrigem, filial_destino: filDestino,
+      codigo_mercadoria: Number(i.codigo), descricao: String(i.descricao ?? "").slice(0, 200), quantidade: Number(i.quantidade) || 1,
+    })).filter((l: any) => Number.isFinite(l.codigo_mercadoria));
+    if (!linhas.length) return resp(400, { erro: "itens" });
+    const { data: gravadas, error } = await db.from("wa_transferencias_estoque").insert(linhas).select("id,filial_origem,filial_destino,codigo_mercadoria,descricao,quantidade");
+    if (error) { console.error("transferencia", error.message); return resp(500, { erro: "upsert" }); }
+    return resp(200, { ok: true, gravadas: gravadas?.length ?? 0 });
   }
   if (Array.isArray(corpo.vendedores)) {
     const linhas = corpo.vendedores.map((v: any) => ({ id: Number(v.id), nome: String(v.nome ?? "").slice(0, 100), atividade: v.atividade ? String(v.atividade).slice(0, 30) : null, filial: num(v.filial), atualizado_em: new Date().toISOString() }))
