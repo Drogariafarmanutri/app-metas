@@ -68,6 +68,20 @@ form.ed .lin{display:flex;flex-wrap:wrap;gap:8px}
 form.ed label{font-size:12px;color:var(--mu);display:flex;flex-direction:column;gap:3px;flex:1;min-width:160px}
 .erro{color:var(--bad);font-weight:bold;font-size:12px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;display:none;z-index:9}
+.kpis.g6{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media(max-width:1000px){.kpis.g6{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.s-CANC{background:#7a4b96}.s-CNA{background:transparent;border:1px solid var(--cn);color:var(--cn)}
+.t-com{background:#b3261e}.t-sem{background:#4a5a6a}
+.abas{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 4px;border-bottom:1px solid var(--bd)}
+.abas button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;padding:9px 14px;color:var(--mu);font-weight:600}
+.abas button.on{border-bottom-color:var(--ac);color:var(--tx)}
+.abas .n{background:var(--bad);color:#fff;border-radius:9px;padding:0 6px;font-size:11px;margin-left:4px}
+.rad{display:flex;flex-wrap:wrap;gap:8px}
+form.ed .rad label{flex-direction:row;align-items:center;gap:6px;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:8px 10px;color:var(--tx);min-width:0;flex:0 1 auto}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:10px 0}
+.res .box b{font-size:20px;display:block}
+button.ok{background:var(--ok);border:0;color:#fff;font-weight:600;padding:4px 10px}
+.canc-box{border-color:#7a4b96}
 /* entrada */
 #entrada{max-width:380px;margin:9vh auto 0}
 #entrada .logo{text-align:center;margin-bottom:18px}
@@ -124,6 +138,16 @@ form.ed label{font-size:12px;color:var(--mu);display:flex;flex-direction:column;
   <div class="bar" style="margin:0"><span class="sub" id="quem"></span><button id="uSair">Sair</button></div>
 </header>
 
+<nav class="abas" id="abas" hidden>
+  <button type="button" data-aba="atend" class="on">Atendimentos</button>
+  <button type="button" data-aba="canc">Cancelamentos</button>
+  <button type="button" data-aba="end">Endereços <span class="n" id="nEnd" hidden></span></button>
+</nav>
+
+<div id="vCanc" hidden></div>
+<div id="vEnd" hidden></div>
+
+<div id="vAtend">
 <div class="kpis" id="kp" role="group" aria-label="Filtro rápido"></div>
 
 <div class="bar">
@@ -152,6 +176,7 @@ form.ed label{font-size:12px;color:var(--mu);display:flex;flex-direction:column;
 <div class="sub">
   Lista das vendas Farmácia Popular do Automatiza cruzadas com a auditoria (1º autorização AUTMS, 2º cupom fiscal, 3º data + nome).
   Pendentes = incorretos, a verificar e não lançados. Dias = dias desde a venda. Clique no atendimento para ver os detalhes.
+</div>
 </div>
 </main>
 
@@ -184,11 +209,19 @@ const LIMITE = 800;
 
 const $ = i => document.getElementById(i);
 const PEND = new Set(["INCORRETO", "VERIFICAR", "NÃO LANÇADO", "VENDA CANCELADA"]);
-const CLS = {"CORRETO":"s-CORRETO","INCORRETO":"s-INCORRETO","VERIFICAR":"s-VERIFICAR","NÃO LANÇADO":"s-NL","VENDA CANCELADA":"s-CN"};
-const NOME_SIT = {PENDENTE: "Pendente", REVISAO: "Revisão solicitada", CORRIGIDO: "Revisão solicitada", VALIDADO: "Validado"};
+const CANC_ST = "CANCELADA_GESTOR";   // venda cancelada pelo gestor (não é pendência)
+const CLS = {"CORRETO":"s-CORRETO","INCORRETO":"s-INCORRETO","VERIFICAR":"s-VERIFICAR","NÃO LANÇADO":"s-NL","VENDA CANCELADA":"s-CN", [CANC_ST]: "s-CANC"};
+// nome exibido: o "VENDA CANCELADA" automático (venda cancelada no Automatiza) é diferente do cancelamento do gestor
+const rot = st => ({"VENDA CANCELADA": "CANCELADA NO AUTOMATIZA", [CANC_ST]: "VENDA CANCELADA"})[st] || st;
+const NOME_SIT = {PENDENTE: "Pendente", REVISAO: "Revisão solicitada", CORRIGIDO: "Revisão solicitada", VALIDADO: "Validado",
+  DUPLICADO: "Duplicado", SANADA: "Duplicidade sanada"};
 
 let fVend = "";
 let LOTES = [], fLote = "";
+let SAN = {}, SEM_SAN = false;   // duplicidades marcadas como sanadas pelo gestor (só o painel web usa)
+let CANC = {}, DEV = [], ENDC = {}, SEM_CANC = false, SEM_DEV = false, SEM_END = false;
+let VMAN = {}, VEND_ATIVOS = [], SEM_VMAN = false;   // vendedor identificado manualmente pelo gestor (vendas no usuário genérico)   // cancelamentos, devoluções, endereços corrigidos
+let aba = "atend", fC = {mes: "", desc: "", loja: "", vend: ""}, fE = {ver: "pend", loja: "", q: ""};
 let D = [], sess = null, kpi = "pend", sortK = "dias_em_aberto", sortD = -1, mostrar = LIMITE, infoLote = null;
 
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -203,7 +236,11 @@ function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "
 const guardar = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const ler = k => { try { return JSON.parse(sessionStorage.getItem(k) || "null"); } catch (e) { return null; } };
 const gestor = () => sess && (sess.perfil === "admin" || sess.perfil === "supervisor");
-const ehPendente = c => PEND.has(c.status) && c.situacao !== "VALIDADO";
+const ehPendente = c => c.status !== CANC_ST && ((PEND.has(c.status) && c.situacao !== "VALIDADO") || !!c.devol_pend);
+const lojaDe = c => c.loja || (c.filial != null ? "Filial " + c.filial : "");
+const mesAtual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
+const nomeMes = m => { if (!m) return ""; const [a, b] = String(m).split("-"); return ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"][+b - 1] + "/" + a; };
+const ehEndereco = c => /endereco/.test(so(`${c.obs_ia || ""} ${c.divergencia || ""}`));
 
 // ------------------------------------------------------------------ acesso ao banco
 async function api(caminho, {metodo = "GET", corpo} = {}) {
@@ -288,6 +325,7 @@ async function entrar(aviso) {
   $("quem").textContent = `👤 ${sess.nome || sess.codigo} · ${PERF[sess.perfil] || sess.perfil}`;
   $("titulo").firstChild.textContent = gestor() ? "Atendimentos – todas as lojas " : "Meus atendimentos ";
   $("lblCor").hidden = !gestor(); $("cardVend").hidden = !gestor();
+  $("abas").hidden = !gestor(); if (!gestor()) aba = "atend"; mostrarAba(aba);
   kpi = "pend"; mostrar = LIMITE;
   await carregar();
   if (aviso) mostrarAviso();
@@ -298,19 +336,378 @@ async function carregar(silencioso) {
   try {
     if (DEMO) {
       D = demoLinhas().filter(demoVisivel);
+      SAN = window.DEMO_SAN || (window.DEMO_SAN = {});
+      CANC = window.DEMO_CANC || (window.DEMO_CANC = {}); DEV = window.DEMO_DEV || []; ENDC = window.DEMO_ENDC || (window.DEMO_ENDC = {});
+      VMAN = window.DEMO_VMAN || (window.DEMO_VMAN = {}); VEND_ATIVOS = window.DEMO_VEND || [];
       infoLote = window.DEMO_DADOS?.lotes || null;
     } else {
-      const [linhas, lotes] = await Promise.all([apiTodas("rpc/popular_painel_usuario"), carregarLotes()]);
-      D = linhas; LOTES = lotes;
+      const [linhas, lotes, san] = await Promise.all([apiTodas("rpc/popular_painel_usuario"), carregarLotes(), carregarSanadas(), carregarExtras()]);
+      D = linhas; LOTES = lotes; SAN = san;
       infoLote = lotes[0] ? {ultimo: lotes[0].lote, data: lotes[0].data_auditoria} : null;
     }
+    aplicarSanadas(); aplicarExtras();
     opcoesLote();
-    render();
+    render(); renderAba();
     const datas = D.map(x => x.data).filter(Boolean).sort();
     $("src").textContent = (datas.length ? `Vendas de ${fd(datas[0])} a ${fd(datas[datas.length - 1])}` : "Sem vendas") +
       (infoLote ? ` · auditoria até ${fd(infoLote.data)} (lote ${infoLote.ultimo})` : "") +
       (DEMO ? " · dados de demonstração" : ` · atualizado às ${new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"})}`);
   } catch (e) { if (!silencioso) $("src").textContent = "⚠ Não foi possível carregar: " + e.message; }
+}
+
+// duplicidades que o gestor marcou como sanadas (se o SQL ainda não foi aplicado, nada muda)
+async function carregarSanadas() {
+  try {
+    const js = await api("rpc/popular_duplicidades_sanadas", {metodo: "POST", corpo: {}}) || [];
+    SEM_SAN = false;
+    return Object.fromEntries(js.map(x => [x.chave, x]));
+  } catch (e) { SEM_SAN = true; return {}; }
+}
+// esconde a marcação "duplicado" das sanadas; se a auditoria trouxer MAIS lançamentos depois, volta a aparecer
+function aplicarSanadas() {
+  for (const c of D) {
+    if (c.duplicado_auditoria === undefined) c.duplicado_auditoria = !!c.duplicado;
+    const s = SAN[c.chave];
+    const sanada = c.duplicado_auditoria && s && (s.qtd_auditorias == null || (c.qtd_auditorias ?? 0) <= s.qtd_auditorias);
+    c.duplicado = c.duplicado_auditoria && !sanada;
+    c.dup_sanada = sanada ? s : null;
+  }
+}
+async function duplicidade(c, sanar) {
+  const btn = $("xBtn"); if (btn) btn.disabled = true;
+  try {
+    const obs = ($("xObs")?.value || "").trim();
+    if (DEMO) {
+      if (sanar) SAN[c.chave] = {chave: c.chave, qtd_auditorias: c.qtd_auditorias, obs, sanado_por: sess.nome, em: new Date().toISOString()};
+      else delete SAN[c.chave];
+      window.DEMO_DADOS.hist.push({chave: c.chave, em: new Date().toISOString(), campo: "duplicidade", valor_antes: sanar ? "DUPLICADO" : "SANADA",
+        valor_depois: sanar ? "SANADA" : "DUPLICADO", motivo: sanar ? obs : "Marcação de duplicidade sanada desfeita", usuario_nome: sess.nome});
+    } else {
+      if (sanar) await api("rpc/popular_marcar_duplicidade_sanada", {metodo: "POST", corpo: {p_chave: c.chave, p_qtd: c.qtd_auditorias ?? null, p_obs: obs || null}});
+      else await api("rpc/popular_desfazer_duplicidade_sanada", {metodo: "POST", corpo: {p_chave: c.chave}});
+      SAN = await carregarSanadas();
+    }
+    aplicarSanadas(); render();
+    toast(sanar ? "Duplicidade marcada como sanada." : "Marcação desfeita: o lançamento volta a aparecer como duplicado.");
+    abrir(c.chave);
+  } catch (e) { if ($("xMsg")) $("xMsg").innerHTML = `<span class="erro">${esc(e.message)}</span>`; if (btn) btn.disabled = false; }
+}
+function formDup(c) {
+  const alvo = $("dDup"); if (!alvo) return;
+  if (!gestor() || (!c.duplicado && !c.dup_sanada)) { alvo.innerHTML = ""; return; }
+  if (SEM_SAN && !DEMO) {
+    alvo.innerHTML = `<div class="sec">Duplicidade</div><div class="box sub">Para marcar a duplicidade como sanada, aplique antes o arquivo popular_patch_duplicidade.sql no Supabase.</div>`;
+    return;
+  }
+  if (c.dup_sanada) {
+    const s = c.dup_sanada;
+    alvo.innerHTML = `<div class="sec">Duplicidade</div><div class="box" style="border-color:var(--ok)">✔ <b>Duplicidade sanada</b>${s.sanado_por ? ` por ${esc(s.sanado_por)}` : ""}${s.em ? ` em ${fdh(s.em)}` : ""}${s.obs ? ` · ${esc(s.obs)}` : ""}
+      <div style="margin-top:8px"><button id="xBtn">Desfazer</button> <span id="xMsg"></span></div></div>`;
+    $("xBtn").onclick = () => duplicidade(c, false);
+    return;
+  }
+  alvo.innerHTML = `<div class="sec">Duplicidade</div><form class="ed box" id="xForm" style="border-color:var(--warnb)">
+    <div class="sub" style="color:var(--tx)">Esta venda tem <b>${esc(c.qtd_auditorias)} lançamentos</b> na auditoria. Depois de excluir o lançamento excedente no RegularizaFarma, marque como sanada para tirar a marcação do painel.</div>
+    <label>Observação (opcional)<input id="xObs" maxlength="300" placeholder="Ex.: excluído o lançamento excedente no RegularizaFarma"></label>
+    <div class="lin" style="align-items:center"><button class="pri" type="submit" id="xBtn">✔ Marcar duplicidade como sanada</button><span id="xMsg"></span></div></form>`;
+  $("xForm").onsubmit = ev => { ev.preventDefault(); duplicidade(c, true); };
+}
+
+// ------------------------------------------------------------------ cancelamentos, devoluções e endereços
+// (se o SQL popular_patch_cancelamento_enderecos.sql ainda não foi aplicado, o painel segue igual a antes)
+async function carregarExtras() {
+  const tenta = async (fn, padrao) => { try { return {ok: true, v: await api("rpc/" + fn, {metodo: "POST", corpo: {}}) || padrao}; } catch (e) { return {ok: false, v: padrao}; } };
+  const nada = {ok: true, v: []};
+  const [ca, dv, en, vm, va] = await Promise.all([tenta("popular_cancelamentos_lista", []),
+    gestor() ? tenta("popular_devolucoes_lista", []) : nada, gestor() ? tenta("popular_enderecos_corrigidos_lista", []) : nada,
+    gestor() ? tenta("popular_vendedores_manuais_lista", []) : nada, gestor() ? tenta("popular_vendedores_ativos", []) : nada]);
+  SEM_CANC = !ca.ok; SEM_DEV = !dv.ok; SEM_END = !en.ok; SEM_VMAN = !vm.ok;
+  VMAN = Object.fromEntries(vm.v.map(x => [x.chave, x])); VEND_ATIVOS = va.v;
+  CANC = Object.fromEntries(ca.v.map(x => [x.chave, x])); DEV = dv.v; ENDC = Object.fromEntries(en.v.map(x => [x.chave, x]));
+}
+function aplicarExtras() {
+  const porVenda = {};
+  DEV.forEach(d => { (porVenda[`${d.filial_venda}:${d.cod_venda}`] = porVenda[`${d.filial_venda}:${d.cod_venda}`] || []).push(d); });
+  for (const c of D) {
+    if (c.status_base === undefined) c.status_base = c.status;
+    c.canc = CANC[c.chave] || null;
+    c.devol = porVenda[`${c.filial}:${c.codigo_venda}`] || null;
+    c.devol_pend = !!c.devol && !c.canc;
+    c.status = c.canc ? CANC_ST : c.status_base;
+    c.end_corr = ENDC[c.chave] || null;
+    // vendedor definido pelo gestor substitui o atendente identificado pela auditoria
+    if (c.vendedor_auditoria === undefined) { c.vendedor_auditoria = c.vendedor; c.cod_vendedor_auditoria = c.cod_vendedor; }
+    const vm = VMAN[c.chave];
+    c.vend_manual = vm || null;
+    c.vendedor = vm ? vm.vendedor : c.vendedor_auditoria;
+    c.cod_vendedor = vm ? vm.cod_vendedor : c.cod_vendedor_auditoria;
+  }
+}
+const textoDevol = c => (c.devol || []).map(d => `nota nº ${d.nota_numero ?? "?"} em ${fd(d.data_devolucao)} (${brl(d.valor_subsidiado)} subsidiado)`).join("; ");
+const valorPadraoCanc = c => c.devol && c.devol.length ? c.devol.reduce((s, d) => s + (+d.valor_subsidiado || 0), 0) : (+c.subsidiado || 0);
+const numBR = v => { const t = String(v ?? "").replace(/[^\d,.-]/g, ""); return t.includes(",") ? +t.replace(/\./g, "").replace(",", ".") : +t; };
+
+// campos do cancelamento (usados no formulário do gestor e no quadro da devolução)
+function camposCanc(p, valor) {
+  return `<div class="box canc-box" style="background:var(--card);display:grid;gap:8px">
+    <div><b>Cancelamento da venda</b> <span class="sub">(só o gestor)</span></div>
+    <div class="rad" role="radiogroup" aria-label="Desconto em folha">
+      <label><input type="radio" name="${p}Desc" value="com"> Com desconto em folha</label>
+      <label><input type="radio" name="${p}Desc" value="sem"> Sem desconto</label>
+      <label id="${p}LbVal" style="flex:0 1 230px">Valor a descontar <input id="${p}Val" inputmode="decimal" value="${esc(valor.toFixed(2).replace(".", ","))}" style="width:110px"></label>
+    </div>
+    <div class="sub">O valor vem com o subsidiado pelo programa${p === "v" ? " nos itens devolvidos" : ""}; pode ser ajustado. Entra na folha do mês em que você salvar.</div>
+    <label>Motivo do cancelamento <b style="color:var(--bad)">(obrigatório)</b><textarea id="${p}MotC" rows="2" maxlength="500"></textarea></label>
+  </div>`;
+}
+function ligarCampos(p) {
+  const atual = () => (document.querySelector(`input[name="${p}Desc"]:checked`) || {}).value;
+  document.querySelectorAll(`input[name="${p}Desc"]`).forEach(r => r.onchange = () => { $(p + "LbVal").style.opacity = atual() === "sem" ? .4 : 1; $(p + "Val").disabled = atual() === "sem"; });
+}
+function lerCampos(p) {
+  const msg = $(p + "Msg") || $("eMsg");
+  const sel = (document.querySelector(`input[name="${p}Desc"]:checked`) || {}).value;
+  const motivo = ($(p + "MotC").value || "").trim(), valor = numBR($(p + "Val").value);
+  const erro = !sel ? "Escolha com ou sem desconto." : motivo.length < 5 ? "Escreva o motivo do cancelamento." : sel === "com" && !(valor > 0) ? "Informe o valor a descontar." : "";
+  if (erro) { msg.innerHTML = `<span class="erro">${erro}</span>`; return null; }
+  return {desconto: sel === "com", valor: sel === "com" ? Math.round(valor * 100) / 100 : null, motivo};
+}
+async function recarregarDados() {
+  if (!DEMO) { const [linhas] = await Promise.all([apiTodas("rpc/popular_painel_usuario"), carregarExtras(), carregarSanadas().then(s => SAN = s)]); D = linhas; }
+  aplicarSanadas(); aplicarExtras(); render(); renderAba();
+}
+async function cancelar(c, d, devolucao) {
+  const btn = $("eBtn") || $("vBtn"), msg = $("eMsg") || $("vMsg");
+  if (btn) btn.disabled = true; if (msg) msg.textContent = "Salvando…";
+  const obs = `VENDA CANCELADA – ${d.desconto ? "com desconto em folha de " + brl(d.valor) : "sem desconto"}. Motivo: ${d.motivo}`;
+  try {
+    if (DEMO) {
+      CANC[c.chave] = {chave: c.chave, ...d, mes_folha: mesAtual(), devolucao, cancelado_por: sess.nome, em: new Date().toISOString()};
+      window.DEMO_DADOS.hist.push({chave: c.chave, em: new Date().toISOString(), campo: "cancelamento", valor_antes: null,
+        valor_depois: "VENDA CANCELADA · " + (d.desconto ? "COM DESCONTO " + brl(d.valor) : "SEM DESCONTO"), motivo: d.motivo, usuario_nome: sess.nome});
+      demoSalvar(c, {p_status: null, p_situacao: "VALIDADO", p_obs: obs, p_motivo: "Venda cancelada pelo gestor"});
+    } else {
+      await api("rpc/popular_cancelar_venda", {metodo: "POST", corpo: {p_chave: c.chave, p_desconto: d.desconto, p_valor: d.valor, p_motivo: d.motivo, p_devolucao: devolucao}});
+      // encerra a pendência pelo caminho de sempre: o app de metas deixa de contar e o colaborador vê o motivo
+      await api("rpc/popular_editar", {metodo: "POST", corpo: {p_chave: c.chave, p_status: null, p_situacao: "VALIDADO", p_obs: obs, p_motivo: "Venda cancelada pelo gestor"}});
+    }
+    await recarregarDados(); toast("Venda cancelada" + (d.desconto ? " com desconto em folha." : " sem desconto.")); abrir(c.chave);
+  } catch (e) { if (msg) msg.innerHTML = `<span class="erro">${esc(e.message)}</span>`; if (btn) btn.disabled = false; }
+}
+async function desfazerCancelamento(c) {
+  const btn = $("cBtn"); if (btn) btn.disabled = true;
+  try {
+    if (DEMO) {
+      delete CANC[c.chave];
+      window.DEMO_DADOS.hist.push({chave: c.chave, em: new Date().toISOString(), campo: "cancelamento", valor_antes: "VENDA CANCELADA", valor_depois: null, motivo: "Cancelamento desfeito", usuario_nome: sess.nome});
+      demoSalvar(c, {p_status: null, p_situacao: "PENDENTE", p_obs: "", p_motivo: "Cancelamento desfeito pelo gestor"});
+    } else {
+      await api("rpc/popular_desfazer_cancelamento", {metodo: "POST", corpo: {p_chave: c.chave}});
+      await api("rpc/popular_editar", {metodo: "POST", corpo: {p_chave: c.chave, p_status: null, p_situacao: "PENDENTE", p_obs: "", p_motivo: "Cancelamento desfeito pelo gestor"}});
+    }
+    await recarregarDados(); toast("Cancelamento desfeito."); abrir(c.chave);
+  } catch (e) { if ($("cMsg")) $("cMsg").innerHTML = `<span class="erro">${esc(e.message)}</span>`; if (btn) btn.disabled = false; }
+}
+function formCanc(c) {
+  const alvo = $("dCanc"); if (!alvo) return;
+  if (c.canc) {
+    const k = c.canc;
+    alvo.innerHTML = `<div class="sec">Cancelamento</div><div class="box canc-box">${esc(k.motivo)}
+      <div class="sub" style="margin-top:6px">${k.desconto ? `Desconto em folha: <b style="color:var(--tx)">${brl(k.valor)}</b> · ` : "Sem desconto · "}folha de ${nomeMes(k.mes_folha)}
+        · cancelado por ${esc(k.cancelado_por || "gestor")}${k.em ? " em " + fdh(k.em) : ""}${k.devolucao ? ` · devolução ${esc(k.devolucao)} no Automatiza` : ""}</div>
+      ${gestor() ? `<div style="margin-top:8px"><button id="cBtn">Desfazer cancelamento</button> <span id="cMsg"></span></div>` : ""}</div>`;
+    if (gestor()) $("cBtn").onclick = () => desfazerCancelamento(c);
+    return;
+  }
+  if (!(c.devol_pend && gestor())) { alvo.innerHTML = ""; return; }
+  alvo.innerHTML = `<div class="sec">Devolução no Automatiza</div>
+    <div class="box" style="border-color:var(--cn);margin-bottom:8px">🔎 O Automatiza tem <b>nota de devolução</b> para esta venda, mas o atendimento continua lançado no programa.
+      <ul class="hist">${c.devol.map(d => `<li>Devolução ${esc(d.cod_devolucao)} · nota nº <b>${esc(d.nota_numero ?? "?")}</b> em ${fdh(d.data_devolucao) || fd(d.data_devolucao)}
+        · ${brl(d.valor_devolucao)} (${brl(d.valor_subsidiado)} subsidiado)${(d.itens || []).length ? ` · ${(d.itens || []).length} item(ns)` : ""}</li>`).join("")}</ul>
+      <div class="sub">Estorne no RegularizaFarma e confirme abaixo se haverá desconto.</div></div>
+    <form class="ed" id="fDev">${camposCanc("v", valorPadraoCanc(c))}
+      <div class="lin" style="align-items:center"><button class="pri" type="submit" id="vBtn">Confirmar VENDA CANCELADA</button><span id="vMsg"></span></div></form>`;
+  ligarCampos("v");
+  $("fDev").onsubmit = ev => { ev.preventDefault(); const d = lerCampos("v"); if (d) cancelar(c, d, c.devol.map(x => `${x.filial}:${x.cod_devolucao}`).join(",")); };
+}
+
+// ------------------------------------------------------------------ vendedor manual (vendas no usuário genérico)
+function formVend(c) {
+  const alvo = $("dVend"); if (!alvo) return;
+  if (!gestor() || !(c.vendedor_generico || c.vend_manual)) { alvo.innerHTML = ""; return; }
+  if (SEM_VMAN && !DEMO) { alvo.innerHTML = `<div class="sec">Vendedor da venda</div><div class="box sub">Para identificar o vendedor manualmente, aplique antes o arquivo popular_patch_vendedor_manual.sql no Supabase.</div>`; return; }
+  const lista = VEND_ATIVOS.length ? VEND_ATIVOS
+    : [...new Map(D.filter(x => x.cod_vendedor_auditoria && !x.vendedor_generico).map(x => [x.cod_vendedor_auditoria, {codigo: x.cod_vendedor_auditoria, nome: x.vendedor_auditoria}])).values()].sort((a, b) => String(a.nome).localeCompare(b.nome));
+  const m = c.vend_manual;
+  alvo.innerHTML = `<div class="sec">Vendedor da venda</div>
+    <form class="ed box" id="fVend">
+      <div class="sub" style="color:var(--tx)">Venda feita no usuário <b>${esc(c.vendedor_venda || "genérico")}</b>.
+        Atendente pela auditoria: <b>${esc(c.cod_vendedor_auditoria ? c.vendedor_auditoria : "não identificado")}</b>.
+        ${m ? `<br>Definido manualmente: <b>${esc(m.vendedor)}</b> por ${esc(m.definido_por || "gestor")}${m.em ? " em " + fdh(m.em) : ""}${m.obs ? " · " + esc(m.obs) : ""}` : ""}</div>
+      <div class="lin">
+        <label>Vendedor que fez o atendimento<select id="vdSel" required><option value="">— escolha —</option>
+          ${lista.map(v => `<option value="${esc(v.codigo)}"${String(v.codigo) === String(c.cod_vendedor) && m ? " selected" : ""}>${esc(v.nome)} (${esc(v.codigo)})</option>`).join("")}</select></label>
+        <label>Observação (opcional)<input id="vdObs" maxlength="300" placeholder="Ex.: confirmado pela câmera / pelo cliente"></label>
+      </div>
+      <div class="lin" style="align-items:center"><button class="pri" type="submit" id="vdBtn">${m ? "Trocar vendedor" : "Definir vendedor"}</button>
+        ${m ? `<button type="button" id="vdDes">Voltar ao da auditoria</button>` : ""}<span id="vdMsg"></span></div>
+    </form>`;
+  $("fVend").onsubmit = ev => { ev.preventDefault(); const cod = $("vdSel").value;
+    if (!cod) { $("vdMsg").innerHTML = '<span class="erro">Escolha o vendedor.</span>'; return; }
+    definirVendedor(c, +cod, (lista.find(v => String(v.codigo) === cod) || {}).nome, $("vdObs").value.trim()); };
+  if (m) $("vdDes").onclick = () => definirVendedor(c, null);
+}
+async function definirVendedor(c, cod, nome, obs) {
+  const btn = $("vdBtn"); if (btn) btn.disabled = true; $("vdMsg").textContent = "Salvando…";
+  try {
+    if (DEMO) {
+      if (cod) VMAN[c.chave] = {chave: c.chave, cod_vendedor: cod, vendedor: nome, obs, definido_por: sess.nome, em: new Date().toISOString()};
+      else delete VMAN[c.chave];
+      window.DEMO_DADOS.hist.push({chave: c.chave, em: new Date().toISOString(), campo: "vendedor", valor_antes: cod ? null : c.vendedor,
+        valor_depois: cod ? `${nome} (${cod})` : null, motivo: cod ? obs : "Voltou ao atendente identificado pela auditoria", usuario_nome: sess.nome});
+    } else {
+      if (cod) await api("rpc/popular_definir_vendedor", {metodo: "POST", corpo: {p_chave: c.chave, p_cod_vendedor: cod, p_obs: obs || null}});
+      else await api("rpc/popular_desfazer_vendedor", {metodo: "POST", corpo: {p_chave: c.chave}});
+      await carregarExtras();
+    }
+    aplicarExtras(); render(); renderAba();
+    toast(cod ? `Vendedor definido: ${nome}.` : "Voltou ao atendente identificado pela auditoria."); abrir(c.chave);
+  } catch (e) { $("vdMsg").innerHTML = `<span class="erro">${esc(e.message)}</span>`; if (btn) btn.disabled = false; }
+}
+
+// ------------------------------------------------------------------ abas (só gestor)
+function mostrarAba(a) {
+  aba = a;
+  document.querySelectorAll("#abas button").forEach(b => b.classList.toggle("on", b.dataset.aba === a));
+  $("vAtend").hidden = a !== "atend"; $("vCanc").hidden = a !== "canc"; $("vEnd").hidden = a !== "end";
+  renderAba();
+}
+function renderAba() {
+  if (!sess) return;
+  const pendEnd = gestor() ? D.filter(c => ehEndereco(c) && !c.end_corr).length : 0;
+  $("nEnd").hidden = !pendEnd; $("nEnd").textContent = pendEnd;
+  if (aba === "canc") renderCanc(); else if (aba === "end") renderEnd();
+}
+function baixarCsv(nome, cab, linhas) {
+  const cel = v => { v = v == null ? "" : String(v); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const csv = "﻿" + [cab.join(";"), ...linhas.map(l => l.map(cel).join(";"))].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv;charset=utf-8"}));
+  a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+  if (DEMO) toast("Na prévia dentro do Claude o download é bloqueado; no painel publicado ele baixa o arquivo.");
+}
+function imprimirHtml(html) { $("impressao").innerHTML = html; try { window.print(); } catch (e) { toast("Não foi possível abrir a impressão aqui."); } }
+const opts = (lista, atual, todos) => `<option value="">${todos}</option>` + lista.map(v => `<option value="${esc(v[0])}"${v[0] === atual ? " selected" : ""}>${esc(v[1])}</option>`).join("");
+
+function renderCanc() {
+  const V = $("vCanc");
+  if (SEM_CANC && !DEMO) { V.innerHTML = `<div class="card sub">Para usar os cancelamentos, aplique antes o arquivo popular_patch_cancelamento_enderecos.sql no Supabase.</div>`; return; }
+  const todas = D.filter(c => c.canc);
+  const meses = [...new Set([mesAtual(), ...todas.map(c => String(c.canc.mes_folha).slice(0, 10))])].sort().reverse();
+  if (!fC.mes) fC.mes = mesAtual();
+  const R = todas.filter(c => (fC.mes === "__todos" || String(c.canc.mes_folha).slice(0, 10) === fC.mes)
+    && (!fC.desc || (fC.desc === "com") === !!c.canc.desconto) && (!fC.loja || lojaDe(c) === fC.loja) && (!fC.vend || (c.vendedor || "") === fC.vend))
+    .sort((a, b) => String(a.data).localeCompare(String(b.data)));
+  const com = R.filter(c => c.canc.desconto), total = com.reduce((s, c) => s + (+c.canc.valor || 0), 0);
+  const por = {};
+  com.forEach(c => { const k = c.vendedor || "(sem vendedor)"; const o = por[k] = por[k] || {lojas: new Set(), n: 0, v: 0}; o.lojas.add(lojaDe(c)); o.n++; o.v += +c.canc.valor || 0; });
+  const lojas = [...new Set(todas.map(lojaDe))].sort(), vends = [...new Set(todas.map(c => c.vendedor || ""))].filter(Boolean).sort();
+  V.innerHTML = `
+    <div class="bar">
+      <label class="campo">Mês da folha<select id="cMes">${meses.map(m => `<option value="${m}"${m === fC.mes ? " selected" : ""}>${nomeMes(m)}</option>`).join("")}<option value="__todos"${fC.mes === "__todos" ? " selected" : ""}>Todos os meses</option></select></label>
+      <label class="campo">Desconto<select id="cDesc">${opts([["com", "Com desconto"], ["sem", "Sem desconto"]], fC.desc, "Todos")}</select></label>
+      <label class="campo">Loja<select id="cLoja">${opts(lojas.map(l => [l, l]), fC.loja, "Todas")}</select></label>
+      <label class="campo">Colaborador<select id="cVend">${opts(vends.map(v => [v, v]), fC.vend, "Todos")}</select></label>
+      <div style="display:flex;gap:8px;align-self:flex-end"><button id="cExp">⬇ Exportar Excel</button><button id="cImp">🖨 Imprimir</button></div>
+    </div>
+    <div class="res">
+      <div class="box"><b>${R.length}</b><span class="sub">venda(s) cancelada(s)${fC.mes === "__todos" ? "" : " na folha de " + nomeMes(fC.mes)}</span></div>
+      <div class="box"><b>${com.length}</b><span class="sub">com desconto em folha</span></div>
+      <div class="box"><b>${brl(total)}</b><span class="sub">total a descontar</span></div>
+    </div>
+    <div class="card"><h2>Por colaborador (com desconto)</h2>
+      ${Object.keys(por).length ? `<div class="tw"><table><thead><tr><th>Colaborador</th><th>Loja</th><th>Cancelamentos</th><th>Valor a descontar</th></tr></thead><tbody>
+        ${Object.entries(por).sort((a, b) => b[1].v - a[1].v).map(([v, o]) => `<tr data-v="${esc(v)}"><td>${esc(v)}</td><td>${esc([...o.lojas].join(", "))}</td><td>${o.n}</td><td><b>${brl(o.v)}</b></td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="sub">Nenhum desconto neste filtro.</div>`}</div>
+    <div class="card"><h2>Vendas canceladas <span class="sub">(${R.length})</span></h2>
+      <div class="tw"><table><thead><tr><th>Data venda</th><th>Cupom</th><th>Cliente</th><th>Colaborador</th><th>Loja</th><th>Desconto</th><th>Valor</th><th>Motivo</th><th>Cancelado por / em</th></tr></thead><tbody>
+      ${R.map(c => `<tr data-c="${esc(c.chave)}"><td class="nw">${fd(c.data)}</td><td class="nw">${esc(c.coo)}</td><td>${esc(c.cliente)}</td><td>${esc(c.vendedor)}</td><td>${esc(lojaDe(c))}</td>
+        <td><span class="tag ${c.canc.desconto ? "t-com" : "t-sem"}">${c.canc.desconto ? "Com" : "Sem"}</span></td><td class="nw">${c.canc.desconto ? brl(c.canc.valor) : "—"}</td>
+        <td>${esc(c.canc.motivo)}</td><td class="nw">${esc(c.canc.cancelado_por || "")}${c.canc.em ? " · " + fd(String(c.canc.em).slice(0, 10)) : ""}</td></tr>`).join("")
+        || `<tr><td colspan="9" class="vazio">Nenhuma venda cancelada neste filtro.</td></tr>`}
+      </tbody></table></div></div>
+    <div class="sub">Para cancelar: abra o atendimento na aba Atendimentos e escolha o status VENDA CANCELADA. O mês da folha é o mês em que o gestor cancelou.</div>`;
+  const muda = (id, k) => $(id).onchange = () => { fC[k] = $(id).value; renderCanc(); };
+  muda("cMes", "mes"); muda("cDesc", "desc"); muda("cLoja", "loja"); muda("cVend", "vend");
+  V.querySelectorAll("tr[data-c]").forEach(tr => tr.onclick = () => abrir(tr.dataset.c));
+  V.querySelectorAll("tr[data-v]").forEach(tr => tr.onclick = () => { fC.vend = fC.vend === tr.dataset.v ? "" : tr.dataset.v; renderCanc(); });
+  $("cExp").onclick = () => baixarCsv(`cancelamentos_popular_${fC.mes === "__todos" ? "todos" : fC.mes.slice(0, 7)}.csv`,
+    ["Mês da folha", "Data venda", "Cupom", "Cliente", "CPF", "Colaborador", "Loja", "Desconto", "Valor a descontar", "Motivo", "Cancelado por", "Cancelado em"],
+    R.map(c => [nomeMes(c.canc.mes_folha), fd(c.data), c.coo, c.cliente, c.cpf ? `="${c.cpf}"` : "", c.vendedor, lojaDe(c), c.canc.desconto ? "Com desconto" : "Sem desconto",
+      c.canc.desconto ? String((+c.canc.valor || 0).toFixed(2)).replace(".", ",") : "", c.canc.motivo, c.canc.cancelado_por || "", fdh(c.canc.em)]));
+  $("cImp").onclick = () => imprimirHtml(`<h2>Farmanutri · Vendas Farmácia Popular canceladas</h2>
+    <div>${fC.mes === "__todos" ? "Todos os meses" : "Folha de " + nomeMes(fC.mes)} · ${R.length} cancelamento(s) · ${com.length} com desconto · total a descontar ${brl(total)} · impresso em ${new Date().toLocaleString("pt-BR")}</div>
+    ${Object.keys(por).length ? `<h2 style="margin-top:10px">Desconto por colaborador</h2><table><thead><tr><th>Colaborador</th><th>Cancelamentos</th><th>Valor</th><th>Assinatura</th></tr></thead><tbody>
+      ${Object.entries(por).sort((a, b) => a[0].localeCompare(b[0])).map(([v, o]) => `<tr><td>${esc(v)}</td><td>${o.n}</td><td>${brl(o.v)}</td><td style="width:35%"></td></tr>`).join("")}</tbody></table>` : ""}
+    <h2 style="margin-top:10px">Detalhe</h2><table><thead><tr><th>Data</th><th>Cupom</th><th>Cliente</th><th>Colaborador</th><th>Loja</th><th>Desconto</th><th>Valor</th><th>Motivo</th></tr></thead><tbody>
+    ${R.map(c => `<tr><td>${fd(c.data)}</td><td>${esc(c.coo)}</td><td>${esc(c.cliente)}</td><td>${esc(c.vendedor)}</td><td>${esc(lojaDe(c))}</td><td>${c.canc.desconto ? "Com" : "Sem"}</td><td>${c.canc.desconto ? brl(c.canc.valor) : "—"}</td><td>${esc(c.canc.motivo)}</td></tr>`).join("")}</tbody></table>`);
+}
+
+async function marcarEndereco(c, corrigir) {
+  try {
+    if (DEMO) {
+      if (corrigir) ENDC[c.chave] = {chave: c.chave, corrigido_por: sess.nome, em: new Date().toISOString()}; else delete ENDC[c.chave];
+      window.DEMO_DADOS.hist.push({chave: c.chave, em: new Date().toISOString(), campo: "endereco", valor_antes: corrigir ? "DIVERGENTE" : "CORRIGIDO",
+        valor_depois: corrigir ? "CORRIGIDO" : "DIVERGENTE", motivo: corrigir ? "" : "Marcação de endereço corrigido desfeita", usuario_nome: sess.nome});
+    } else {
+      await api(corrigir ? "rpc/popular_marcar_endereco_corrigido" : "rpc/popular_desfazer_endereco_corrigido", {metodo: "POST", corpo: {p_chave: c.chave}});
+      await carregarExtras();
+    }
+    aplicarExtras(); renderAba(); toast(corrigir ? "Endereço marcado como corrigido." : "Voltou para os pendentes.");
+  } catch (e) { toast("⚠ " + e.message); }
+}
+function renderEnd() {
+  const V = $("vEnd");
+  if (SEM_END && !DEMO) { V.innerHTML = `<div class="card sub">Para usar a lista de endereços, aplique antes o arquivo popular_patch_cancelamento_enderecos.sql no Supabase.</div>`; return; }
+  const todos = D.filter(ehEndereco);
+  const q = so(fE.q.trim()), qd = q.replace(/\D/g, "");
+  const base = todos.filter(c => (!fE.loja || lojaDe(c) === fE.loja) && (!q || so(c.cliente).includes(q) || String(c.coo ?? "").includes(q) || (qd.length >= 3 && String(c.cpf ?? "").includes(qd))));
+  const pend = base.filter(c => !c.end_corr), corr = base.filter(c => c.end_corr);
+  const R = (fE.ver === "corr" ? corr : pend).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  const lojas = [...new Set(todos.map(lojaDe))].sort();
+  const texto = c => [c.obs_ia, c.divergencia].filter(t => t && /endereco/.test(so(t))).join(" | ") || c.obs_ia || "";
+  V.innerHTML = `
+    <div class="sub" style="margin:6px 0">Atendimentos em que a auditoria apontou problema de endereço (receita × cupom fiscal). Corrija o endereço no cadastro do cliente no Automatiza, conforme a receita.</div>
+    <div class="kpis">
+      <button type="button" class="k${fE.ver === "pend" ? " on" : ""}" data-ver="pend" style="border-left-color:var(--bad);--sel:var(--bad)"><b>${pend.length}</b><span>Pendentes</span></button>
+      <button type="button" class="k${fE.ver === "corr" ? " on" : ""}" data-ver="corr" style="border-left-color:var(--ok);--sel:var(--ok)"><b>${corr.length}</b><span>Corrigidos</span></button>
+    </div>
+    <div class="bar">
+      <label class="campo">Loja<select id="eLoja">${opts(lojas.map(l => [l, l]), fE.loja, "Todas")}</select></label>
+      <label class="campo" style="flex:1;min-width:220px">Buscar cliente / CPF / cupom<input id="eQ" type="search" value="${esc(fE.q)}"></label>
+      <div style="display:flex;gap:8px;align-self:flex-end"><button id="enExp">⬇ Exportar Excel</button><button id="enImp">🖨 Imprimir lista</button></div>
+    </div>
+    <div class="tw"><table><thead><tr><th>Data</th><th>Cupom</th><th>Cliente / CPF</th><th>Loja</th><th>Vendedor</th><th>Apontado pela auditoria</th><th></th></tr></thead><tbody>
+    ${R.map(c => `<tr data-c="${esc(c.chave)}"><td class="nw">${fd(c.data)}</td><td class="nw">${esc(c.coo)}</td><td>${esc(c.cliente)}<br><span class="sub sel">${esc(c.cpf || "")}</span></td>
+      <td>${esc(lojaDe(c))}</td><td>${esc(c.vendedor || "")}</td><td>${esc(texto(c))}</td>
+      <td class="nw">${c.end_corr ? `<span class="sub">✔ ${esc(c.end_corr.corrigido_por || "")} · ${fd(String(c.end_corr.em || "").slice(0, 10))}</span><br><button data-des="${esc(c.chave)}">Desfazer</button>`
+        : `<button class="ok" data-cor="${esc(c.chave)}">✔ Corrigido</button>`}</td></tr>`).join("")
+      || `<tr><td colspan="7" class="vazio">${fE.ver === "corr" ? "Nenhum endereço marcado como corrigido." : "Nenhuma divergência de endereço pendente. 👏"}</td></tr>`}
+    </tbody></table></div>
+    <div class="sub" style="margin-top:8px">Por enquanto entram os atendimentos em que o texto da auditoria fala de endereço. Na próxima etapa, as auditorias novas trarão o endereço da receita e o do cupom lado a lado.</div>`;
+  V.querySelectorAll(".k[data-ver]").forEach(b => b.onclick = () => { fE.ver = b.dataset.ver; renderEnd(); });
+  $("eLoja").onchange = () => { fE.loja = $("eLoja").value; renderEnd(); };
+  $("eQ").oninput = () => { fE.q = $("eQ").value; clearTimeout(renderEnd.t); renderEnd.t = setTimeout(() => { renderEnd(); const i = $("eQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
+  V.querySelectorAll("button[data-cor]").forEach(b => b.onclick = ev => { ev.stopPropagation(); b.disabled = true; marcarEndereco(D.find(x => x.chave === b.dataset.cor), true); });
+  V.querySelectorAll("button[data-des]").forEach(b => b.onclick = ev => { ev.stopPropagation(); b.disabled = true; marcarEndereco(D.find(x => x.chave === b.dataset.des), false); });
+  V.querySelectorAll("tr[data-c]").forEach(tr => tr.onclick = () => abrir(tr.dataset.c));
+  $("enExp").onclick = () => baixarCsv(`enderecos_popular_${fE.ver === "corr" ? "corrigidos" : "pendentes"}_${new Date().toISOString().slice(0, 10)}.csv`,
+    ["Data", "Cupom", "Cliente", "CPF", "Loja", "Vendedor", "Apontado pela auditoria", "Situação", "Corrigido por", "Corrigido em"],
+    R.map(c => [fd(c.data), c.coo, c.cliente, c.cpf ? `="${c.cpf}"` : "", lojaDe(c), c.vendedor, texto(c), c.end_corr ? "Corrigido" : "Pendente", c.end_corr?.corrigido_por || "", c.end_corr ? fdh(c.end_corr.em) : ""]));
+  $("enImp").onclick = () => imprimirHtml(`<h2>Farmanutri · Endereços a corrigir (receita × cupom fiscal)</h2>
+    <div>${R.length} atendimento(s) ${fE.ver === "corr" ? "corrigidos" : "pendentes"}${fE.loja ? " · " + esc(fE.loja) : ""} · impresso em ${new Date().toLocaleString("pt-BR")}</div>
+    <table><thead><tr><th>Data</th><th>Cupom</th><th>Cliente</th><th>CPF</th><th>Loja</th><th>Apontado pela auditoria</th><th>Corrigido (✔)</th></tr></thead><tbody>
+    ${R.map(c => `<tr><td>${fd(c.data)}</td><td>${esc(c.coo)}</td><td>${esc(c.cliente)}</td><td>${esc(c.cpf || "")}</td><td>${esc(lojaDe(c))}</td><td>${esc(texto(c))}</td><td style="width:70px"></td></tr>`).join("")}</tbody></table>`);
 }
 
 // lista de lotes importados (todas as colunas que o banco liberar; se não, só número e data)
@@ -342,20 +739,21 @@ function base() {   // data + pesquisa + correções (os números dos cartões u
         || (qd.length >= 3 && (String(c.cpf ?? "").includes(qd) || String(c.autms ?? "").includes(qd)))));
 }
 const emRevisao = c => ehPendente(c) && (c.situacao === "REVISAO" || c.situacao === "CORRIGIDO");
-const FILTRO_KPI = {total: () => true, ok: c => c.status === "CORRETO", pend: ehPendente, dup: c => c.duplicado, rev: emRevisao};
+const FILTRO_KPI = {total: () => true, ok: c => c.status === "CORRETO", pend: ehPendente, dup: c => c.duplicado, rev: emRevisao, devol: c => !!c.devol_pend};
 
 function render() {
   const B = base();
   const K = [["total", "Total de cupons", B.length, "--ac"], ["ok", "Corretos", B.filter(FILTRO_KPI.ok).length, "--ok"],
              ["pend", "Pendentes", B.filter(ehPendente).length, "--bad"], ["dup", "Duplicados", B.filter(FILTRO_KPI.dup).length, "--warnb"]];
-  if (gestor()) K.push(["rev", "Aguardando aprovação do gestor", B.filter(emRevisao).length, "--rev"]);
-  $("kp").classList.toggle("g5", gestor());
+  if (gestor()) K.push(["rev", "Aguardando aprovação do gestor", B.filter(emRevisao).length, "--rev"],
+                       ["devol", "Devoluções no Automatiza", B.filter(FILTRO_KPI.devol).length, "--cn"]);
+  $("kp").classList.toggle("g6", gestor());
   $("kp").innerHTML = K.map(k => `<button type="button" class="k${kpi === k[0] ? " on" : ""}" data-k="${k[0]}" aria-pressed="${kpi === k[0]}"
       style="border-left-color:var(${k[3]});--sel:var(${k[3]})"><b>${k[2]}</b><span>${k[1]}</span></button>`).join("");
   document.querySelectorAll(".k").forEach(e => e.onclick = () => { kpi = e.dataset.k; mostrar = LIMITE; render(); });
 
   const L = B.filter(FILTRO_KPI[kpi]);
-  $("tTab").firstChild.textContent = {total: "Todos os atendimentos ", ok: "Atendimentos corretos ", pend: "Atendimentos pendentes ", dup: "Lançamentos duplicados ", rev: "Aguardando aprovação do gestor "}[kpi];
+  $("tTab").firstChild.textContent = {total: "Todos os atendimentos ", ok: "Atendimentos corretos ", pend: "Atendimentos pendentes ", dup: "Lançamentos duplicados ", rev: "Aguardando aprovação do gestor ", devol: "Devoluções no Automatiza a confirmar "}[kpi];
 
   if (gestor()) {
     const by = {};
@@ -380,10 +778,10 @@ function render() {
     return `<tr data-c="${esc(c.chave)}">
       <td class="nw">${esc(c.coo ?? "")}</td><td class="nw">${fd(c.data)}</td>
       <td class="nw ${dias >= DIAS_ESTORNO ? "d7" : dias >= DIAS_ESTORNO - 2 ? "d5" : ""}">${ehPendente(c) && dias != null ? dias : ""}</td>
-      <td>${esc(c.vendedor || "")}${c.vendedor_generico ? ` <span class="tag dup" title="Venda no usuário ${esc(c.vendedor_venda || "genérico")}">usuário genérico</span>` : ""}</td>
+      <td>${esc(c.vendedor || (c.vendedor_generico ? "— sem atendente —" : ""))}${c.vend_manual ? ' <span class="tag man" title="Vendedor identificado pelo gestor">definido pelo gestor</span>' : c.vendedor_generico ? ` <span class="tag dup" title="Venda no usuário ${esc(c.vendedor_venda || "genérico")}">usuário genérico</span>` : ""}</td>
       <td>${esc(c.cliente || "")}</td>
       <td class="nw sel">${esc(c.autms || "")}</td><td class="nw sel">${esc(tel(c.telefone))}</td>
-      <td><span class="tag ${CLS[c.status] || "s-NL"}">${esc(c.status)}</span>${c.status_manual ? ' <span class="tag man" title="Status ajustado pelo gestor">✎</span>' : ""}${c.duplicado ? ' <span class="tag dup">duplicado</span>' : ""}</td>
+      <td><span class="tag ${CLS[c.status] || "s-NL"}">${esc(rot(c.status))}</span>${c.canc ? ` <span class="tag ${c.canc.desconto ? "t-com" : "t-sem"}">${c.canc.desconto ? "com desconto" : "sem desconto"}</span>` : ""}${c.status_manual && !c.canc ? ' <span class="tag man" title="Status ajustado pelo gestor">✎</span>' : ""}${c.devol_pend ? ' <span class="tag s-CNA">devolução</span>' : ""}${c.duplicado ? ' <span class="tag dup">duplicado</span>' : ""}</td>
       <td>${c.situacao && c.situacao !== "PENDENTE" ? `<span class="tag c-${esc(c.situacao)}">${esc(NOME_SIT[c.situacao] || c.situacao)}</span>` : ""}</td>
       <td class="pend">${esc(p)}</td></tr>`;
   }).join("") || `<tr><td colspan="${H.length}" class="vazio">${kpi === "pend" ? "Nenhum atendimento pendente. 👏" : "Nada encontrado com esses filtros."}</td></tr>`;
@@ -395,6 +793,11 @@ function render() {
 // o gestor reavaliou: mudou o status ou deixou observação ao validar / manter pendente
 const avaliadoGestor = c => !!c.status_manual || ((c.situacao === "VALIDADO" || c.situacao === "PENDENTE") && !!String(c.obs_manual || "").trim());
 function pendencia(c) {
+  if (c.canc) return `Venda cancelada pelo gestor (${c.canc.desconto ? "com desconto de " + brl(c.canc.valor) : "sem desconto"}): ${c.canc.motivo}`;
+  const p0 = pendenciaBase(c);
+  return c.devol_pend ? `Devolução no Automatiza: ${textoDevol(c)} — confirmar o cancelamento${p0 ? " | " + p0 : ""}` : p0;
+}
+function pendenciaBase(c) {
   if (avaliadoGestor(c)) return "Avaliação do gestor: " + (String(c.obs_manual || "").trim() || "status alterado para " + c.status);
   const p = [];
   if (c.status === "NÃO LANÇADO") p.push("Atendimento não lançado no RegularizaFarma");
@@ -435,31 +838,39 @@ async function abrir(chave) {
   $("dTit").textContent = `Cupom ${c.coo} · ${fd(c.data)}`;
   const campo = (r, v) => `<div><span>${r}</span>${v === "" || v == null ? "—" : v}</div>`;
   $("dCorpo").innerHTML = `
-    <div style="margin-bottom:10px"><span class="tag ${CLS[c.status] || "s-NL"}">${esc(c.status)}</span>
+    <div style="margin-bottom:10px"><span class="tag ${CLS[c.status] || "s-NL"}">${esc(rot(c.status))}</span>
+      ${c.canc ? `<span class="tag ${c.canc.desconto ? "t-com" : "t-sem"}">${c.canc.desconto ? "Com desconto · " + brl(c.canc.valor) : "Sem desconto"}</span>` : ""}
+      ${c.devol_pend ? `<span class="tag s-CNA">DEVOLUÇÃO NO AUTOMATIZA</span>` : ""}
       ${c.situacao && c.situacao !== "PENDENTE" ? `<span class="tag c-${esc(c.situacao)}">${esc(NOME_SIT[c.situacao])}</span>` : ""}
       ${c.duplicado ? `<span class="tag dup">${c.qtd_auditorias} lançamentos na auditoria</span>` : ""}
       ${ehPendente(c) && c.dias_em_aberto != null ? `<span class="tag ${c.dias_em_aberto >= DIAS_ESTORNO ? "s-INCORRETO" : "s-NL"}">${c.dias_em_aberto} dia(s) de atraso</span>` : ""}</div>
-    ${avaliadoGestor(c) ? `<div class="box" style="margin-bottom:10px;border-color:var(--rev)"><b>Avaliação do gestor${c.alterado_por ? ` (${esc(c.alterado_por)})` : ""}:</b> ${esc(String(c.obs_manual || "").trim() || "status alterado para " + c.status)}</div>`
+    ${c.canc ? "" : avaliadoGestor(c) ? `<div class="box" style="margin-bottom:10px;border-color:var(--rev)"><b>Avaliação do gestor${c.alterado_por ? ` (${esc(c.alterado_por)})` : ""}:</b> ${esc(String(c.obs_manual || "").trim() || "status alterado para " + c.status)}</div>`
       : pendencia(c) ? `<div class="box" style="margin-bottom:10px"><b>Pendências apontadas pela auditoria:</b> ${esc(pendencia(c))}</div>` : ""}
     <div class="grid">
       ${campo("Cliente", esc(c.cliente))}${campo("CPF", esc(c.cpf))}
       ${campo("Autorização (AUTMS)", `<span class="sel">${esc(c.autms)}</span>`)}${campo("Telefone", `<span class="sel">${esc(tel(c.telefone))}</span>`)}
-      ${campo(c.vendedor_generico ? "Atendente (pela auditoria)" : "Vendedor (Automatiza)", esc(c.vendedor))}
+      ${campo(c.vend_manual ? "Vendedor (definido pelo gestor)" : c.vendedor_generico ? "Atendente (pela auditoria)" : "Vendedor (Automatiza)", esc(c.vendedor || "—"))}
       ${c.vendedor_generico ? campo("Usuário da venda", esc(c.vendedor_venda) + " (genérico)") : campo("Loja", esc(c.loja || ("Filial " + c.filial)))}
       ${campo("Data/hora da venda", esc(fdh(c.data_hora) || fd(c.data)))}${campo("Subsidiado pelo programa", c.subsidiado != null ? brl(c.subsidiado) : "")}
       ${campo("Confronto", esc(c.criterio || "sem auditoria"))}${campo("Lote da auditoria", c.lote ? `${c.lote}` : "")}
       ${campo("Receita", simnao(c.receita))}${campo("Doc. beneficiário", simnao(c.doc_benef))}${campo("Cupom vinculado", simnao(c.cupom_vinc))}
     </div>
+    <div id="dVend"></div>
+    <div id="dCanc"></div>
+    <div id="dDup"></div>
     <div id="dAcao"></div>
     <div class="sec">Itens da venda</div><div id="dItens" class="sub">Carregando…</div>
     <div class="sec">Histórico</div><div id="dHist" class="sub">Carregando…</div>`;
+  formVend(c);
+  formCanc(c);
+  formDup(c);
   formAcao(c);
   $("dlg").showModal();
   try {
     const det = DEMO ? demoDetalhe(c) : await api("rpc/popular_detalhe", {metodo: "POST", corpo: {p_chave: c.chave}});
     $("dItens").innerHTML = det.itens.length ? `<table><thead><tr><th>Produto</th><th>Qtde</th><th>Subsidiado</th></tr></thead><tbody>${det.itens.map(i =>
       `<tr><td>${esc(i.produto)}</td><td>${esc(i.qtde)}</td><td>${brl(i.subsidiado)}</td></tr>`).join("")}</tbody></table>` : "Sem itens.";
-    const NC = {status_manual: "Status", situacao: "Revisão", obs_manual: "Observação"};
+    const NC = {status_manual: "Status", situacao: "Revisão", obs_manual: "Observação", duplicidade: "Duplicidade", cancelamento: "Cancelamento", endereco: "Endereço", vendedor: "Vendedor"};
     $("dHist").innerHTML = det.hist.length ? `<ul class="hist">${det.hist.map(h => `<li><b>${fdh(h.em)}</b> · ${esc(h.usuario_nome || (h.usuario_codigo ? "cód. " + h.usuario_codigo : h.origem))}
       — ${esc(NC[h.campo] || h.campo)}: <i>${esc(NOME_SIT[h.valor_antes] || h.valor_antes || "vazio")}</i> → <b>${esc(NOME_SIT[h.valor_depois] || h.valor_depois || "vazio")}</b>${h.motivo ? ` · ${esc(h.motivo)}` : ""}</li>`).join("")}</ul>` : "Nenhuma alteração registrada.";
   } catch (e) { $("dItens").textContent = "⚠ " + e.message; $("dHist").textContent = ""; }
@@ -493,20 +904,27 @@ function formAcao(c) {
       salvar(c, {p_situacao: "REVISAO", p_obs: t}); };
     return;
   }
+  if (c.canc) { alvo.innerHTML = ""; return; }   // cancelada: o quadro de cancelamento cuida (desfazer)
   alvo.innerHTML = `<div class="sec">Ação do gestor</div>
     ${c.situacao === "REVISAO" || c.situacao === "CORRIGIDO" ? `<div class="box" style="margin-bottom:8px;border-color:var(--rev)"><b>Revisão solicitada</b>${c.obs_manual ? `: “${esc(c.obs_manual)}”` : ""}</div>` : ""}
     <form class="ed box" id="fEd">
       <div class="lin">
         <label>Status<select id="eSt"><option value="__">— manter —</option><option value="">Voltar ao status da auditoria</option>
-          <option>CORRETO</option><option>INCORRETO</option><option>VERIFICAR</option></select></label>
+          <option>CORRETO</option><option>INCORRETO</option><option>VERIFICAR</option>${SEM_CANC && !DEMO ? "" : '<option value="__CANC">VENDA CANCELADA</option>'}</select></label>
         <label>Revisão<select id="eSit"><option value="">— manter —</option><option value="VALIDADO">Validar (encerrar)</option><option value="PENDENTE">Reabrir / manter pendente</option></select></label>
       </div>
-      <label>${emRevisao(c) ? "Sua avaliação (o colaborador recebe este retorno)" : "Observação / avaliação do gestor (aparece para o colaborador)"}<textarea id="eObs" rows="2" maxlength="500">${emRevisao(c) ? "" : esc(c.obs_manual || "")}</textarea></label>
-      <label>Motivo (obrigatório para mudar o status)<input id="eMot" maxlength="300"></label>
+      <div id="cxCanc" hidden>${camposCanc("e", valorPadraoCanc(c))}</div>
+      <label id="lbObs">${emRevisao(c) ? "Sua avaliação (o colaborador recebe este retorno)" : "Observação / avaliação do gestor (aparece para o colaborador)"}<textarea id="eObs" rows="2" maxlength="500">${emRevisao(c) ? "" : esc(c.obs_manual || "")}</textarea></label>
+      <label id="lbMot">Motivo (obrigatório para mudar o status)<input id="eMot" maxlength="300"></label>
       <div class="lin" style="align-items:center"><button class="pri" type="submit" id="eBtn">Salvar</button><span id="eMsg"></span></div>
     </form>`;
+  ligarCampos("e");
+  $("eSt").onchange = () => { const cn = $("eSt").value === "__CANC";
+    $("cxCanc").hidden = !cn; $("lbObs").hidden = cn; $("lbMot").hidden = cn; $("eSit").disabled = cn;
+    $("eBtn").textContent = cn ? "Salvar cancelamento" : "Salvar"; };
   $("fEd").onsubmit = ev => {
     ev.preventDefault();
+    if ($("eSt").value === "__CANC") { const d = lerCampos("e"); if (d) cancelar(c, d, null); return; }
     const st = $("eSt").value, sit = $("eSit").value, obs = $("eObs").value.trim(), mot = $("eMot").value.trim();
     const rev = emRevisao(c);
     const obsMudou = obs !== (rev ? "" : (c.obs_manual || ""));
@@ -522,7 +940,8 @@ async function salvar(c, args) {
   if ($("eBtn")) $("eBtn").disabled = true; if ($("eMsg")) $("eMsg").textContent = "Salvando…";
   try {
     if (DEMO) demoSalvar(c, corpo); else await api("rpc/popular_editar", {metodo: "POST", corpo});
-    if (!DEMO) { const linhas = await apiTodas("rpc/popular_painel_usuario"); D = linhas; }
+    if (!DEMO) { const [linhas] = await Promise.all([apiTodas("rpc/popular_painel_usuario"), carregarExtras()]); D = linhas; aplicarSanadas(); }
+    aplicarExtras(); renderAba();
     render(); toast(corpo.p_situacao === "REVISAO" ? "Pedido de revisão enviado ao gestor." : "Alteração salva.");
     abrir(c.chave);
   } catch (e) { if ($("eMsg")) $("eMsg").innerHTML = `<span class="erro">${esc(e.message)}</span>`; if ($("eBtn")) $("eBtn").disabled = false; }
@@ -535,6 +954,7 @@ function demoSalvar(c, a) {
   if (a.p_situacao) { reg("situacao", c.situacao, a.p_situacao); c.situacao = a.p_situacao; }
   if (a.p_obs !== null) { const n = a.p_obs || null; reg("obs_manual", c.obs_manual, n); c.obs_manual = n; }
   c.status = c.cancelada ? "VENDA CANCELADA" : c.status_manual || c.status_ia || "NÃO LANÇADO";
+  c.status_base = c.status;
   if (c.status === "CORRETO") c.situacao = null; else if (!c.situacao) c.situacao = "PENDENTE";
 }
 
@@ -570,7 +990,7 @@ $("exp").onclick = () => {
   const cols = [["coo", "Cupom"], ["data", "Data"], ["dias_em_aberto", "Dias"], ["vendedor", "Vendedor"], ["cliente", "Cliente"], ["cpf", "CPF"],
     ["autms", "AUTMS"], ["telefone", "Telefone"], ["status", "Situação"], ["situacao", "Revisão"], ["pend", "Pendências"]];
   const cel = v => { v = v == null ? "" : String(v); return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
-  const fmt = (c, k) => k === "pend" ? pendencia(c) : k === "data" ? fd(c.data) : k === "situacao" ? (NOME_SIT[c.situacao] || "")
+  const fmt = (c, k) => k === "pend" ? pendencia(c) : k === "data" ? fd(c.data) : k === "status" ? rot(c.status) : k === "situacao" ? (NOME_SIT[c.situacao] || "")
     : k === "autms" || k === "cpf" ? (c[k] ? `="${c[k]}"` : "") : c[k];
   const csv = "﻿" + [cols.map(c => c[1]).join(";"), ...L.map(c => cols.map(([k]) => cel(fmt(c, k))).join(";"))].join("\r\n");
   const a = document.createElement("a");
@@ -587,7 +1007,7 @@ $("imp").onclick = () => {
     <div class="aviso">A partir do ${DIAS_ESTORNO}º dia de atraso a venda será estornada e descontada em vale.</div>
     <table><thead><tr><th>Dias</th><th>Data</th><th>Cupom</th><th>Vendedor</th><th>Cliente</th><th>AUTMS</th><th>Telefone</th><th>Situação</th><th>Pendência</th></tr></thead>
     <tbody>${L.map(c => `<tr><td>${c.dias_em_aberto ?? ""}</td><td>${fd(c.data)}</td><td>${esc(c.coo)}</td><td>${esc(c.vendedor)}</td><td>${esc(c.cliente)}</td>
-      <td>${esc(c.autms)}</td><td>${esc(tel(c.telefone))}</td><td>${esc(c.status)}${c.situacao === "REVISAO" ? " (revisão solicitada)" : ""}</td><td>${esc(pendencia(c))}</td></tr>`).join("")}</tbody></table>`;
+      <td>${esc(c.autms)}</td><td>${esc(tel(c.telefone))}</td><td>${esc(rot(c.status))}${c.situacao === "REVISAO" ? " (revisão solicitada)" : ""}</td><td>${esc(pendencia(c))}</td></tr>`).join("")}</tbody></table>`;
   try { window.print(); } catch (e) { toast("Não foi possível abrir a impressão aqui."); }
 };
 
@@ -596,6 +1016,7 @@ $("imp").onclick = () => {
 $("fl").onchange = () => { fLote = $("fl").value; mostrar = LIMITE; render(); };
 $("fq").oninput = () => { mostrar = LIMITE; render(); };
 $("dFechar").onclick = () => $("dlg").close();
+document.querySelectorAll("#abas button").forEach(b => b.onclick = () => mostrarAba(b.dataset.aba));
 
 ["demoTag1", "demoTag2"].forEach(i => { if (DEMO) $(i).innerHTML = '<span class="demo">DEMONSTRAÇÃO</span>'; });
 $("lDemo").hidden = !DEMO;
