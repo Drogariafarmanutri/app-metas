@@ -31,6 +31,52 @@ export async function enviarTextoWa(db: any, waToken: string, conversaId: string
   return true;
 }
 
+// Pix com botão nativo "Copy Pix code" (mensagem "order_details" da Payments API Brasil da Meta — o mesmo recurso que
+// Pague Menos/Extrafarma usam): o cliente toca um botão e o código já vai para a área de transferência, sem precisar
+// tocar e segurar a mensagem. Precisa de PIX_MERCHANT_NAME e SICOOB_CHAVE_PIX_TIPO configurados (secrets do Supabase,
+// junto dos outros SICOOB_*); sem isso, ou se a Meta recusar (ex.: recurso ainda não habilitado nesta conta), volta
+// "false" e quem chamou cai no Pix de sempre (duas mensagens de texto, com "toque e segure" para copiar).
+export async function enviarPixBotao(db: any, waToken: string, conversaId: string, p: { pedido: number; total: number; copia: string; ate: string }, vendedorId: string | null = null): Promise<boolean> {
+  const merchantName = Deno.env.get("PIX_MERCHANT_NAME");
+  const tipoChave = Deno.env.get("SICOOB_CHAVE_PIX_TIPO");
+  const chave = Deno.env.get("SICOOB_CHAVE_PIX");
+  if (!merchantName || !tipoChave || !chave || !waToken) return false;
+  const { data: conv } = await db.from("wa_conversas").select("id,numero_id,ultima_msg_cliente_em,wa_contatos(telefone)").eq("id", conversaId).maybeSingle();
+  const tel = conv?.wa_contatos?.telefone as string | undefined;
+  if (!conv || !tel) return false;
+  if (!conv.ultima_msg_cliente_em || Date.now() - Date.parse(conv.ultima_msg_cliente_em) > JANELA_MS) return false;
+  const texto = TEXTOS_PIX.cobrancaBotao({ pedido: p.pedido, total: p.total, ate: p.ate });
+  const corpo = {
+    messaging_product: "whatsapp", to: numeroParaEnvio(tel), type: "interactive",
+    interactive: {
+      type: "order_details",
+      body: { text: texto },
+      action: {
+        name: "review_and_pay",
+        parameters: {
+          reference_id: `pedido-${p.pedido}`.slice(0, 60),
+          type: "digital-goods",
+          payment_type: "br",
+          currency: "BRL",
+          total_amount: { value: Math.round(p.total * 100), offset: 100 },
+          payment_settings: [{ type: "pix_dynamic_code", pix_dynamic_code: { code: p.copia, merchant_name: merchantName, key: chave, key_type: tipoChave } }],
+        },
+      },
+    },
+  };
+  let r: Response;
+  try { r = await fetch(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, { method: "POST", signal: AbortSignal.timeout(15000), headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) }); }
+  catch (e) { console.error("pix: order_details falhou (rede)", String((e as Error)?.message ?? e)); return false; }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("pix: order_details recusado pela Meta, caindo pro Pix de texto", r.status, JSON.stringify(j).slice(0, 300)); return false; }
+  await db.from("wa_mensagens").insert({
+    conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: vendedorId ? "vendedor" : "bot",
+    ...(vendedorId ? { vendedor_id: vendedorId } : {}), tipo: "interactive", texto, status_envio: "sent",
+  });
+  await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversaId);
+  return true;
+}
+
 const COLUNAS = "id,conversa_id,status,pix_txid,pix_status,pix_valor,pix_expira_em,pix_cobrado_por,pix_aviso_expirando_em";
 
 /** Pago: o pedido é liberado ao Automatiza (como o botão "Enviar") e o cupom reservado vira usado. */

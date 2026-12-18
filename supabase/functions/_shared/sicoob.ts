@@ -1,5 +1,8 @@
 // Cliente da API Pix do Sicoob (cobrança imediata). Toda chamada usa o certificado do cliente (mTLS).
 // Segredos (cadastrados pelo dono no Supabase): SICOOB_CLIENT_ID, SICOOB_CERT_PEM, SICOOB_KEY_PEM, SICOOB_TOKEN_URL, SICOOB_CHAVE_PIX.
+// Opcionais, só para o botão nativo "Copy Pix code" (ver pixpedido.ts/enviarPixBotao): PIX_MERCHANT_NAME (nome do titular da chave)
+// e SICOOB_CHAVE_PIX_TIPO (CPF, CNPJ, EMAIL, PHONE ou EVP, conforme o tipo da SICOOB_CHAVE_PIX). Sem os dois, o Pix continua
+// sendo enviado do jeito de sempre (texto com "toque e segure" para copiar).
 // NUNCA registra nem devolve token, certificado, chave ou client id.
 import { lerCobranca, valorPix, type SituacaoCobranca } from "./pix.ts";
 
