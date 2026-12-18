@@ -46,3 +46,13 @@ O usuário do MySQL precisa de leitura nas tabelas `venda` e `itens_venda_mercad
 3. Agende a cada 30 minutos:
    `schtasks /Create /TN "HabituaisWhatsApp" /SC MINUTE /MO 30 /TR "cmd /c cd /d \"C:\Robo WhatsFarmanutri\" && python sincronizar_habituais.py" /RU SYSTEM`
 Resultado em `sincronizar_habituais.log`.
+
+## Bairros de Montes Claros (sincronizar_bairros.py)
+Copia a lista de bairros ativos cadastrados no Automatiza (nome + taxa de entrega) pro Supabase, pra o formulário de
+pedido do WhatsApp sugerir o bairro certinho (mesma grafia) em vez do cliente digitar errado. A lista muda pouco, não
+precisa rodar com frequência. Só LÊ o MySQL (tabela `bairro`); usa o mesmo `config.ini`.
+1. Copie `sincronizar_bairros.py` para a mesma pasta do robô de produtos.
+2. Teste: `python sincronizar_bairros.py` — deve terminar com "ok: N bairros enviados".
+3. Agende a cada 6 horas:
+   `schtasks /Create /TN "BairrosWhatsApp" /SC HOURLY /MO 6 /TR "python C:\Robos\produtos\sincronizar_bairros.py" /RU SYSTEM`
+Resultado em `sincronizar_bairros.log`.
