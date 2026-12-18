@@ -699,18 +699,33 @@ async function enviarFormulario(conversaId: number, numeroId: string, telefone: 
   return true;
 }
 // Lê as respostas do formulário (response_json). Devolve null se faltar o essencial (entrega/retirada e pagamento válidos).
-export function lerFormulario(bruto: unknown): { entrega: boolean; pagamento: Pagamento; troco: number | null; rua: string | null; numero: string | null; bairro: string | null; cep: string | null; complemento: string | null; referencia: string | null; texto: string } | null {
+// bairro vem do Dropdown dinâmico (bairro_opcoes, vindo do wa-flow-endereco): o "id" escolhido é o código do bairro no
+// Automatiza (wa_bairros.codigo), não o nome — por isso pedidoBairroNome() resolve o nome certinho (ou usa
+// bairro_manual, pra quem não achou o bairro na lista e digitou à mão).
+export function lerFormulario(bruto: unknown): { entrega: boolean; pagamento: Pagamento; troco: number | null; rua: string | null; numero: string | null; bairroCodigoOuTexto: string | null; bairroManual: string | null; cep: string | null; complemento: string | null; referencia: string | null } | null {
   let j: any; try { j = typeof bruto === "string" ? JSON.parse(bruto) : bruto; } catch { return null; }
   if (!j || typeof j !== "object") return null;
   const limpa = (v: unknown, n: number) => { const x = String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n); return x || null; };
   const tipo = String(j.tipo ?? "").toLowerCase(), pag = String(j.pagamento ?? "").toUpperCase();
   if (tipo !== "entrega" && tipo !== "retirada") return null;
   if (pag !== "PIX" && pag !== "CARTAO" && pag !== "DINHEIRO") return null;
-  const rua = limpa(j.rua, 120), numero = limpa(j.numero, 20), bairro = limpa(j.bairro, 80), complemento = limpa(j.complemento, 80), referencia = limpa(j.referencia, 120);
+  const rua = limpa(j.rua, 120), numero = limpa(j.numero, 20), bairroCodigoOuTexto = limpa(j.bairro, 80), bairroManual = limpa(j.bairro_manual, 80),
+    complemento = limpa(j.complemento, 80), referencia = limpa(j.referencia, 120);
   const cepD = String(j.cep ?? "").replace(/\D/g, ""), cep = cepD.length === 8 ? cepD : null;
   const troco = pag === "DINHEIRO" && j.troco ? valorDoTexto(String(j.troco)) : null;
-  const texto = [rua && numero ? `${rua}, ${numero}` : rua ?? numero, bairro, complemento, referencia ? `ref.: ${referencia}` : null, cep ? `CEP ${cep}` : null].filter(Boolean).join(" - ");
-  return { entrega: tipo === "entrega", pagamento: pag as Pagamento, troco, rua, numero, bairro, cep, complemento, referencia, texto };
+  return { entrega: tipo === "entrega", pagamento: pag as Pagamento, troco, rua, numero, bairroCodigoOuTexto, bairroManual, cep, complemento, referencia };
+}
+// Resolve o bairro escolhido no Dropdown (código do wa_bairros) para o nome certinho; sem escolha, usa o que a
+// pessoa digitou à mão (bairro_manual) — pode ser null se não preencheu nenhum dos dois.
+async function pedidoBairroNome(codigoOuTexto: string | null, manual: string | null): Promise<string | null> {
+  if (codigoOuTexto && /^\d+$/.test(codigoOuTexto)) {
+    const { data } = await db.from("wa_bairros").select("nome").eq("codigo", Number(codigoOuTexto)).maybeSingle();
+    if (data?.nome) return data.nome;
+  }
+  return codigoOuTexto || manual || null;
+}
+function textoEndereco(rua: string | null, numero: string | null, bairro: string | null, complemento: string | null, referencia: string | null, cep: string | null): string {
+  return [rua && numero ? `${rua}, ${numero}` : rua ?? numero, bairro, complemento, referencia ? `ref.: ${referencia}` : null, cep ? `CEP ${cep}` : null].filter(Boolean).join(" - ");
 }
 
 // Cliente em atendimento (fila ou com vendedor) tocou em "Quero este"/lista de produtos: o item entra no pedido em revisão do atendente
@@ -1038,9 +1053,11 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     if (conversa.etapa !== "pedido" || !ctx.pedido || !(ctx.carrinho ?? []).length) return;
     const f = lerFormulario(m.interactive.nfm_reply.response_json);
     if (!f) { await salvarPedido({ passo: "tipo" }); await perguntarTipo(); return; }
-    if (f.entrega && (!f.rua || !f.numero || !f.bairro)) { await salvarPedido({ passo: "endereco", entrega: true }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_endereco); return; }
+    const bairro = f.entrega ? await pedidoBairroNome(f.bairroCodigoOuTexto, f.bairroManual) : null;
+    if (f.entrega && (!f.rua || !f.numero || !bairro)) { await salvarPedido({ passo: "endereco", entrega: true }); await enviarTexto(conversa.id, numeroId, telefone, textos.pedido_endereco); return; }
+    const texto = textoEndereco(f.rua, f.numero, bairro, f.complemento, f.referencia, f.cep);
     const base: PedidoRascunho = { passo: "pagto", entrega: f.entrega, pagamento: f.pagamento };
-    if (f.entrega) { base.endereco = f.texto; base.usou = true; base.anterior = { texto: f.texto, rua: f.rua, numero: f.numero, bairro: f.bairro, cep: f.cep, complemento: f.complemento, referencia: f.referencia, cpf: null, nome: null }; }
+    if (f.entrega) { base.endereco = texto; base.usou = true; base.anterior = { texto, rua: f.rua, numero: f.numero, bairro, cep: f.cep, complemento: f.complemento, referencia: f.referencia, cpf: null, nome: null }; }
     if (f.pagamento === "DINHEIRO" && f.troco != null) {
       const total = totalCarrinho(ctx.carrinho ?? []);
       if (f.troco < total) { await salvarPedido({ ...base, passo: "troco" }); await enviarTexto(conversa.id, numeroId, telefone, preencher(textos.pedido_troco_baixo, { total: brl(total) })); return; }

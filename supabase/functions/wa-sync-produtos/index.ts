@@ -1,5 +1,7 @@
 // Recebe o catálogo do Automatiza enviado pelo robô (robos/produtos/sincronizar_produtos.py).
 // Segredo: SYNC_TOKEN (o mesmo configurado no robô, enviado no cabeçalho x-sync-token).
+// Bairros (robos/produtos/sincronizar_bairros.py): { rodada, bairros: [{codigo,nome,taxa_entrega}] } grava em wa_bairros
+//   (lista usada pelo formulário de pedido pra sugerir bairro + CEP — ver supabase/functions/wa-flow-endereco).
 // Fotos: { hashes: true, apos } (lista o que já está guardado)  ou  { fotos: [{ product_id, hash, jpg }] } (grava até 20).
 // TV: { tv_alerta: true } lista a fila de atendimento (só leitura).
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
@@ -176,6 +178,23 @@ Deno.serve(async (req: Request) => {
     }
     return resp(200, { ok: true, gravadas });
   }
+  // Bairros do Automatiza (robos/produtos/sincronizar_bairros.py): { rodada, bairros: [{codigo,nome,taxa_entrega}] }.
+  // Lista pequena (~500): chega inteira numa chamada só; grava e já apaga os que saíram do Automatiza.
+  if (Array.isArray(corpo.bairros)) {
+    const rodadaB = String(corpo.rodada ?? "");
+    if (isNaN(Date.parse(rodadaB))) return resp(400, { erro: "rodada" });
+    const linhas = corpo.bairros.slice(0, 5000).map((b: any) => ({
+      codigo: Number(b.codigo), nome: String(b.nome ?? "").slice(0, 100),
+      taxa_entrega: num(b.taxa_entrega) ?? 0, atualizado_em: rodadaB,
+    })).filter((l: any) => Number.isFinite(l.codigo) && l.nome);
+    if (!linhas.length) return resp(400, { erro: "bairros" });
+    const { error } = await db.from("wa_bairros").upsert(linhas, { onConflict: "codigo" });
+    if (error) { console.error("upsert bairros", error.message); return resp(500, { erro: "upsert" }); }
+    const { error: errDel, count: apagados } = await db.from("wa_bairros").delete({ count: "exact" }).lt("atualizado_em", rodadaB);
+    if (errDel) console.error("apagar bairros", errDel.message);
+    return resp(200, { ok: true, gravados: linhas.length, apagados: apagados ?? 0 });
+  }
+
   const rodada = String(corpo.rodada ?? "");
   if (isNaN(Date.parse(rodada))) return resp(400, { erro: "rodada" });
 
