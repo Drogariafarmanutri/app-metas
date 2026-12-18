@@ -540,6 +540,7 @@ function desenhar() {
         <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
       ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></div>`).join("")}</div>` : ""}
       <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
+        <button type="button" id="b-posvenda-ir">📋 Pós-venda</button>
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
         <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
         <button type="button" id="b-sair">Sair</button></div></div>
@@ -560,9 +561,22 @@ function desenhar() {
   if (foco === "q-prod") { const qp = document.getElementById("q-prod"); if (qp) { qp.focus(); qp.setSelectionRange(qp.value.length, qp.value.length); } }
   if (t) { t.value = S.rascunhos[S.aberta] || ""; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; if (foco === "texto") { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
 }
+function resumoRecente(n = 10) {
+  return (S.msgs || []).filter((m) => m.origem === "cliente" || m.origem === "vendedor").slice(-n)
+    .map((m) => `${m.origem === "cliente" ? "Cliente" : "Você"}: ${(m.texto || (m.tipo && m.tipo !== "texto" ? `[${m.tipo}]` : "")).slice(0, 300)}`).join("\n");
+}
 function dialogoHTML() {
   const d = S.dialogo, c = atual();
   if (!d || !c) return "";
+  if (d.tipo === "posvenda") {
+    const falta = !d.produto.trim();
+    return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Registrar pós-venda">
+      <h2>Registrar pós-venda</h2>
+      <p class="dica">${esc(nomeDe(c))} (${esc(fone(c.wa_contatos?.telefone))}) entra na lista de Pós-venda para você ligar em 3 dias e perguntar se o produto resolveu.</p>
+      <label>Produto indicado<input id="d-produto" type="text" maxlength="200" value="${esc(d.produto)}" placeholder="Ex: Losartana 50mg"></label>
+      <label>Resumo da conversa (pode editar)<textarea id="d-resumo" rows="4" maxlength="2000">${esc(d.resumo)}</textarea></label>
+      <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${falta ? "disabled" : ""}>Salvar</button></div></div></div>`;
+  }
   if (d.tipo === "transferir") {
     const alvos = S.equipe.filter((a) => a.user_id !== c.vendedor_id);
     return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Encaminhar conversa">
@@ -601,7 +615,7 @@ function painelHTML() {
   let botoes = "";
   if (c.status === "fila") botoes = `<button class="primario" id="b-assumir">Assumir</button>`;
   else if (c.status === "bot") botoes = `<button class="primario" id="b-assumir-robo">Assumir do robô</button>`;
-  else if (dono) botoes = `<button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
+  else if (dono) botoes = `<button class="sec" id="b-posvenda" title="Guardar este cliente para ligar de novo em alguns dias e ver se o produto resolveu">📋 Pós-venda</button><button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
   if (S.gerente && !dono && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="sec" id="b-transferir">Redirecionar</button>` + (c.status === "atendendo" ? `<button class="perigo" id="b-cancelar">Cancelar conversa</button>` : "");
   if (S.gerente && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="perigo" id="b-bloquear" title="O robô passa a ignorar este número (concorrente, spam...)">🚫 Bloquear número</button>`;
   const aberta = janelaAberta(c);
@@ -919,6 +933,7 @@ raiz.addEventListener("click", async (ev) => {
     case "b-voltar": S.aberta = null; return desenhar();
     case "b-sair": await sb.auth.signOut(); S.eu = null; return telaLogin();
     case "b-config": location.href = "config/"; return;
+    case "b-posvenda-ir": location.href = "posvenda/"; return;
     case "b-som": S.som = !S.som; try { localStorage.setItem("wa_som", S.som ? "1" : "0"); } catch {} if (S.som) bip(); return desenhar();
     case "b-assumir-robo":
       if (!confirm("O cliente ainda está com o robô. Assumir esta conversa agora?")) return;
@@ -936,12 +951,25 @@ raiz.addEventListener("click", async (ev) => {
       S.ocupado = false;
       return atualizar(true);
     }
+    case "b-posvenda": S.dialogo = { tipo: "posvenda", produto: "", resumo: resumoRecente() }; return desenhar();
     case "b-transferir": S.dialogo = { tipo: "transferir", para: "", obs: "" }; return desenhar();
     case "b-cancelar": S.dialogo = { tipo: "cancelar", motivo: "", obs: "" }; return desenhar();
     case "b-dlg-fechar": S.dialogo = null; return desenhar();
     case "b-dlg-ok": {
       const d = S.dialogo, c = atual();
       if (!d || !c) return;
+      if (d.tipo === "posvenda") {
+        if (!d.produto.trim()) return;
+        const hoje = new Date(), d3 = new Date(hoje); d3.setDate(d3.getDate() + 3);
+        const { error } = await sb.from("wa_posvenda").insert({
+          conversa_id: c.id, telefone: c.wa_contatos?.telefone, nome: c.wa_contatos?.nome,
+          produto: d.produto.trim(), resumo_conversa: d.resumo.trim() || null, vendedor_id: S.eu,
+          d3_data: d3.toISOString().slice(0, 10),
+        });
+        if (error) { toast("Não consegui salvar. Tente de novo."); return; }
+        S.dialogo = null; toast("Cliente adicionado ao Pós-venda. Lembrete de ligar em 3 dias.");
+        return desenhar();
+      }
       if (d.tipo === "transferir") {
         if (!d.para) return;
         const nome = nomeAtendente(d.para), eraMinha = minhas(c);
@@ -1090,6 +1118,8 @@ raiz.addEventListener("change", (ev) => {
 raiz.addEventListener("toggle", (ev) => { const d = ev.target; if (d?.dataset?.ped) S.pedAberto[d.dataset.ped] = d.open; }, true);
 raiz.addEventListener("input", (ev) => {
   if (S.dialogo && ev.target.id === "d-obs") { S.dialogo.obs = ev.target.value; if (S.dialogo.tipo === "cancelar") { const b = document.getElementById("b-dlg-ok"), m = S.motivos.find((x) => x.nome === S.dialogo.motivo); if (b) b.disabled = !m || (m.requer_obs && S.dialogo.obs.trim().length < 3); } return; }
+  if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-produto") { S.dialogo.produto = ev.target.value; const b = document.getElementById("b-dlg-ok"); if (b) b.disabled = !ev.target.value.trim(); return; }
+  if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-resumo") { S.dialogo.resumo = ev.target.value; return; }
   if (editarPedido(ev)) return;
   if (ev.target.id === "q-prod") { S.prod.q = ev.target.value; return buscarProduto(); }
   if (ev.target.id === "texto") { const e = ev.target; e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight, 140) + "px"; S.rascunhos[S.aberta] = e.value; }
