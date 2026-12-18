@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Pós-venda · Farmanutri</title>
+<meta name="theme-color" content="#0E70AA">
+<link rel="icon" href="../../icones/icone-192.png">
+<style>
+:root{--azul:#1978BC;--azul-escuro:#0E70AA;--gelo:#EAF3FD;--verde:#32753D;--amarelo:#FEDF34;--vermelho:#C62828;--laranja:#B54708;--tinta:#141414;--cinza:#4A5560;--borda:#D5E3F1;--campo:#8A99A8}
+*{box-sizing:border-box;margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);background:#F4F8FC;font-size:15px;line-height:1.4}
+button,input,textarea,select{font:inherit}
+.topo{background:var(--azul-escuro);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;z-index:5}
+.topo h1{font-size:18px}
+.topo button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+.abas{display:flex;gap:4px;background:#fff;border-bottom:1px solid var(--borda);padding:0 8px;overflow-x:auto;position:sticky;top:46px;z-index:4}
+.abas button{background:#fff;border:0;border-bottom:3px solid transparent;padding:12px 12px;font-weight:600;color:var(--cinza);white-space:nowrap;cursor:pointer}
+.abas button[aria-selected=true]{color:var(--azul-escuro);border-bottom-color:var(--azul)}
+main{max-width:720px;margin:0 auto;padding:14px}
+.filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.cartao{background:#fff;border:1px solid var(--borda);border-radius:14px;padding:14px;margin-bottom:12px;display:grid;gap:8px}
+.cartao h2{font-size:16px;color:var(--azul-escuro)}
+.dica{font-size:13px;color:var(--cinza)}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+textarea,input[type=text],input[type=date],select{padding:10px;border:1.5px solid var(--campo);border-radius:10px;width:100%;background:#fff}
+textarea{min-height:70px;resize:vertical}
+.linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.primario{background:var(--azul);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer}
+.primario:disabled{opacity:.5;cursor:default}
+.sec{background:#fff;color:var(--azul-escuro);border:1.5px solid var(--azul);border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer}
+.perigo{background:#fff;color:var(--vermelho);border:1.5px solid var(--vermelho);border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer}
+.etq{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:9px;background:var(--gelo);color:var(--azul-escuro)}
+.etq.atrasado{background:#FEE4E2;color:var(--vermelho)}
+.etq.hoje{background:#FEF0C7;color:var(--laranja)}
+.etq.breve{background:var(--gelo);color:var(--azul-escuro)}
+.etq.ok{background:#E7F5EA;color:var(--verde)}
+.login{max-width:380px;margin:12vh auto;padding:24px;background:#fff;border:1px solid var(--borda);border-radius:16px;display:grid;gap:12px}
+.login h1{font-size:22px;color:var(--azul-escuro)}
+.login input{padding:12px;border:1.5px solid var(--campo);border-radius:10px;font-size:16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;z-index:20}
+.nada{padding:40px;text-align:center;color:var(--cinza)}
+.erro{color:var(--vermelho);font-size:14px;min-height:18px}
+</style>
+</head>
+<body>
+<div id="raiz"><div class="nada">Carregando…</div></div>
+<script src="../../config.js"></script>
+<script type="module">
+const CFG = { ...(window.APP_CONFIG || {}) };
+const AMBIENTE_TESTE = new URLSearchParams(location.search).get("ambiente") === "teste";
+if (AMBIENTE_TESTE) {
+  CFG.SUPABASE_URL = "https://zffvzydvtsjsvjvqysgx.supabase.co";
+  CFG.SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpmZnZ6eWR2dHNqc3ZqdnF5c2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MTg4MzksImV4cCI6MjExMjQ5NDgzOX0.JejMGZL1Gl298d8x8QGaGI4kXIgh6_t8hQ9-1i3PrGQ";
+  document.title = "TESTE · " + document.title;
+}
+const DOMINIO_EMAIL = "vendedor.farmanutri.app";
+const raiz = document.getElementById("raiz");
+const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const S = { eu: null, meuNome: "", gerente: false, vendedores: [], filtro: "", aba: "pend", lista: [], novo: null, editResumo: {} };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
+function fone(t) { const d = String(t || "").replace(/\D/g, ""); const m = d.match(/^55(\d{2})(\d{4,5})(\d{4})$/); return m ? `(${m[1]}) ${m[2]}-${m[3]}` : d; }
+function dataBr(d) { return d ? new Date(d + "T12:00:00").toLocaleDateString("pt-BR") : ""; }
+function hoje() { return new Date().toISOString().slice(0, 10); }
+function maisDias(dataISO, n) { const d = new Date(dataISO + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+
+function telaLogin(erro = "") {
+  raiz.innerHTML = `
+    <form class="login" id="f-login" autocomplete="on">
+      <h1>Pós-venda · BOTFARMANUTRI</h1>
+      <label>Seu código<input name="codigo" inputmode="numeric" autocomplete="username" required></label>
+      <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+      <p class="erro" role="alert">${esc(erro)}</p>
+      <button class="primario" type="submit">Entrar</button>
+    </form>`;
+  document.getElementById("f-login").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const { error } = await sb.auth.signInWithPassword({ email: `${String(f.get("codigo")).trim()}@${DOMINIO_EMAIL}`, password: String(f.get("senha")) });
+    if (error) return telaLogin("Código ou senha incorretos.");
+    iniciar();
+  });
+}
+
+async function carregarLista() {
+  let q = sb.from("wa_posvenda").select("id,telefone,nome,produto,resumo_conversa,vendedor_id,data_venda,status,d3_data,d5_data,d3_resultado,d5_resultado,criado_em").order("criado_em", { ascending: false }).limit(500);
+  if (!S.gerente) q = q.eq("vendedor_id", S.eu);
+  else if (S.filtro === "" || !S.filtro) q = q.eq("vendedor_id", S.eu);
+  else if (S.filtro !== "*") q = q.eq("vendedor_id", S.filtro);
+  const { data, error } = await q;
+  if (!error) S.lista = data || [];
+}
+
+function nomeVend(uid) { return uid === S.eu ? `${S.meuNome} (você)` : S.vendedores.find((v) => v.user_id === uid)?.nome || "vendedor"; }
+
+function prazoEtq(p) {
+  const alvo = p.status === "aguardando_d3" ? p.d3_data : p.status === "aguardando_d5" ? p.d5_data : null;
+  if (!alvo) return "";
+  if (alvo < hoje()) return `<span class="etq atrasado">⏰ atrasado desde ${dataBr(alvo)}</span>`;
+  if (alvo === hoje()) return `<span class="etq hoje">📞 ligar hoje</span>`;
+  return `<span class="etq breve">ligar em ${dataBr(alvo)}</span>`;
+}
+function etapaTexto(p) {
+  if (p.status === "aguardando_d3") return "1ª ligação (3º dia)";
+  if (p.status === "aguardando_d5") return "2ª ligação (5º dia)";
+  if (p.status === "concluido") return "✅ Resolvido";
+  if (p.status === "sem_resposta") return "Encerrado sem confirmação";
+  return "Cancelado";
+}
+function acoesHTML(p) {
+  if (p.status !== "aguardando_d3" && p.status !== "aguardando_d5") return "";
+  const d3 = p.status === "aguardando_d3";
+  return `<div class="linha">
+    <button type="button" class="sec" data-acao="resolveu" data-id="${p.id}">✅ Resolveu</button>
+    ${d3 ? `<button type="button" class="sec" data-acao="ainda_precisa" data-id="${p.id}">🔁 Ainda precisa (ligar em +5 dias)</button>` : ""}
+    <button type="button" class="sec" data-acao="nao_atendeu" data-id="${p.id}">📵 Não atendeu</button>
+    <button type="button" class="perigo" data-acao="cancelar" data-id="${p.id}">Cancelar</button>
+  </div>`;
+}
+function cardHTML(p) {
+  const resumoEd = S.editResumo[p.id] ?? (p.resumo_conversa || "");
+  const mudou = resumoEd !== (p.resumo_conversa || "");
+  return `<div class="cartao">
+    <div class="linha" style="justify-content:space-between">
+      <div><b>${esc(p.nome || fone(p.telefone))}</b> · ${esc(fone(p.telefone))}</div>
+      ${prazoEtq(p)}
+    </div>
+    <div class="dica">Indicou <b>${esc(p.produto)}</b> em ${dataBr(p.data_venda)}${S.gerente ? ` · vendedor: ${esc(nomeVend(p.vendedor_id))}` : ""} · ${etapaTexto(p)}</div>
+    <label>Resumo da conversa<textarea data-resumo="${p.id}" maxlength="2000" placeholder="Sem resumo. Pode escrever aqui.">${esc(resumoEd)}</textarea></label>
+    ${mudou ? `<div class="linha"><button type="button" class="sec" data-salvar-resumo="${p.id}">Salvar resumo</button></div>` : ""}
+    ${acoesHTML(p)}
+  </div>`;
+}
+function novoHTML() {
+  if (!S.novo) return `<button type="button" class="sec" id="b-novo-abrir">+ Novo contato (venda feita no balcão)</button>`;
+  const n = S.novo;
+  const falta = !n.telefone.trim() || !n.produto.trim();
+  return `<div class="cartao">
+    <h2>Novo contato de pós-venda</h2>
+    <label>Telefone (com DDD)<input id="n-telefone" type="text" inputmode="tel" maxlength="20" value="${esc(n.telefone)}" placeholder="38 9xxxx-xxxx"></label>
+    <label>Nome<input id="n-nome" type="text" maxlength="120" value="${esc(n.nome)}"></label>
+    <label>Produto indicado<input id="n-produto" type="text" maxlength="200" value="${esc(n.produto)}"></label>
+    <label>Data da venda<input id="n-data" type="date" value="${esc(n.data)}"></label>
+    <label>Resumo (opcional)<textarea id="n-resumo" maxlength="2000">${esc(n.resumo)}</textarea></label>
+    ${S.gerente ? `<label>Vendedor responsável<select id="n-vend">${[{ user_id: S.eu, nome: S.meuNome + " (você)" }, ...S.vendedores.filter((v) => v.user_id !== S.eu)].map((v) => `<option value="${esc(v.user_id)}" ${v.user_id === n.vendedor ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}</select></label>` : ""}
+    <div class="linha"><button type="button" class="sec" id="b-novo-fechar">Cancelar</button><button type="button" class="primario" id="b-novo-salvar" ${falta ? "disabled" : ""}>Adicionar</button></div>
+  </div>`;
+}
+function desenhar() {
+  const pend = S.lista.filter((p) => p.status === "aguardando_d3" || p.status === "aguardando_d5")
+    .sort((a, b) => (a.status === "aguardando_d3" ? a.d3_data : a.d5_data).localeCompare(b.status === "aguardando_d3" ? b.d3_data : b.d5_data));
+  const conc = S.lista.filter((p) => p.status === "concluido" || p.status === "sem_resposta" || p.status === "cancelado");
+  const lista = S.aba === "pend" ? pend : conc;
+  raiz.innerHTML = `
+    <div class="topo"><h1>📋 Pós-venda</h1><div class="linha">
+      <a href="../" style="color:#fff;font-size:13px">‹ Atendimento</a>
+      <button type="button" id="b-sair">Sair</button></div></div>
+    <div class="abas" role="tablist">
+      <button role="tab" data-aba="pend" aria-selected="${S.aba === "pend"}">Pendentes<span class="etq" style="margin-left:6px">${pend.length}</span></button>
+      <button role="tab" data-aba="conc" aria-selected="${S.aba === "conc"}">Concluídos<span class="etq" style="margin-left:6px">${conc.length}</span></button>
+    </div>
+    <main>
+      ${S.gerente ? `<div class="filtros"><label style="font-weight:600">Ver de:<select id="f-vend" style="width:auto;display:inline-block;margin-left:6px">
+        <option value="" ${!S.filtro ? "selected" : ""}>Eu mesmo</option>
+        <option value="*" ${S.filtro === "*" ? "selected" : ""}>Todos os vendedores</option>
+        ${S.vendedores.filter((v) => v.user_id !== S.eu).map((v) => `<option value="${esc(v.user_id)}" ${S.filtro === v.user_id ? "selected" : ""}>${esc(v.nome)}</option>`).join("")}
+      </select></label></div>` : ""}
+      ${novoHTML()}
+      ${lista.length ? lista.map(cardHTML).join("") : `<div class="nada">${S.aba === "pend" ? "Ninguém esperando ligação. 🎉" : "Nenhum registro concluído ainda."}</div>`}
+    </main>`;
+}
+
+raiz.addEventListener("click", async (ev) => {
+  const t = ev.target.closest("button, [role=tab]");
+  if (!t) return;
+  if (t.id === "b-sair") { await sb.auth.signOut(); return telaLogin(); }
+  if (t.dataset.aba) { S.aba = t.dataset.aba; return desenhar(); }
+  if (t.id === "b-novo-abrir") { S.novo = { telefone: "", nome: "", produto: "", data: hoje(), resumo: "", vendedor: S.eu }; return desenhar(); }
+  if (t.id === "b-novo-fechar") { S.novo = null; return desenhar(); }
+  if (t.id === "b-novo-salvar") {
+    const n = S.novo;
+    const { error } = await sb.from("wa_posvenda").insert({
+      telefone: n.telefone.replace(/\D/g, ""), nome: n.nome.trim() || null, produto: n.produto.trim(),
+      data_venda: n.data, d3_data: maisDias(n.data, 3), resumo_conversa: n.resumo.trim() || null,
+      vendedor_id: n.vendedor || S.eu,
+    });
+    if (error) { toast("Não consegui salvar. Confira o telefone e tente de novo."); return; }
+    S.novo = null; await carregarLista(); toast("Contato adicionado ao Pós-venda."); return desenhar();
+  }
+  if (t.dataset.salvarResumo) {
+    const id = Number(t.dataset.salvarResumo);
+    const { error } = await sb.from("wa_posvenda").update({ resumo_conversa: S.editResumo[id] ?? "" }).eq("id", id);
+    if (error) { toast("Não consegui salvar o resumo."); return; }
+    const p = S.lista.find((x) => x.id === id); if (p) p.resumo_conversa = S.editResumo[id] ?? "";
+    toast("Resumo salvo."); return desenhar();
+  }
+  if (t.dataset.acao) {
+    const id = Number(t.dataset.id), p = S.lista.find((x) => x.id === id);
+    if (!p) return;
+    const agora = new Date().toISOString();
+    let campos = {};
+    if (t.dataset.acao === "cancelar") {
+      if (!confirm("Cancelar este registro de pós-venda?")) return;
+      campos = { status: "cancelado" };
+    } else if (p.status === "aguardando_d3") {
+      if (t.dataset.acao === "resolveu") campos = { status: "concluido", d3_resultado: "resolveu", d3_contato_em: agora };
+      else campos = { status: "aguardando_d5", d3_resultado: t.dataset.acao, d3_contato_em: agora, d5_data: maisDias(p.data_venda, 5) };
+    } else if (p.status === "aguardando_d5") {
+      if (t.dataset.acao === "resolveu") campos = { status: "concluido", d5_resultado: "resolveu", d5_contato_em: agora };
+      else campos = { status: "sem_resposta", d5_resultado: t.dataset.acao, d5_contato_em: agora };
+    }
+    const { error } = await sb.from("wa_posvenda").update(campos).eq("id", id);
+    if (error) { toast("Não consegui salvar."); return; }
+    await carregarLista(); toast("Atualizado."); return desenhar();
+  }
+});
+raiz.addEventListener("change", (ev) => {
+  if (ev.target.id === "f-vend") { S.filtro = ev.target.value; carregarLista().then(desenhar); }
+  if (ev.target.id === "n-vend" && S.novo) S.novo.vendedor = ev.target.value;
+});
+raiz.addEventListener("input", (ev) => {
+  if (ev.target.dataset.resumo) { S.editResumo[Number(ev.target.dataset.resumo)] = ev.target.value; return; }
+  if (!S.novo) return;
+  if (ev.target.id === "n-telefone") S.novo.telefone = ev.target.value;
+  else if (ev.target.id === "n-nome") S.novo.nome = ev.target.value;
+  else if (ev.target.id === "n-produto") { S.novo.produto = ev.target.value; const b = document.getElementById("b-novo-salvar"); if (b) b.disabled = !S.novo.telefone.trim() || !ev.target.value.trim(); }
+  else if (ev.target.id === "n-data") S.novo.data = ev.target.value;
+  else if (ev.target.id === "n-resumo") S.novo.resumo = ev.target.value;
+});
+
+async function iniciar() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return telaLogin();
+  S.eu = data.session.user.id;
+  raiz.innerHTML = `<div class="nada">Carregando…</div>`;
+  const { data: eu } = await sb.from("vendedores").select("nome,gestor").eq("user_id", S.eu).maybeSingle();
+  S.meuNome = eu?.nome || "Você"; S.gerente = eu?.gestor === true;
+  if (S.gerente) { const { data: vs } = await sb.from("vendedores").select("user_id,nome").not("user_id", "is", null).order("nome"); S.vendedores = vs || []; }
+  await carregarLista();
+  desenhar();
+}
+iniciar();
+</script>
+</body>
+</html>
