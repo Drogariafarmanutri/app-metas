@@ -207,6 +207,7 @@ async function carregar() {
   S.faixas = (fx.data || []);
   S.jogos = jg.data || [];
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
+  S.catalogoId = (c.data || []).find((x) => x.chave === "meta_catalog_id")?.valor ?? "";
   S.cupons = cp.data || [];
   S.motivos = mo.data || [];
   if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
@@ -235,6 +236,11 @@ function htmlMeta() {
     <div class="linha" style="margin-top:10px"><button class="sec" type="button" data-meta-acao="inscrever">Inscrever o app na conta do 3212-4433</button> <button class="sec" type="button" data-meta-acao="desinscrever">Desinscrever o app</button></div>
     <p class="dica">Inscrever faz as mensagens do 3212-4433 também chegarem ao BOTFARMANUTRI. Com o número em modo espelho, o robô só conta (não responde). Desinscrever desfaz, sem tocar no BotVendas.</p>
     <pre id="r-meta" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>
+    <div class="cartao"><h2>Catálogo do WhatsApp</h2>
+    <p class="dica">Mostra ao cliente o botão "📒 Ver catálogo" no menu, com os produtos sem receita (perfumaria, suplementos, higiene) que tiverem foto própria cadastrada e preço. Medicamento nunca entra, por causa da restrição da Meta. A busca por nome do produto continua funcionando do jeito de sempre — o catálogo é só mais uma opção.</p>
+    <label>ID do catálogo (Commerce Manager)<input type="text" id="i-catalogo" value="${esc(S.catalogoId)}" placeholder="ex.: 1234567890123456"></label>
+    <div class="linha"><button class="primario" type="button" id="b-catalogo-salvar">Salvar ID</button> <button class="sec" type="button" id="b-catalogo-sync">Sincronizar catálogo agora</button></div>
+    <pre id="r-catalogo" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>
     <div class="cartao"><h2>Pix Sicoob (só teste)</h2>
     <p class="dica">Confere se os segredos do Sicoob estão cadastrados, se este ambiente aceita o certificado e se o Sicoob entrega um token. Não cria cobrança. Nada secreto aparece.</p>
     <div class="linha"><button class="primario" type="button" id="b-sicoob">Testar o Sicoob</button></div>
@@ -791,6 +797,37 @@ document.addEventListener("click", async (ev) => {
     const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/sicoob-diagnostico`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: "{}" });
     saida.textContent = r.ok ? JSON.stringify(await r.json(), null, 2) : `Não consegui testar (código ${r.status}).`;
   } catch (e) { saida.textContent = "Não consegui testar. Tente de novo."; }
+  b.disabled = false;
+});
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("#b-catalogo-salvar"); if (!b) return;
+  const valor = document.getElementById("i-catalogo").value.trim();
+  b.disabled = true;
+  try {
+    const { error } = await sb.from("wa_config").upsert({ chave: "meta_catalog_id", valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu }, { onConflict: "chave" });
+    if (error) throw error;
+    S.catalogoId = valor; toast("ID do catálogo salvo.");
+  } catch (e) {
+    console.error(e); toast(e?.code === "42501" || /row-level security/i.test(e?.message || "") ? "Sem permissão: só o gerente pode alterar." : "Não consegui salvar.");
+  }
+  b.disabled = false;
+});
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("#b-catalogo-sync"); if (!b) return;
+  const saida = document.getElementById("r-catalogo"); b.disabled = true; saida.textContent = "Sincronizando…";
+  try {
+    const { data } = await sb.auth.getSession();
+    const resp = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-send`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: JSON.stringify({ acao: "catalogo_sincronizar" }) });
+    const r = await resp.json().catch(() => ({}));
+    if (resp.ok && r.enviados != null) {
+      saida.textContent = `✅ ${r.enviados} produto(s) enviado(s) ao catálogo.\nSem foto: ${r.sem_foto} · sem preço: ${r.sem_preco} · são medicamento (ficaram de fora): ${r.sao_medicamento}`;
+    } else {
+      saida.textContent = r.error === "catalogo_nao_configurado" ? "Salve o ID do catálogo antes de sincronizar."
+        : r.error === "token_ausente" ? "Token do WhatsApp não configurado no robô."
+        : r.error === "so_gerente" ? "Só o gerente pode sincronizar."
+        : `Não consegui sincronizar: ${r.erro || r.error || `código ${resp.status}`}`;
+    }
+  } catch (e) { saida.textContent = "Não consegui sincronizar. Tente de novo."; }
   b.disabled = false;
 });
 async function chamarFn(corpo) {

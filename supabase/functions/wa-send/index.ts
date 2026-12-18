@@ -347,6 +347,57 @@ Deno.serve(async (req: Request) => {
     if (error || !data) return json(500, { error: "erro_interno" });
     return json(200, { ok: true, id: data.id });
   }
+  // Sincroniza o catálogo nativo do WhatsApp (Commerce Manager) com os produtos elegíveis: sem receita (nenhum
+  // medicamento), com foto própria cadastrada e com preço. Só o gerente dispara (tela de Configurações).
+  if (corpo.acao === "catalogo_sincronizar") {
+    if (!(await ehGerente(u.user.id))) return json(403, { error: "so_gerente" });
+    const { data: cfg } = await db.from("wa_config").select("valor").eq("chave", "meta_catalog_id").maybeSingle();
+    const catalogId = String(cfg?.valor ?? "").trim();
+    if (!catalogId) return json(400, { error: "catalogo_nao_configurado" });
+    if (!WA_TOKEN) return json(503, { error: "token_ausente" });
+    const [{ data: linhas }, { data: fotos }] = await Promise.all([
+      db.from("wa_produtos").select("product_id,shop_id,titulo,preco,preco_promo,estoque,receita"),
+      db.from("wa_produto_fotos").select("product_id,hash"),
+    ]);
+    const temFoto = new Map<number, string>((fotos ?? []).map((f: any) => [f.product_id, String(f.hash)]));
+    const porProduto = new Map<number, any[]>();
+    for (const l of linhas ?? []) { const a = porProduto.get(l.product_id); if (a) a.push(l); else porProduto.set(l.product_id, [l]); }
+    const baseUrl = Deno.env.get("SUPABASE_URL");
+    const requests: { method: string; retailer_id: string; data: Record<string, unknown> }[] = [];
+    let semFoto = 0, semPreco = 0, qtdMedicamento = 0;
+    for (const [id, grupo] of porProduto) {
+      const ref = grupo.find((g) => g.shop_id === 1) ?? grupo[0];
+      if (ref.receita) { qtdMedicamento++; continue; } // medicamento: nunca entra no catálogo (restrição da Meta)
+      const promo = ref.preco_promo != null && ref.preco != null && Number(ref.preco_promo) > 0 && Number(ref.preco_promo) < Number(ref.preco) ? Number(ref.preco_promo) : null;
+      const preco = promo ?? (ref.preco != null && Number(ref.preco) > 0 ? Number(ref.preco) : null);
+      if (preco == null) { semPreco++; continue; }
+      const hash = temFoto.get(id);
+      if (!hash) { semFoto++; continue; } // o catálogo exige foto própria (não a caixinha genérica)
+      const estoque = grupo.reduce((a, g) => a + Math.max(0, Number(g.estoque) || 0), 0);
+      requests.push({
+        method: "UPDATE",
+        retailer_id: `p${id}`,
+        data: {
+          name: String(ref.titulo).slice(0, 150), price: Math.round(preco * 100), currency: "BRL",
+          image_url: `${baseUrl}/storage/v1/object/public/wa-produtos/${id}.jpg?v=${hash.slice(0, 8)}`,
+          availability: estoque > 0 ? "in stock" : "out of stock", condition: "new",
+        },
+      });
+    }
+    let enviados = 0, erro: string | null = null;
+    for (let i = 0; i < requests.length && !erro; i += 300) {
+      const lote = requests.slice(i, i + 300);
+      const r = await fetch(`https://graph.facebook.com/v21.0/${catalogId}/items_batch`, {
+        method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ item_type: "PRODUCT_ITEM", allow_upsert: true, requests: lote }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { erro = j?.error?.message ?? `status ${r.status}`; break; }
+      enviados += lote.length;
+    }
+    return json(erro ? 502 : 200, { ok: !erro, enviados, elegiveis: requests.length, sem_foto: semFoto, sem_preco: semPreco, sao_medicamento: qtdMedicamento, erro });
+  }
+
   const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd, loja } = corpo;
   const imagensAtalho: string[] = Array.isArray(corpo.imagens) ? corpo.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
   const produtosAtalho: number[] = [...new Set((Array.isArray(corpo.produtos) ? corpo.produtos : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0 && n < 1e9))].slice(0, 10);
