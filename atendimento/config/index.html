@@ -64,7 +64,7 @@ const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/su
 // Mesma chave de sessão do painel de atendimento: quem já entrou lá não precisa entrar de novo.
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
-const S = { agora: null, lista: null, lf: { dias: 1, status: "", vend: "", q: "" }, eu: null, aba: "msg", textos: {}, rapidas: [], fretes: "", motivos: [] };
+const S = { agora: null, lista: null, lf: { dias: 1, status: "", vend: "", q: "" }, eu: null, aba: "msg", textos: {}, rapidas: [], fretes: "", motivos: [], segmentos: [], kits: [], segMembros: {}, campanhas: [], avaliacoesIA: [] };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
 
@@ -183,7 +183,7 @@ function telaBloqueio() {
 
 // ---------------------------------------------------------------- dados
 async function carregar() {
-  const [t, r, c, mo, jg, cp, fx, av, ab, vi, vr, sn, bq] = await Promise.all([
+  const [t, r, c, mo, jg, cp, fx, av, ab, vi, vr, sn, bq, sg, kt] = await Promise.all([
     sb.from("wa_textos").select("chave,texto"),
     sb.from("wa_respostas_rapidas").select("id,atalho,texto,setores,imagens,produtos,valida_ate").order("atalho"),
     sb.from("wa_config").select("chave,valor"),
@@ -197,7 +197,11 @@ async function carregar() {
     sb.from("wa_contatos").select("id", { count: "exact", head: true }).gt("grupo_vip_recusas", 0).is("grupo_vip_entrou_em", null),
     sb.from("wa_sinonimos").select("marca,ativo").order("marca"),
     sb.from("wa_bloqueios").select("chave,telefone,motivo,bloqueado_em,tentativas,ultima_tentativa").order("bloqueado_em", { ascending: false }),
+    sb.from("wa_segmentos").select("*").order("prioridade").order("id"),
+    sb.from("wa_kits").select("*").order("ordem").order("id"),
   ]);
+  S.segmentos = sg.data || [];
+  S.kits = kt.data || [];
   S.sin = sn.data || [];
   S.bloq = bq.data || [];
   S.vip = { entraram: vi.count || 0, recusaram: vr.count || 0 };
@@ -223,11 +227,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
 function htmlMeta() {
   return `<div class="cartao"><h2>Conexão com a Meta (só leitura)</h2>
@@ -521,6 +525,116 @@ function htmlRecados() {
       <p class="erro" id="e-recado"></p></div>
     <div class="cartao"><h2>Enviados (${(S.recados || []).length})</h2>${(S.recados || []).length ? S.recados.map(linha).join("") : '<p class="dica">Nenhum recado enviado ainda.</p>'}</div>`;
 }
+// ---------------------------------------------------------------- kits prontos (#6)
+function itensParaTexto(itens) { return (itens || []).map((i) => i.qtd > 1 ? `${i.product_id}:${i.qtd}` : `${i.product_id}`).join(", "); }
+function textoParaItens(txt) {
+  const out = [];
+  for (const parte of String(txt || "").split(",").map((s) => s.trim()).filter(Boolean)) {
+    const m = parte.match(/^(\d+)(?::(\d+))?$/);
+    if (!m) return null;
+    out.push({ product_id: Number(m[1]), qtd: m[2] ? Number(m[2]) : 1 });
+  }
+  return out;
+}
+function htmlKits() {
+  const cartao = (k) => `<div class="cartao" data-kit="${k.id ?? "novo"}">
+    <label>Nome do kit<input type="text" data-k-nome value="${esc(k.nome)}" maxlength="60" placeholder="ex.: Kit gripe"></label>
+    <label>Produtos (código do produto; "código:quantidade" se for mais de 1, separados por vírgula)<input type="text" data-k-itens value="${esc(itensParaTexto(k.itens))}" placeholder="ex.: 1023, 4591:2"></label>
+    ${k.id ? `<label class="linha"><input type="checkbox" data-k-ativo ${k.ativo ? "checked" : ""}> Aparece para o cliente (digitando "kits")</label>` : ""}
+    <div class="linha"><button class="primario" type="button" data-k-salvar="${k.id ?? "novo"}">${k.id ? "Salvar" : "Adicionar"}</button>${k.id ? `<button class="perigo" type="button" data-k-apagar="${k.id}">Apagar</button>` : ""}</div></div>`;
+  return `<p class="dica" style="margin-bottom:10px">O cliente digita <b>kits</b> a qualquer momento (menu ou consulta de preço) e vê até 10 kits ativos com o preço total calculado na hora; ao tocar, todos os itens entram no carrinho de uma vez. Um kit com item sem estoque no momento não aparece para o cliente (nenhum item some: ele só fica invisível até voltar o estoque).</p>
+    <h2 style="margin:6px 0 8px;font-size:15px;color:var(--cinza)">Novo kit</h2>${cartao({ nome: "", itens: [], ativo: true })}
+    <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Cadastrados (${S.kits.length})</h2>${S.kits.map(cartao).join("") || '<p class="dica">Nenhum ainda.</p>'}`;
+}
+
+// ---------------------------------------------------------------- segmentação de clientes (#2)
+function htmlSegmentos() {
+  const cartao = (s) => `<div class="cartao" data-seg="${s.id ?? "novo"}">
+    <label>Nome<input type="text" data-s-nome value="${esc(s.nome)}" maxlength="60" placeholder="ex.: Uso contínuo parado"></label>
+    <div class="linha"><label>Prioridade (1 = mais prioritário)<input type="number" data-s-prio min="1" max="10" value="${esc(s.prioridade ?? 5)}"></label></div>
+    <div class="linha"><label>Sem comprar, de (dias)<input type="number" data-s-diasmin min="0" value="${esc(s.dias_sem_comprar_min ?? "")}"></label><label>até (dias)<input type="number" data-s-diasmax min="0" value="${esc(s.dias_sem_comprar_max ?? "")}"></label></div>
+    <div class="linha"><label>Ticket médio mínimo (R$)<input type="text" data-s-ticketmin value="${esc(s.ticket_min ?? "")}"></label><label>máximo (R$)<input type="text" data-s-ticketmax value="${esc(s.ticket_max ?? "")}"></label></div>
+    <label>Só quem já comprou algo com esta palavra no nome (opcional)<input type="text" data-s-palavra value="${esc(s.produto_palavra ?? "")}" placeholder="ex.: losartana"></label>
+    <div class="linha"><button class="primario" type="button" data-s-salvar="${s.id ?? "novo"}">${s.id ? "Salvar" : "Adicionar"}</button>${s.id ? `<button class="sec" type="button" data-s-ver="${s.id}">Ver clientes</button><button class="perigo" type="button" data-s-apagar="${s.id}">Apagar</button>` : ""}</div>
+    ${s.id && S.segMembros[s.id] ? htmlMembros(S.segMembros[s.id]) : ""}</div>`;
+  return `<p class="dica" style="margin-bottom:10px">Segmentos não mandam mensagem sozinhos: são só uma lista (deixe vazio o campo que não quiser usar). Servem para "Ver clientes" aqui mesmo, ou como público de uma campanha de oferta (aba Campanhas).</p>
+    <h2 style="margin:6px 0 8px;font-size:15px;color:var(--cinza)">Novo segmento</h2>${cartao({ nome: "", prioridade: 5 })}
+    <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Cadastrados (${S.segmentos.length})</h2>${S.segmentos.map(cartao).join("") || '<p class="dica">Nenhum ainda.</p>'}`;
+}
+function htmlMembros(m) {
+  if (m === "carregando") return '<p class="dica">Carregando...</p>';
+  if (!m.length) return '<p class="dica">Nenhum cliente se encaixa nos filtros agora.</p>';
+  const dt = (x) => x ? new Date(x).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—";
+  return `<div style="max-height:260px;overflow:auto;border-top:1px solid var(--borda);margin-top:6px;padding-top:6px">
+    <p class="dica">${m.length} cliente(s):</p>
+    ${m.slice(0, 300).map((x) => `<div class="linha" style="justify-content:space-between"><span>${esc(x.nome || x.telefone)} (${esc(x.telefone)})</span><span class="dica">última compra ${dt(x.ultima_compra)} · ${x.dias_sem_comprar}d sem comprar · ticket médio R$ ${Number(x.ticket_medio || 0).toFixed(2).replace(".", ",")}</span></div>`).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------- campanha de oferta com aprovação do gerente (#1)
+async function carregarCampanhas() {
+  const [cp, cfg] = await Promise.all([
+    sb.from("wa_campanhas").select("*,wa_segmentos(nome)").order("id", { ascending: false }).limit(100),
+    sb.from("wa_config").select("valor").eq("chave", "campanha_template_nome").maybeSingle(),
+  ]);
+  S.campanhas = cp.data || [];
+  S.cfg = S.cfg || {};
+  S.cfg.campanha_template_nome = cfg.data?.valor ?? "";
+  desenhar();
+}
+function htmlCampanhas() {
+  const dt = (x) => x ? new Date(x).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
+  const ETQ = { aguardando_aprovacao: "Aguardando aprovação", aprovada: "Aprovada (entra na fila)", enviando: "Enviando", concluida: "Concluída", recusada: "Recusada" };
+  const linha = (c) => `<div class="cartao">
+    <div class="linha" style="justify-content:space-between"><b>${esc(c.nome)}</b><span class="etq ${c.status === "aguardando_aprovacao" ? "alt" : ""}">${ETQ[c.status] || c.status}</span></div>
+    <p class="dica">Segmento: ${esc(c.wa_segmentos?.nome || "— (nenhum: não envia a ninguém)")} · criada ${dt(c.criado_em)}</p>
+    <p>${esc(c.mensagem)}</p>
+    ${c.produtos?.length ? `<p class="dica">Produtos: ${c.produtos.map((p) => esc(p.titulo || p.product_id)).join(", ")}</p>` : ""}
+    ${c.status !== "aguardando_aprovacao" ? `<p class="dica">Total: ${c.total} · Enviados: <b>${c.enviados}</b> · Falhas: ${c.falhas} · Fora da janela de 24h (não recebeu): ${c.fora_da_janela}</p>` : ""}
+    ${c.status === "aguardando_aprovacao" ? `<div class="linha"><button class="primario" type="button" data-cam-aprovar="${c.id}">✅ Aprovar e enviar</button><button class="perigo" type="button" data-cam-recusar="${c.id}">Recusar</button><button class="sec" type="button" data-cam-apagar="${c.id}">Apagar rascunho</button></div>` : ""}
+    ${c.motivo_recusa ? `<p class="dica">Recusada: ${esc(c.motivo_recusa)}</p>` : ""}</div>`;
+  return `<div class="cartao"><h2>📣 Nova campanha de oferta</h2>
+      <p class="dica">Fica <b>aguardando aprovação</b> (sua ou de outro gerente) antes de sair para qualquer cliente. Só alcança quem falou com o robô nas últimas 24h, a não ser que exista um template de marketing aprovado pela Meta configurado (campo abaixo) — sem isso, quem está fora da janela não recebe nada.</p>
+      <label>Nome da campanha (uso interno)<input type="text" id="cm-nome" maxlength="80" placeholder="ex.: Promoção protetor solar"></label>
+      <label>Segmento de clientes<select id="cm-seg"><option value="">— nenhum (não envia a ninguém até escolher) —</option>${S.segmentos.map((s) => `<option value="${s.id}">${esc(s.nome)}</option>`).join("")}</select></label>
+      <label>Produtos em oferta (códigos separados por vírgula, opcional — só para aparecer no resumo)<input type="text" id="cm-prod" placeholder="ex.: 1023, 4591"></label>
+      <label>Mensagem (só vale para quem está na janela de 24h)<textarea id="cm-msg" maxlength="1000"></textarea></label>
+      <label>Imagem (URL pública, opcional)<input type="text" id="cm-img" placeholder="https://..."></label>
+      <div class="linha"><button class="primario" type="button" id="b-campanha">Criar e enviar para aprovação</button></div>
+      <p class="erro" id="e-campanha"></p></div>
+    <div class="cartao"><h2>Template de marketing (opcional)</h2>
+      <p class="dica">Nome exato de um template de marketing já aprovado pela Meta para este número. Sem isso, a campanha só alcança quem falou com o robô nas últimas 24h.</p>
+      <div class="linha"><input type="text" id="cm-template" value="${esc(S.cfg?.campanha_template_nome || "")}" placeholder="ex.: oferta_mensal"><button class="sec" type="button" id="b-cm-template">Salvar</button></div></div>
+    <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Campanhas (${S.campanhas.length})</h2>${S.campanhas.map(linha).join("") || '<p class="dica">Nenhuma ainda.</p>'}`;
+}
+
+// ---------------------------------------------------------------- monitoria de atendimento via IA (#4)
+async function carregarMonitoria() {
+  const [av, cfg, vd] = await Promise.all([
+    sb.from("wa_avaliacoes_ia").select("id,nota,comentario,vendedor_id,criado_em").order("id", { ascending: false }).limit(200),
+    sb.from("wa_config").select("chave,valor").in("chave", ["monitoria_ia_ativa", "monitoria_ia_criterios"]),
+    sb.from("vendedores").select("user_id,nome").not("user_id", "is", null),
+  ]);
+  S.avaliacoesIA = av.data || [];
+  Object.assign(S.cfg, Object.fromEntries((cfg.data || []).map((x) => [x.chave, x.valor])));
+  if (!S.vendList) S.vendList = (vd.data || []).map((v) => ({ user_id: v.user_id, nome: String(v.nome || "") }));
+  desenhar();
+}
+function htmlMonitoria() {
+  const l = S.avaliacoesIA || [];
+  const media = l.length ? (l.reduce((a, x) => a + x.nota, 0) / l.length).toFixed(1) : "—";
+  const dt = (x) => new Date(x).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const nomeDe = (uid) => (S.vendList || []).find((v) => v.user_id === uid)?.nome || "—";
+  return `<div class="cartao"><h2>🤖 Monitoria de atendimento via IA</h2>
+      <p class="dica">Conversas em que um atendente (pessoa) participou e já terminaram são avaliadas pela IA (nota de 1 a 10), com base nos critérios abaixo. Nada é enviado ao cliente — é só uma nota para a gerência acompanhar a qualidade.</p>
+      <label class="linha"><input type="checkbox" id="mi-ativa" ${S.cfg?.monitoria_ia_ativa === "sim" ? "checked" : ""}> <b>Avaliar atendimentos automaticamente</b></label>
+      <label>Critérios (em português, do jeito que você explicaria para um avaliador humano)<textarea id="mi-criterios" maxlength="1000">${esc(S.cfg?.monitoria_ia_criterios || "")}</textarea></label>
+      <div class="linha"><button class="primario" type="button" id="b-monitoria">Salvar</button></div>
+      <p class="erro" id="e-monitoria"></p></div>
+    <div class="cartao"><h2>Resumo</h2><p>${l.length} conversa(s) avaliada(s) · nota média: <b>${media}</b></p></div>
+    <h2 style="margin:14px 0 8px;font-size:15px;color:var(--cinza)">Últimas avaliações</h2>
+    ${l.length ? l.slice(0, 60).map((x) => `<div class="cartao"><div class="linha" style="justify-content:space-between"><b>Nota ${x.nota}/10</b><span class="dica">${dt(x.criado_em)}</span></div><p>${esc(x.comentario || "")}</p><p class="dica">Atendente: ${esc(nomeDe(x.vendedor_id))}</p></div>`).join("") : '<p class="dica">Nenhuma avaliação ainda.</p>'}`;
+}
+
 function htmlMotivos() {
   const linha = (m) => `<div class="cartao" data-mot="${m.id ?? "novo"}">
     <label>Motivo<input type="text" data-m-nome value="${esc(m.nome)}" maxlength="80"></label>
@@ -582,7 +696,7 @@ document.addEventListener("click", async (ev) => {
   try {
     if (b.dataset.ir === "voltar") return (location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
-    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); return; }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); return; }
     if (b.dataset.atualizarAgora) { carregarAgora(); return carregarListaPainel(); }
     if (b.dataset.pdias) { S.pdias = Number(b.dataset.pdias); desenhar(); return carregarPainel(); }
     if (b.dataset.salvar) {
@@ -630,6 +744,109 @@ document.addEventListener("click", async (ev) => {
       const { error } = await sb.rpc("wa_desbloquear_numero", { p_chave: b.dataset.bloqDel });
       if (error) throw error;
       S.bloq = (S.bloq || []).filter((x) => x.chave !== b.dataset.bloqDel); toast("Desbloqueado."); return desenhar();
+    }
+    // ---- kits prontos (#6) ----
+    if (b.dataset.kSalvar) {
+      const c = b.closest("[data-kit]"), id = b.dataset.kSalvar;
+      const nome = c.querySelector("[data-k-nome]").value.trim();
+      const itens = textoParaItens(c.querySelector("[data-k-itens]").value);
+      if (!nome) return toast("Escreva o nome do kit.");
+      if (!itens || !itens.length) return toast("Escreva os códigos dos produtos (ex.: 1023, 4591:2).");
+      const ativo = c.querySelector("[data-k-ativo]")?.checked ?? true;
+      b.disabled = true;
+      const { error } = id === "novo" ? await sb.from("wa_kits").insert({ nome, itens, ativo }) : await sb.from("wa_kits").update({ nome, itens, ativo }).eq("id", Number(id));
+      if (error) { b.disabled = false; return toast("Não consegui salvar."); }
+      await carregar(); toast("Salvo."); return desenhar();
+    }
+    if (b.dataset.kApagar) {
+      if (!confirm("Apagar este kit?")) return;
+      b.disabled = true;
+      const { error } = await sb.from("wa_kits").delete().eq("id", Number(b.dataset.kApagar));
+      if (error) { b.disabled = false; return toast("Não consegui apagar."); }
+      S.kits = S.kits.filter((k) => k.id !== Number(b.dataset.kApagar)); toast("Apagado."); return desenhar();
+    }
+    // ---- segmentação de clientes (#2) ----
+    if (b.dataset.sSalvar) {
+      const c = b.closest("[data-seg]"), id = b.dataset.sSalvar;
+      const v = (sel) => c.querySelector(sel)?.value?.trim() || null;
+      const nome = v("[data-s-nome]");
+      if (!nome) return toast("Escreva o nome do segmento.");
+      const num = (sel) => { const x = v(sel); return x === null || x === "" ? null : Number(x); };
+      const reg = { nome, prioridade: Number(v("[data-s-prio]")) || 5, dias_sem_comprar_min: num("[data-s-diasmin]"), dias_sem_comprar_max: num("[data-s-diasmax]"), ticket_min: num("[data-s-ticketmin]"), ticket_max: num("[data-s-ticketmax]"), produto_palavra: v("[data-s-palavra]") };
+      b.disabled = true;
+      const { error } = id === "novo" ? await sb.from("wa_segmentos").insert(reg) : await sb.from("wa_segmentos").update(reg).eq("id", Number(id));
+      if (error) { b.disabled = false; return toast("Não consegui salvar."); }
+      await carregar(); toast("Salvo."); return desenhar();
+    }
+    if (b.dataset.sApagar) {
+      if (!confirm("Apagar este segmento? Campanhas que o usam deixam de ter público.")) return;
+      b.disabled = true;
+      const { error } = await sb.from("wa_segmentos").delete().eq("id", Number(b.dataset.sApagar));
+      if (error) { b.disabled = false; return toast("Não consegui apagar (pode estar em uso por uma campanha)."); }
+      S.segmentos = S.segmentos.filter((s) => s.id !== Number(b.dataset.sApagar)); toast("Apagado."); return desenhar();
+    }
+    if (b.dataset.sVer) {
+      const id = Number(b.dataset.sVer);
+      S.segMembros[id] = "carregando"; desenhar();
+      const { data, error } = await sb.rpc("wa_segmento_membros", { p_segmento_id: id });
+      S.segMembros[id] = error ? [] : (data || []);
+      if (error) toast("Não consegui buscar os clientes.");
+      return desenhar();
+    }
+    // ---- campanha de oferta com aprovação do gerente (#1) ----
+    if (b.id === "b-campanha") {
+      const e = document.getElementById("e-campanha");
+      const nome = document.getElementById("cm-nome").value.trim(), mensagem = document.getElementById("cm-msg").value.trim();
+      const segId = document.getElementById("cm-seg").value || null, img = document.getElementById("cm-img").value.trim() || null;
+      const codigos = document.getElementById("cm-prod").value.split(",").map((x) => x.trim()).filter(Boolean).map(Number).filter((n) => Number.isInteger(n));
+      if (!nome || !mensagem) { e.textContent = "Escreva o nome e a mensagem da campanha."; return; }
+      e.textContent = ""; b.disabled = true;
+      let produtos = [];
+      if (codigos.length) {
+        const { data: pr } = await sb.from("wa_produtos").select("product_id,titulo").in("product_id", codigos);
+        const vistos = new Set();
+        produtos = (pr || []).filter((p) => !vistos.has(p.product_id) && vistos.add(p.product_id)).map((p) => ({ product_id: p.product_id, titulo: p.titulo }));
+      }
+      const { error } = await sb.from("wa_campanhas").insert({ nome, mensagem, segmento_id: segId ? Number(segId) : null, imagem_url: img, produtos, criado_por: S.eu });
+      if (error) { b.disabled = false; e.textContent = "Não consegui criar a campanha."; return; }
+      try { await sb.from("wa_recados").insert({ de: S.eu, para: null, texto: `📣 Nova campanha "${nome}" aguardando aprovação (Configurações → Campanhas).` }); } catch {}
+      toast("Campanha criada, aguardando aprovação."); return carregarCampanhas();
+    }
+    if (b.id === "b-cm-template") {
+      b.disabled = true;
+      const valor = document.getElementById("cm-template").value.trim();
+      const { error } = await sb.from("wa_config").upsert({ chave: "campanha_template_nome", valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu }, { onConflict: "chave" });
+      if (error) { b.disabled = false; return toast("Não consegui salvar."); }
+      S.cfg.campanha_template_nome = valor; toast("Template salvo."); return desenhar();
+    }
+    if (b.dataset.camAprovar) {
+      if (!confirm("Aprovar esta campanha? Ela entra na fila e o robô começa a enviar aos poucos, só para quem está na janela de 24h (ou via template, se configurado).")) return;
+      b.disabled = true;
+      const { error } = await sb.from("wa_campanhas").update({ status: "aprovada", decidida_por: S.eu, decidida_em: new Date().toISOString() }).eq("id", Number(b.dataset.camAprovar));
+      if (error) { b.disabled = false; return toast("Não consegui aprovar."); }
+      toast("Aprovada. O envio começa na próxima rotina (até 1 minuto)."); return carregarCampanhas();
+    }
+    if (b.dataset.camRecusar) {
+      const motivo = prompt("Motivo da recusa (opcional):") || null;
+      b.disabled = true;
+      const { error } = await sb.from("wa_campanhas").update({ status: "recusada", decidida_por: S.eu, decidida_em: new Date().toISOString(), motivo_recusa: motivo }).eq("id", Number(b.dataset.camRecusar));
+      if (error) { b.disabled = false; return toast("Não consegui recusar."); }
+      toast("Recusada."); return carregarCampanhas();
+    }
+    if (b.dataset.camApagar) {
+      if (!confirm("Apagar este rascunho de campanha?")) return;
+      b.disabled = true;
+      const { error } = await sb.from("wa_campanhas").delete().eq("id", Number(b.dataset.camApagar));
+      if (error) { b.disabled = false; return toast("Não consegui apagar."); }
+      toast("Apagada."); return carregarCampanhas();
+    }
+    // ---- monitoria de atendimento via IA (#4) ----
+    if (b.id === "b-monitoria") {
+      b.disabled = true;
+      const linhas = [["monitoria_ia_ativa", document.getElementById("mi-ativa").checked ? "sim" : "nao"], ["monitoria_ia_criterios", document.getElementById("mi-criterios").value.trim()]];
+      const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
+      if (error) { b.disabled = false; return toast("Não consegui salvar."); }
+      Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Salvo."); return desenhar();
     }
     if (b.id === "b-sin") {
       const norm = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();

@@ -175,12 +175,13 @@ function montarRespostaPreco(prods: Produto[], t: Record<string, string>): { tex
 
 // ----- carrinho -----
 type ItemCarrinho = { id: number; t: string; p: number; q: number; r?: boolean; pt?: number };
-type Comando = { cmd: "add"; codigo: number | null; qtd: number; erro?: boolean } | { cmd: "carrinho" | "limpar" | "finalizar" } | { cmd: "remover"; n: number };
+type Comando = { cmd: "add"; codigo: number | null; qtd: number; erro?: boolean } | { cmd: "carrinho" | "limpar" | "finalizar" | "kits" } | { cmd: "remover"; n: number };
 // Só reconhece a mensagem inteira como comando, para nome de produto ("limpar pele") não virar comando.
 function comandoDoTexto(texto: string): Comando | null {
   const n = normalizar(texto).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   if (/^(ver |meu )?carrinho$/.test(n)) return { cmd: "carrinho" };
   if (/^(limpar|esvaziar)( carrinho)?$/.test(n)) return { cmd: "limpar" };
+  if (/^kits?$|^combos?$/.test(n)) return { cmd: "kits" };
   if (/^(finalizar|fechar|concluir|encerrar)( pedido| compra| carrinho)?$/.test(n)) return { cmd: "finalizar" };
   const rm = n.match(/^(remover|tirar|excluir|retirar) (\d{1,2})$/);
   if (rm) return { cmd: "remover", n: Number(rm[2]) };
@@ -507,6 +508,7 @@ async function tratarComando(c: Comando, conversaId: number, numeroId: string, t
   const mostrar = () => verCarrinho(carrinho);
   switch (c.cmd) {
     case "carrinho": await mostrar(); return;
+    case "kits": await enviarKits(conversaId, numeroId, telefone); return;
     case "limpar": await gravarContexto(conversaId, { ...ctx, carrinho: [] }); await dizer(textos.carrinho_vazio); return;
     case "finalizar":
       if (!carrinho.length) { await dizer(textos.carrinho_vazio); return; }
@@ -568,6 +570,67 @@ async function tratarPedidoCatalogo(itensPedido: { product_retailer_id?: string;
   let topo = adicionados.length ? `✅ Do catálogo: ${adicionados.join(", ")}.\n\n` : "";
   if (faltaram.length) topo += `⚠️ Não entrou no carrinho: ${faltaram.join(", ")} (sem estoque ou sem preço no momento).\n\n`;
   if (cheio) topo += "⚠️ Seu carrinho chegou ao limite de itens; o restante do pedido do catálogo não entrou.\n\n";
+  topo += textoCarrinho(carrinho);
+  await comBotoes({ corpo: topo + "\n\n" + textos.carrinho_rodape_btn, botoes: [B.finalizar, B.esvaziar, B.menu] }, topo + "\n\n" + textos.carrinho_rodape);
+}
+
+// Kits prontos (#6): o cliente digita "kits" e vê a lista (até 10) com o que tem em cada um e o preço total,
+// já calculado na hora pelo preço atual (nunca o preço salvo no cadastro do kit). Tocar num kit adiciona tudo
+// de uma vez ao carrinho, igual ao pedido montado pelo catálogo nativo (mesma validação de preço/estoque).
+async function kitsAtivos(): Promise<{ id: number; nome: string; itens: { product_id: number; qtd: number }[] }[]> {
+  const { data } = await db.from("wa_kits").select("id,nome,itens").eq("ativo", true).order("ordem").order("id").limit(10);
+  return (data ?? []) as any[];
+}
+async function enviarKits(conversaId: number, numeroId: string, telefone: string) {
+  const dizer = (x: string) => enviarTexto(conversaId, numeroId, telefone, x);
+  const kits = await kitsAtivos();
+  if (!kits.length) { await dizer("No momento não temos nenhum kit pronto. Digite o nome do produto que você procura. 🔎"); return; }
+  const idsProduto = [...new Set(kits.flatMap((k) => k.itens.map((i) => i.product_id)))];
+  const { data: linhas } = await db.from("wa_produtos").select(COLS).in("product_id", idsProduto);
+  const prods = new Map(agrupar((linhas ?? []) as Linha[]).map((p) => [p.id, p]));
+  const lista: LinhaLista[] = [];
+  for (const k of kits) {
+    let total = 0, faltou = false;
+    for (const it of k.itens) {
+      const p = prods.get(it.product_id);
+      const preco = p ? precoDoCarrinho(p) : null;
+      if (!p || preco == null || p.estoque <= 0) { faltou = true; break; }
+      total += preco * Math.max(1, it.qtd || 1);
+    }
+    if (faltou) continue; // kit com item em falta não aparece (evita frustrar o cliente)
+    lista.push({ id: `kit:${k.id}`, title: k.nome.slice(0, 24), description: `${k.itens.length} item(ns) · ${brl(total)}` });
+  }
+  if (!lista.length) { await dizer("Os kits estão temporariamente indisponíveis (sem estoque). Digite o nome do produto que você procura. 🔎"); return; }
+  const corpo = "🧺 *Kits prontos* — toque num kit para colocar tudo no seu carrinho de uma vez:";
+  await enviarInterativo(conversaId, numeroId, telefone, { corpo, lista: { botao: "Ver kits", linhas: lista } },
+    () => enviarTexto(conversaId, numeroId, telefone, corpo + "\n\n" + lista.map((l) => `• ${l.title} — ${l.description}`).join("\n")));
+}
+async function tratarKit(kitId: number, conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, ctx: Contexto) {
+  const { data: k } = await db.from("wa_kits").select("id,nome,itens").eq("id", kitId).eq("ativo", true).maybeSingle();
+  const comBotoes = (i: Interativo, fb: string) => enviarInterativo(conversaId, numeroId, telefone, i, () => enviarTexto(conversaId, numeroId, telefone, fb));
+  if (!k) { await enviarTexto(conversaId, numeroId, telefone, "Esse kit não está mais disponível. Digite *kits* para ver os atuais."); return; }
+  let carrinho = ctx.carrinho ?? [];
+  const adicionados: string[] = [];
+  const faltaram: string[] = [];
+  let cheio = false;
+  const itens = (k.itens ?? []) as { product_id: number; qtd: number }[];
+  for (const it of itens.slice(0, 30)) {
+    const qtd = Math.min(99, Math.max(1, Math.trunc(Number(it.qtd) || 1)));
+    const { data: linhas } = await db.from("wa_produtos").select(COLS).eq("product_id", it.product_id);
+    const p = agrupar((linhas ?? []) as Linha[]).find((x) => x.id === it.product_id);
+    if (!p) { faltaram.push(`código ${it.product_id}`); continue; }
+    const preco = precoDoCarrinho(p);
+    if (preco == null || p.estoque <= 0) { faltaram.push(p.titulo); continue; }
+    const novo = adicionarAoCarrinho(carrinho, { id: p.id, t: p.titulo, p: preco, q: qtd, r: p.receita, pt: p.preco ?? preco });
+    if (!novo) { cheio = true; break; }
+    carrinho = novo;
+    adicionados.push(`${qtd}x ${p.titulo}`);
+  }
+  await gravarContexto(conversaId, { ...ctx, carrinho });
+  await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
+  let topo = adicionados.length ? `✅ Do *${k.nome}*: ${adicionados.join(", ")}.\n\n` : `⚠️ O *${k.nome}* ficou indisponível agora.\n\n`;
+  if (faltaram.length) topo += `⚠️ Não entrou no carrinho: ${faltaram.join(", ")} (sem estoque ou sem preço no momento).\n\n`;
+  if (cheio) topo += "⚠️ Seu carrinho chegou ao limite de itens; o restante do kit não entrou.\n\n";
   topo += textoCarrinho(carrinho);
   await comBotoes({ corpo: topo + "\n\n" + textos.carrinho_rodape_btn, botoes: [B.finalizar, B.esvaziar, B.menu] }, topo + "\n\n" + textos.carrinho_rodape);
 }
@@ -938,6 +1001,12 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     if (!(await enviarCatalogo(conversa.id, numeroId, telefone, "Toque em um produto pra ver o preço e adicionar ao carrinho. Se não achar o que precisa, é só digitar o nome aqui que eu busco. 🔎"))) {
       await enviarTexto(conversa.id, numeroId, telefone, "O catálogo não está disponível agora. Digite o nome do produto que você procura, que eu busco pra você. 🔎");
     }
+    return;
+  }
+  // Toque num kit pronto ("🧺 Kits prontos", veja comando "kits"): adiciona tudo do kit ao carrinho de uma vez.
+  if (idDoInterativo(m)?.startsWith("kit:")) {
+    const kitId = Number(idDoInterativo(m)!.slice(4));
+    if (Number.isInteger(kitId)) await tratarKit(kitId, conversa.id, numeroId, telefone, textos, ctx);
     return;
   }
 
