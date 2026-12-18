@@ -34,6 +34,9 @@ export const horaBR = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeZo
 export const TEXTOS_PIX = {
   cobranca: (p: { pedido: number; total: number; ate: string }) =>
     `💚 Pedido #${p.pedido} conferido! Total: *${brlPix(p.total)}*.\n\nPague pelo *Pix copia e cola* (vale até as ${horaBR(p.ate)}). Toque e segure no código da próxima mensagem para copiar e cole no app do seu banco.\n\nAssim que o pagamento for concluído, seu pedido já vai direto para a separação. 📦`,
+  // Mesma cobrança, mas para a mensagem com o botão nativo "Copy Pix code" (não existe "próxima mensagem": o próprio botão copia o código).
+  cobrancaBotao: (p: { pedido: number; total: number; ate: string }) =>
+    `💚 Pedido #${p.pedido} conferido! Total: *${brlPix(p.total)}*.\n\nToque no botão abaixo para copiar o código Pix (vale até as ${horaBR(p.ate)}) e cole no app do seu banco.\n\nAssim que o pagamento for concluído, seu pedido já vai direto para a separação. 📦`,
   avisoExpirando: (pedido: number) =>
     `⏳ Faltam só 5 minutinhos para o Pix do pedido #${pedido} vencer! Se ainda não pagou, corre lá para não perder o código. 💚`,
   pago: (total: number) => `✅ Recebemos seu Pix de *${brlPix(total)}*! Obrigado. 💚 Estamos enviando seu pedido para a separação.`,
