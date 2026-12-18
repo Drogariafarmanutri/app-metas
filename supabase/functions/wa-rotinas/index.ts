@@ -4,6 +4,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { pedirAvaliacoes } from "./avaliacao.ts";
 import { recuperarConversas } from "./recuperar.ts";
 import { ajudarQuemParouNoMenu } from "./ajuda.ts";
+import { verificarQualidadeMeta } from "./qualidade.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 Deno.serve(async () => {
@@ -13,6 +14,7 @@ Deno.serve(async () => {
   try { resultado.avaliacao = await pedirAvaliacoes(db, WA_TOKEN); } catch (e) { console.error("avaliacao", String(e)); resultado.avaliacao = { erro: String(e) }; }
   try { resultado.recuperacao = await recuperarConversas(db, WA_TOKEN); } catch (e) { console.error("recuperacao", String(e)); resultado.recuperacao = { erro: String(e) }; }
   try { resultado.menu_ajuda = await ajudarQuemParouNoMenu(db, WA_TOKEN); } catch (e) { console.error("menu_ajuda", String(e)); resultado.menu_ajuda = { erro: String(e) }; }
+  try { resultado.qualidade_meta = await verificarQualidadeMeta(db, WA_TOKEN); } catch (e) { console.error("qualidade_meta", String(e)); resultado.qualidade_meta = { erro: String(e) }; }
   console.log(JSON.stringify(resultado));
   return new Response(JSON.stringify(resultado), { status: 200, headers: { "content-type": "application/json" } });
 });
