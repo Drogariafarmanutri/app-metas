@@ -231,6 +231,7 @@ const B = {
   menu: { id: "menu", title: "Menu inicial" },
   atendente: { id: "m5", title: "Falar c/ atendente" },
   carrinho: { id: "cart", title: "Ver carrinho" },
+  catalogo: { id: "cat", title: "📒 Ver catálogo" },
   finalizar: { id: "fin", title: "✅ Finalizar pedido" },
   esvaziar: { id: "lim", title: "🗑 Esvaziar" },
   preco: { id: "m1", title: "Consultar preço" },
@@ -243,7 +244,7 @@ function semPerguntaRepetida(saudacao: string, corpoMenu: string): string {
   return saudacao.replace(PERGUNTA_AJUDA, "").trim();
 }
 function interativoMenu(corpo: string): Interativo {
-  return { corpo, botoes: [{ id: "m1", title: "Consultar preço" }, { id: "m5", title: "Falar c/ atendente" }] };
+  return { corpo, botoes: [{ id: "m1", title: "Consultar preço" }, B.catalogo, { id: "m5", title: "Falar c/ atendente" }] };
 }
 function precoLinha(p: Produto): string {
   const preco = p.preco == null || p.preco <= 0 ? "consulte" : brl(p.promo ?? p.preco);
@@ -391,6 +392,24 @@ async function enviarInterativo(conversaId: number, numeroId: string, para: stri
   await fallback();
 }
 
+// Manda o catálogo nativo do WhatsApp (o que o cliente abre tocando "📒 Ver catálogo" no menu). Usa o catálogo padrão
+// já conectado a este número no Commerce Manager/WhatsApp Manager — não precisa dizer qual catálogo é aqui. Só traz
+// o que foi sincronizado por wa-sync-produtos (perfumaria/suplementos/higiene; nenhum medicamento, por causa da
+// restrição da Meta para venda de medicamento no catálogo).
+async function enviarCatalogo(conversaId: number, numeroId: string, telefone: string, texto: string): Promise<boolean> {
+  if (!WA_TOKEN) return false;
+  const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: numeroParaEnvio(telefone), type: "interactive", interactive: { type: "catalog_message", body: { text: texto.slice(0, 1024) }, action: { name: "catalog_message" } } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("catálogo recusado pela Meta", r.status, JSON.stringify(j).slice(0, 300)); return false; }
+  await db.from("wa_mensagens").insert({ conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "interactive", texto, status_envio: "sent" });
+  await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversaId);
+  return true;
+}
+
 async function enviarFoto(conversaId: number, numeroId: string, para: string, produtoId: number, legenda: string): Promise<boolean> {
   if (!WA_TOKEN) return false;
   const link = await urlFoto(produtoId);
@@ -517,6 +536,40 @@ async function tratarComando(c: Comando, conversaId: number, numeroId: string, t
       return;
     }
   }
+}
+
+// Cliente montou o carrinho pelo catálogo nativo do WhatsApp (botão "Ver catálogo") e mandou o pedido: m.order.product_items
+// traz um retailer_id por item (o "p<product_id>" que a sincronização do catálogo usa) e a quantidade. Mesma validação do
+// comando "add" de sempre (preço e estoque na hora, nunca confia no preço que veio do catálogo), só que tudo de uma vez,
+// numa mensagem só no final — em vez de uma confirmação por item, que ficaria repetitivo com vários produtos.
+async function tratarPedidoCatalogo(itensPedido: { product_retailer_id?: string; quantity?: number }[], conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, ctx: Contexto) {
+  let carrinho = ctx.carrinho ?? [];
+  const adicionados: string[] = [];
+  const faltaram: string[] = [];
+  let cheio = false;
+  for (const it of (itensPedido ?? []).slice(0, 30)) {
+    const id = Number(String(it.product_retailer_id ?? "").replace(/\D/g, ""));
+    const qtd = Math.min(99, Math.max(1, Math.trunc(Number(it.quantity) || 1)));
+    if (!Number.isInteger(id) || id < 1) continue;
+    const { data: linhas } = await db.from("wa_produtos").select(COLS).eq("product_id", id);
+    const p = agrupar((linhas ?? []) as Linha[]).find((x) => x.id === id);
+    if (!p) { faltaram.push(`código ${id}`); continue; }
+    const preco = precoDoCarrinho(p);
+    if (preco == null || p.estoque <= 0) { faltaram.push(p.titulo); continue; }
+    const novo = adicionarAoCarrinho(carrinho, { id: p.id, t: p.titulo, p: preco, q: qtd, r: p.receita, pt: p.preco ?? preco });
+    if (!novo) { cheio = true; break; }
+    carrinho = novo;
+    adicionados.push(`${qtd}x ${p.titulo}`);
+  }
+  await gravarContexto(conversaId, { ...ctx, carrinho });
+  await db.from("wa_conversas").update({ etapa: "preco" }).eq("id", conversaId);
+  const comBotoes = (i: Interativo, fb: string) => enviarInterativo(conversaId, numeroId, telefone, i, () => enviarTexto(conversaId, numeroId, telefone, fb));
+  if (!adicionados.length && !faltaram.length) { await enviarTexto(conversaId, numeroId, telefone, "Não consegui reconhecer os produtos do catálogo. Digite o nome do produto ou *atendente*."); return; }
+  let topo = adicionados.length ? `✅ Do catálogo: ${adicionados.join(", ")}.\n\n` : "";
+  if (faltaram.length) topo += `⚠️ Não entrou no carrinho: ${faltaram.join(", ")} (sem estoque ou sem preço no momento).\n\n`;
+  if (cheio) topo += "⚠️ Seu carrinho chegou ao limite de itens; o restante do pedido do catálogo não entrou.\n\n";
+  topo += textoCarrinho(carrinho);
+  await comBotoes({ corpo: topo + "\n\n" + textos.carrinho_rodape_btn, botoes: [B.finalizar, B.esvaziar, B.menu] }, topo + "\n\n" + textos.carrinho_rodape);
 }
 
 function opcaoDoMenu(texto: string | null): string | null {
@@ -880,6 +933,14 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     await db.from("wa_conversas").update({ etapa: "menu" }).eq("id", conversa.id);
   };
 
+  // Toque em "📒 Ver catálogo": manda o catálogo nativo da Meta; se recusar (ex.: catálogo ainda não sincronizado/conectado), cai no menu de busca por texto de sempre.
+  if (idDoInterativo(m) === "cat") {
+    if (!(await enviarCatalogo(conversa.id, numeroId, telefone, "Toque em um produto pra ver o preço e adicionar ao carrinho. Se não achar o que precisa, é só digitar o nome aqui que eu busco. 🔎"))) {
+      await enviarTexto(conversa.id, numeroId, telefone, "O catálogo não está disponível agora. Digite o nome do produto que você procura, que eu busco pra você. 🔎");
+    }
+    return;
+  }
+
   if (conversa.etapa === "novo") {
     if (!dentroDoHorario(textos.abre, textos.fecha)) {
       const aviso = semPerguntaRepetida(cumprimento, textos.menu_corpo) + "\n\n" + preencher(textos.fora_horario, vars) + "\n\n";
@@ -891,6 +952,11 @@ async function triagem(conversa: { id: number; status: string; etapa: string; co
     return;
   }
 
+  // Pedido montado no catálogo nativo do WhatsApp (botão "Ver catálogo"): entra no carrinho de sempre, não vai pra pessoa.
+  if (m.type === "order" && Array.isArray(m.order?.product_items)) {
+    await tratarPedidoCatalogo(m.order.product_items, conversa.id, numeroId, telefone, textos, ctx);
+    return;
+  }
   // Foto, áudio, receita etc.: vai direto para uma pessoa.
   if (m.type !== "text" && m.type !== "interactive" && m.type !== "button") {
     await passarParaPessoa();
