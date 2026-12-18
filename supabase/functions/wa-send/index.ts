@@ -241,10 +241,14 @@ async function acaoPedido(acao: string, conversaId: string, pedidoId: number, d:
       return { status: 502, corpo: { error: motivo } };
     };
     if (!l?.length) { try { await pixMod!.cancelarCobranca(pix.txid); } catch { /* a cobrança vence sozinha */ } return { status: 409, corpo: { error: "pedido_ja_enviado" } }; }
-    const { enviarTextoWa } = await import("../_shared/pixpedido.ts");
+    const { enviarTextoWa, enviarPixBotao } = await import("../_shared/pixpedido.ts");
     const { TEXTOS_PIX } = await import("../_shared/pix.ts");
-    if (!(await enviarTextoWa(db, WA_TOKEN, conversaId, TEXTOS_PIX.cobranca({ pedido: pedidoId, total: Number(campos.total), ate: pix.expira }), eu))) return await fechar("meta_recusou");
-    if (!(await enviarTextoWa(db, WA_TOKEN, conversaId, pix.copia, eu))) return await fechar("meta_recusou");
+    // Tenta primeiro o botão nativo "Copy Pix code" (uma mensagem só, sem "toque e segure"); se não estiver configurado
+    // ou a Meta recusar, cai no Pix de sempre (duas mensagens de texto).
+    if (!(await enviarPixBotao(db, WA_TOKEN, conversaId, { pedido: pedidoId, total: Number(campos.total), copia: pix.copia, ate: pix.expira }, eu))) {
+      if (!(await enviarTextoWa(db, WA_TOKEN, conversaId, TEXTOS_PIX.cobranca({ pedido: pedidoId, total: Number(campos.total), ate: pix.expira }), eu))) return await fechar("meta_recusou");
+      if (!(await enviarTextoWa(db, WA_TOKEN, conversaId, pix.copia, eu))) return await fechar("meta_recusou");
+    }
     return { status: 200, corpo: { ok: true, pix: { expira_em: pix.expira } } };
   }
   return l?.length ? { status: 200, corpo: { ok: true, cupom: rc.cupom ? { pct: Number(rc.cupom.pct), aplicado: rc.aplicado, desconto: rc.desconto, falta: rc.minimoFaltando } : null } } : { status: 409, corpo: { error: "pedido_ja_enviado" } };
