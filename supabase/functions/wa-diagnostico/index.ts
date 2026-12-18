@@ -66,7 +66,7 @@ Deno.serve(async (req: Request) => {
   const contas = [];
   for (const id of ids) {
     const info = await graph(`/${id}?fields=name,currency,account_review_status`);
-    const nums = await graph(`/${id}/phone_numbers?fields=id,display_phone_number,verified_name,status,platform_type,is_on_biz_app`);
+    const nums = await graph(`/${id}/phone_numbers?fields=id,display_phone_number,verified_name,status,platform_type,is_on_biz_app,quality_rating,whatsapp_business_manager_messaging_limit`);
     const apps = await graph(`/${id}/subscribed_apps`);
     contas.push({
       id, acessivel: !info?.erro, nome: info?.name ?? null, erro_conta: info?.erro ?? null,
