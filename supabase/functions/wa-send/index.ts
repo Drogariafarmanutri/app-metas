@@ -7,6 +7,7 @@
 //   IA (foto): { conversa_id, acao: "ia_receita", mensagem_id } lê uma foto que o cliente mandou (receita, caixa de remédio) e devolve { texto } com nome + princípio ativo identificados (exige ser o atendente da conversa)
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
+//   Foto avulsa (do celular/computador do atendente) pro cliente: { conversa_id, acao: "anexo_enviar", mime, base64, texto? (legenda) } (o atendente da conversa; janela de 24 h; máx. 5 MB, jpeg/png/webp)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
 //   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos) }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
@@ -274,6 +275,7 @@ async function linhasDeProdutos(ids: number[]): Promise<{ id: string; title: str
 // ---- atalhos de encarte (só gerente): imagens no bucket wa-atalhos + resposta rápida com imagens
 const BUCKET_ATALHOS = "wa-atalhos";
 const CAMINHO_ATALHO = /^[a-z0-9_-]{1,40}\/[A-Za-z0-9._-]{1,80}$/;
+const BUCKET_ANEXOS = "wa-anexos";
 const pastaDe = (nome: string) => nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "atalho";
 async function acaoAtalho(c: any, eu: string): Promise<{ status: number; corpo: unknown }> {
   if (!(await ehGerente(eu))) return { status: 403, corpo: { error: "so_gerente" } };
@@ -464,6 +466,37 @@ Deno.serve(async (req: Request) => {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { console.error("figurinha", r.status, JSON.stringify(j)); return json(502, { error: "meta_recusou" }); }
     await db.from("wa_mensagens").insert({ conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: "sticker", texto: `🙏 [Figurinha: ${fig.rotulo}]`, status_envio: "sent" });
+    return json(200, { ok: true });
+  }
+
+  if (acao === "anexo_enviar") { // o atendente manda uma foto avulsa (do celular/computador dele) pro cliente
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
+    if (Date.now() - ult > 24 * 3600 * 1000) return json(409, { error: "janela_24h_encerrada" });
+    const mime = String(corpo.mime ?? "");
+    if (!/^image\/(jpeg|png|webp)$/.test(mime)) return json(400, { error: "formato_invalido" });
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(String(corpo.base64 ?? "")), (c) => c.charCodeAt(0)); }
+    catch { return json(400, { error: "imagem_invalida" }); }
+    if (bytes.length < 1 || bytes.length > 5 * 1024 * 1024) return json(400, { error: "imagem_vazia_ou_grande" });
+    const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+    const caminho = `${eu}/${crypto.randomUUID()}.${ext}`;
+    const { error: erroUpload } = await db.storage.from(BUCKET_ANEXOS).upload(caminho, bytes, { contentType: mime, upsert: true });
+    if (erroUpload) return json(500, { error: "falha_upload" });
+    const legenda = txt(texto, 1000);
+    const link = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${BUCKET_ANEXOS}/${caminho}`;
+    const d = String(telefone).replace(/\D/g, ""), para = /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+    const r = await fetch(`https://graph.facebook.com/v21.0/${(conv as any).numero_id}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "image", image: { link, ...(legenda ? { caption: legenda } : {}) } }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error("anexo_enviar", r.status, JSON.stringify(j)); return json(502, { error: "meta_recusou", detalhe: j?.error?.message }); }
+    await db.from("wa_mensagens").insert({
+      conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: eu,
+      tipo: "image", texto: legenda || null, status_envio: "sent", midia_path: `anexo/${caminho}`, midia_mime: mime,
+    });
+    await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
     return json(200, { ok: true });
   }
 
