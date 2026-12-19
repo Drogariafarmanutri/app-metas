@@ -117,6 +117,12 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .sug-b{display:flex;gap:8px;margin-top:8px}
 .sug-b button{border:1px solid var(--borda);border-radius:10px;padding:7px 12px;background:#fff}
 .sug-b .primario{background:var(--azul,#1B7BC0);color:#fff;border-color:transparent}
+.receita-wrap{align-self:flex-start;max-width:min(78%,520px);display:flex;flex-direction:column;gap:6px}
+.receita-wrap button{align-self:flex-start;border:1px solid var(--borda);border-radius:10px;padding:6px 10px;background:#fff;font-size:13px;cursor:pointer;font-weight:700;color:var(--azul-escuro)}
+.receita-wrap button:disabled{opacity:.6;cursor:default}
+.receita-result{padding:10px 12px;background:#EEF0FF;border:1px solid #B9C0F5;border-radius:12px}
+.receita-t{font-size:12px;font-weight:700;color:#2D3A9E;margin-bottom:4px}
+.receita-txt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 .add-ped{background:#E7F6EC;border-color:#9AD3AE;color:#14663A;font-weight:600}
 .rapidas .ia{background:#EEF0FF;border-color:#B9C0F5;color:#2D3A9E;font-weight:600}
 .rapidas .ia:disabled{opacity:.6}
@@ -257,6 +263,7 @@ const S = {
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {} },
   anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
   equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(), transfEstoque: [],
+  receitaCarregando: null, receitaAnalise: null,
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -658,7 +665,13 @@ function painelHTML() {
     const conteudo = [anexo, m.texto && !(m.tipo === "sticker" && m.direcao === "saida") ? esc(m.texto) : ""].filter(Boolean).join("<br>");
     const st = m.direcao === "saida" ? (m.status_envio === "failed" ? " · não entregue" : m.status_envio === "read" ? " · lida" : m.status_envio === "delivered" ? " · entregue" : "") : "";
     const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : "Atendente"}</span>` : "";
-    return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>`;
+    // Foto mandada pelo cliente: botão para a IA ler o que está escrito (receita, caixinha de remédio) e sugerir nome + princípio ativo.
+    let receitaExtra = "";
+    if (pode && m.direcao === "entrada" && m.tipo === "image" && url) {
+      const ocupado = S.receitaCarregando === m.id;
+      receitaExtra = `<div class="receita-wrap"><button type="button" data-receita-analisar="${m.id}" ${ocupado ? "disabled" : ""}>${ocupado ? "📋 Analisando…" : "📋 Analisar foto (nome e princípio ativo)"}</button>${S.receitaAnalise?.msgId === m.id ? `<div class="receita-result"><div class="receita-t">📋 O que a IA leu na foto (confira antes de confiar — não é diagnóstico)</div><div class="receita-txt">${esc(S.receitaAnalise.texto)}</div></div>` : ""}</div>`;
+    }
+    return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>${receitaExtra}`;
   }).join("");
   return `<div class="chat">
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
@@ -1175,6 +1188,18 @@ raiz.addEventListener("click", async (ev) => {
     } catch (e) { console.error(e); toast(msgErro(e)); }
     S.iaOcupada = false;
     const b = document.getElementById("b-ia"); if (b) { b.disabled = false; b.textContent = "✨ Sugerir resposta"; }
+    return;
+  }
+  if (t.dataset.receitaAnalisar) {
+    const msgId = t.dataset.receitaAnalisar, conv = S.aberta;
+    if (S.receitaCarregando) return;
+    S.receitaCarregando = msgId; S.receitaAnalise = null; desenhar();
+    try {
+      const { texto } = await chamar({ conversa_id: conv, acao: "ia_receita", mensagem_id: msgId });
+      if (S.aberta === conv) S.receitaAnalise = { msgId, texto };
+    } catch (e) { console.error(e); toast(e.message === "ia_sem_imagem" ? "Não achei essa foto para analisar." : msgErro(e)); }
+    S.receitaCarregando = null;
+    if (S.aberta === conv) desenhar();
     return;
   }
   if (t.dataset.rapida != null) {
