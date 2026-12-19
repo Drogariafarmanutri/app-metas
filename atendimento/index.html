@@ -157,6 +157,8 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .compor .primario{height:44px}
 .compor{position:relative}
 .compor .b-emoji{height:44px;width:44px;border:1.5px solid var(--campo);border-radius:12px;background:#fff;font-size:20px;line-height:1;padding:0}
+.compor .b-anexar{height:44px;width:44px;border:1.5px solid var(--campo);border-radius:12px;background:#fff;font-size:19px;line-height:1;padding:0}
+.compor .b-anexar:disabled{opacity:.5}
 .emoji-pop{position:absolute;left:14px;bottom:62px;z-index:8;width:min(340px,calc(100% - 28px));max-height:240px;overflow:auto;background:#fff;border:1px solid var(--campo);border-radius:14px;box-shadow:0 8px 24px #0003;padding:8px}
 .emoji-pop h4{margin:6px 4px 2px;font-size:12px;color:var(--cinza)}
 .emoji-pop .grade{display:flex;flex-wrap:wrap}
@@ -255,7 +257,7 @@ const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {} },
-  anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
+  anexo: {}, atalhoImg: {}, anexoLivre: {}, enviandoAnexo: false, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
   equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(), transfEstoque: [],
 };
 
@@ -514,6 +516,10 @@ const ERROS = {
   janela_24h_encerrada: "Passaram 24 h da última mensagem do cliente. O WhatsApp só permite mensagem modelo agora.",
   sem_foto: "Este produto ainda não tem foto cadastrada.",
   meta_recusou: "O WhatsApp recusou o envio. Tente de novo.",
+  formato_invalido: "Formato de imagem não aceito (use JPEG, PNG ou WEBP).",
+  imagem_invalida: "Essa foto não pôde ser lida. Tente outra.",
+  imagem_vazia_ou_grande: "Essa foto está vazia ou passa de 5 MB.",
+  falha_upload: "Não consegui enviar essa foto. Tente de novo.",
   pedido_ja_enviado: "Este pedido já foi enviado ou cancelado. Atualize a tela.",
   pedido_nao_encontrado: "Pedido não encontrado.",
   login_necessario: "Sua sessão expirou. Entre de novo.",
@@ -669,9 +675,12 @@ function painelHTML() {
     ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button><button type="button" id="b-total" class="ia" title="Coloca na mensagem só o valor total do pedido atual">💰 Enviar total</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
+    ${pode && S.anexoLivre[S.aberta] ? `<div class="anexo"><img src="${S.anexoLivre[S.aberta].preview}" alt=""><span>Vai com a foto que você escolheu (anexe o texto como legenda, se quiser)</span><button type="button" id="b-tirar-anexo-livre" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       ${pode && S.emoji ? `<div class="emoji-pop" role="dialog" aria-label="Emojis">${emojiHtml()}</div>` : ""}
       <button type="button" id="b-emoji" class="b-emoji" title="Emojis" aria-label="Abrir emojis" aria-expanded="${pode && S.emoji ? "true" : "false"}" ${pode ? "" : "disabled"}>😊</button>
+      <button type="button" id="b-anexar" class="b-anexar" title="Anexar foto (do celular/computador)" aria-label="Anexar foto" ${pode && !S.enviandoAnexo ? "" : "disabled"}>📎</button>
+      <input type="file" id="arquivo-anexo" accept="image/jpeg,image/png,image/webp" hidden>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
       <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>
   </div>
@@ -1126,6 +1135,8 @@ raiz.addEventListener("click", async (ev) => {
   }
   if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
   if (t.id === "b-tirar-atalho") { delete S.atalhoImg[S.aberta]; desenhar(); return; }
+  if (t.id === "b-tirar-anexo-livre") { delete S.anexoLivre[S.aberta]; desenhar(); return; }
+  if (t.id === "b-anexar") { document.getElementById("arquivo-anexo")?.click(); return; }
   if (t.dataset.addPedido != null) {
     if (S.ocupado) return;
     if (!minhas(atual() || {})) { toast("Assuma a conversa para montar o pedido."); return; }
@@ -1192,16 +1203,19 @@ raiz.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const box = document.getElementById("texto");
   const texto = box.value.trim();
-  if (!texto || S.ocupado) return;
   const id = S.aberta;
-  S.ocupado = true; box.disabled = true;
+  const livre = S.anexoLivre[id];
+  if ((!texto && !livre) || S.ocupado) return;
+  S.ocupado = true; if (livre) S.enviandoAnexo = true; box.disabled = true;
   try {
-    await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id, preco_final: S.anexo[id].preco } : {}) });
+    if (livre) await chamar({ conversa_id: id, acao: "anexo_enviar", mime: livre.mime, base64: livre.base64, texto });
+    else await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id, preco_final: S.anexo[id].preco } : {}) });
     // Limpa a caixa que está na tela agora (ela pode ter sido redesenhada durante o envio); sem isso o texto antigo volta como rascunho.
     const atual = document.getElementById("texto"); if (atual) atual.value = ""; box.value = "";
-    delete S.rascunhos[id]; delete S.anexo[id]; delete S.atalhoImg[id];
+    if (livre?.preview) URL.revokeObjectURL(livre.preview);
+    delete S.rascunhos[id]; delete S.anexo[id]; delete S.atalhoImg[id]; delete S.anexoLivre[id];
   } catch (e) { console.error(e); toast(msgErro(e)); S.rascunhos[id] = texto; }
-  S.ocupado = false;
+  S.ocupado = false; S.enviandoAnexo = false;
   await atualizar(true);
   document.getElementById("texto")?.focus();
 });
@@ -1220,7 +1234,23 @@ function editarPedido(ev) {
   [`ped-total-${pid}`, `ped-total2-${pid}`].forEach((i) => { const x = document.getElementById(i); if (x) x.textContent = tot; });
   return true;
 }
-raiz.addEventListener("change", (ev) => {
+raiz.addEventListener("change", async (ev) => {
+  if (ev.target.id === "arquivo-anexo") {
+    const arq = ev.target.files[0]; ev.target.value = "";
+    if (!arq) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(arq.type)) { toast("Formato de imagem não aceito (use JPEG, PNG ou WEBP)."); return; }
+    if (arq.size > 5 * 1024 * 1024) { toast("Essa foto passa de 5 MB — escolha uma menor."); return; }
+    const id = S.aberta;
+    try {
+      const buf = await arq.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      S.anexoLivre[id] = { mime: arq.type, base64: btoa(bin), preview: URL.createObjectURL(arq) };
+      delete S.anexo[id]; delete S.atalhoImg[id];
+      desenhar();
+    } catch (e) { console.error(e); toast("Não consegui ler essa foto."); }
+    return;
+  }
   const d = S.dialogo;
   if (d && ev.target.id === "d-para") { d.para = ev.target.value; return desenhar(); }
   if (d && ev.target.id === "d-motivo") { d.motivo = ev.target.value; return desenhar(); }
