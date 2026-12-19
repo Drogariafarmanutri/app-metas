@@ -4,6 +4,7 @@
 //   Atalho de encarte (só gerente): { acao: "atalho_imagem", atalho, base64, mime, ordem } | "atalho_salvar" (atalho, texto, imagens[], setores[], valida_ate) | "atalho_apagar" (atalho).
 //   Enviar atalho com imagens: { conversa_id, texto, imagens: ["pasta/arquivo.jpg", ...], produtos: [códigos] (lista "Escolher produtos" para o cliente pôr no pedido) }
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
+//   IA (foto): { conversa_id, acao: "ia_receita", mensagem_id } lê uma foto que o cliente mandou (receita, caixa de remédio) e devolve { texto } com nome + princípio ativo identificados (exige ser o atendente da conversa)
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
@@ -12,7 +13,7 @@
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
-import { sugerirResposta } from "./ia.ts";
+import { sugerirResposta, analisarReceita } from "./ia.ts";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
 // O painel do Farmanutri TV (rede local da loja) também cria atalhos de encarte e precisa passar pelo CORS.
@@ -423,6 +424,23 @@ Deno.serve(async (req: Request) => {
     if (!chave) return json(503, { error: "ia_nao_configurada" });
     const r = await sugerirResposta(db, conversa_id, chave, Deno.env.get("IA_MODELO") ?? "claude-haiku-5-5");
     return r.texto ? json(200, { texto: r.texto }) : json(r.erro === "conversa_vazia" ? 400 : 502, { error: r.erro });
+  }
+
+  if (acao === "ia_receita") {
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const chave = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!chave) return json(503, { error: "ia_nao_configurada" });
+    const mensagemId = String(corpo.mensagem_id ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(mensagemId)) return json(400, { error: "dados_invalidos" });
+    const { data: msg } = await db.from("wa_mensagens").select("midia_path,midia_mime,tipo,direcao").eq("id", mensagemId).eq("conversa_id", conversa_id).maybeSingle();
+    if (!msg || msg.direcao !== "entrada" || msg.tipo !== "image" || !msg.midia_path || !(msg.midia_mime || "").startsWith("image/")) return json(404, { error: "ia_sem_imagem" });
+    const { data: arq, error: erroArq } = await db.storage.from("wa-midia").download(msg.midia_path);
+    if (erroArq || !arq) return json(404, { error: "ia_sem_imagem" });
+    const bytes = new Uint8Array(await arq.arrayBuffer());
+    let binario = ""; for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const base64 = btoa(binario);
+    const r = await analisarReceita(base64, msg.midia_mime, chave, Deno.env.get("IA_MODELO") ?? "claude-haiku-5-5");
+    return r.texto ? json(200, { texto: r.texto }) : json(502, { error: r.erro });
   }
 
   if (acao === "pedido_adicionar") {
