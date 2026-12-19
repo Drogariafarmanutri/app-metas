@@ -28,6 +28,8 @@
   form{display:flex;gap:6px;padding:8px;background:#f0f0f0}
   form input{flex:1;padding:10px;border:1px solid #ccc;border-radius:20px;font-size:16px;min-width:0}
   form button{background:#128c7e;color:#fff;border:0;border-radius:20px;padding:0 18px;font-size:15px;cursor:pointer}
+  #foto{background:#fff;color:#128c7e;border:1px solid #128c7e;border-radius:20px;padding:0 14px;font-size:20px;cursor:pointer;line-height:1}
+  #foto:disabled{opacity:.5;cursor:default}
 </style>
 </head>
 <body>
@@ -42,6 +44,8 @@
 <div id="chat" aria-live="polite"></div>
 <form id="f" autocomplete="off">
   <input id="txt" placeholder="Digite como se fosse o cliente…" aria-label="Mensagem">
+  <button id="foto" type="button" title="Mandar uma foto (ex.: receita)" aria-label="Mandar uma foto">📷</button>
+  <input id="arquivoFoto" type="file" accept="image/jpeg,image/png,image/webp" hidden>
   <button type="submit">Enviar</button>
 </form>
 <script>
@@ -134,6 +138,23 @@ $("f").addEventListener("submit", async (ev) => {
   $("txt").value = "";
   await chamar({ acao: "texto", texto: t });
   atualizar();
+});
+$("foto").addEventListener("click", () => $("arquivoFoto").click());
+$("arquivoFoto").addEventListener("change", async () => {
+  const arq = $("arquivoFoto").files[0]; $("arquivoFoto").value = "";
+  if (!arq) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(arq.type)) { $("estado").textContent = "formato de imagem não aceito"; return; }
+  $("foto").disabled = true;
+  try {
+    const buf = await arq.arrayBuffer();
+    let bin = ""; const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const base64 = btoa(bin);
+    const r = await chamar({ acao: "imagem", mime: arq.type, base64 });
+    if (r.erro) $("estado").textContent = r.erro;
+    atualizar();
+  } catch (e) { $("estado").textContent = "falha ao enviar a foto"; }
+  finally { $("foto").disabled = false; }
 });
 $("recomecar").addEventListener("click", async () => {
   await chamar({ acao: "recomecar" });

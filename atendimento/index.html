@@ -186,6 +186,17 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .ped-grade label{display:grid;gap:3px;font-size:12px;font-weight:700;color:var(--cinza)}
 .ped-grade input,.ped-grade select{padding:8px;border:1.5px solid var(--campo);border-radius:8px;font-size:15px;font-weight:400;color:var(--tinta);background:#fff;min-width:0}
 .ped-grade input:disabled,.ped-grade select:disabled{background:#F0F3F6}
+.campo-rua{position:relative}
+.campo-rua-linha{display:flex;gap:4px}
+.campo-rua-linha input{flex:1}
+.lupa-rua{flex:0 0 auto;width:34px;padding:0;border:1.5px solid var(--campo);border-radius:8px;background:#fff;font-size:15px;cursor:pointer}
+.busca-end-pop{position:absolute;z-index:20;top:100%;left:0;right:0;margin-top:4px;background:#fff;border:1.5px solid var(--borda);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:6px;display:grid;gap:4px}
+.busca-end-pop input{width:100%;padding:8px;border:1.5px solid var(--campo);border-radius:8px;font-size:14px;font-weight:400;color:var(--tinta)}
+.busca-end-lista{max-height:180px;overflow:auto;display:grid;gap:2px}
+.busca-end-item{display:block;width:100%;text-align:left;padding:7px 8px;border:none;border-radius:6px;background:transparent;font-size:13px;font-weight:400;color:var(--tinta);cursor:pointer}
+.busca-end-item:hover,.busca-end-item:focus{background:var(--gelo)}
+.busca-end-msg{margin:2px 4px;font-size:12px;color:var(--cinza);font-weight:400}
+.busca-end-fechar{justify-self:end;background:none;border:none;color:var(--cinza);font-size:12px;font-weight:600;cursor:pointer;padding:2px 4px}
 .ped-cli{margin:0;font-size:13px;background:#FFF4CC;border-radius:8px;padding:6px 10px}
 .ped-erro{margin:0;color:var(--vermelho);font-weight:700;font-size:14px}.ped-ok{margin:0;color:var(--verde);font-weight:700;font-size:14px}
 .ped-total{margin:0;font-size:16px;font-weight:700}
@@ -686,6 +697,99 @@ function totalPedido(p) {
   return itens + (entrega ? Number(val(p, "frete", 0)) || 0 : 0);
 }
 function pedidoAberto() { return (S.pedidos || []).slice().reverse().find((p) => p.status === "aguardando" || p.status === "erro" || p.status === "liberado") || null; }
+// ---------------------------------------------------------------- busca de endereço (Google Places), quando o cliente não manda o endereço pronto
+// Campo "Rua" com uma lupa ao lado (só aparece com o campo vazio) que abre uma busca no Google e,
+// ao escolher o resultado, preenche sozinho Rua, Bairro e CEP.
+function campoRua(p, dis) {
+  const valor = esc(val(p, "rua"));
+  const vazio = !val(p, "rua");
+  const aberta = S.buscaEnd && S.buscaEnd.pid === p.id;
+  return `<label class="campo-rua">Rua<div class="campo-rua-linha"><input data-ped-campo="rua" value="${valor}" ${dis} maxlength="200">${!dis && vazio ? `<button type="button" class="lupa-rua" data-busca-rua="${p.id}" aria-label="Buscar endereço no Google">🔍</button>` : ""}</div>${aberta ? `<div class="busca-end-pop" id="busca-end-pop-${p.id}"><button type="button" class="busca-end-fechar" data-busca-fechar="1">Fechar ✕</button><input type="text" id="busca-end-q-${p.id}" placeholder="Digite a rua, nº e bairro…" autocomplete="off" value="${esc(S.buscaEnd.q || "")}"><div class="busca-end-lista" id="busca-end-lista-${p.id}">${listaBuscaEndHTML(p.id)}</div></div>` : ""}</label>`;
+}
+function listaBuscaEndHTML(pid) {
+  if (!S.buscaEnd || S.buscaEnd.pid !== pid) return "";
+  if (S.buscaEnd.buscando) return `<p class="busca-end-msg">Buscando…</p>`;
+  if (S.buscaEnd.erro) return `<p class="busca-end-msg">Não consegui buscar agora. Tente de novo.</p>`;
+  if (!S.buscaEnd.resultados.length) return (S.buscaEnd.q || "").trim().length >= 3 ? `<p class="busca-end-msg">Nenhum endereço encontrado.</p>` : `<p class="busca-end-msg">Digite pelo menos 3 letras.</p>`;
+  return S.buscaEnd.resultados.map((r) => `<button type="button" class="busca-end-item" data-busca-pick="${esc(r.place_id)}" data-busca-pid="${pid}">${esc(r.description)}</button>`).join("");
+}
+function renderizarBuscaEndLista(pid) { const el = document.getElementById(`busca-end-lista-${pid}`); if (el) el.innerHTML = listaBuscaEndHTML(pid); }
+let googleMapsPromise = null;
+function carregarGoogleMaps() {
+  if (googleMapsPromise) return googleMapsPromise;
+  googleMapsPromise = new Promise((resolve, reject) => {
+    if (window.google?.maps?.places) return resolve(window.google);
+    if (!CFG.GOOGLE_MAPS_API_KEY) return reject(new Error("sem_chave_google_maps"));
+    const s = document.createElement("script");
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(CFG.GOOGLE_MAPS_API_KEY)}&libraries=places&language=pt-BR&region=BR`;
+    s.async = true;
+    s.onerror = () => reject(new Error("falha_carregar_google_maps"));
+    s.onload = () => (window.google?.maps?.places ? resolve(window.google) : reject(new Error("falha_carregar_google_maps")));
+    document.head.appendChild(s);
+  });
+  return googleMapsPromise;
+}
+let autocompleteService = null, placesService = null, sessaoBuscaEnd = null;
+// Monte Claros/MG, para priorizar os resultados da cidade (o cliente às vezes digita só a rua).
+const CENTRO_MOC = { lat: -16.735, lng: -43.8575 };
+async function buscarEnderecos(pid, q) {
+  if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+  if ((q || "").trim().length < 3) { S.buscaEnd.resultados = []; S.buscaEnd.buscando = false; S.buscaEnd.erro = false; renderizarBuscaEndLista(pid); return; }
+  S.buscaEnd.buscando = true; renderizarBuscaEndLista(pid);
+  try {
+    const google = await carregarGoogleMaps();
+    if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+    autocompleteService ||= new google.maps.places.AutocompleteService();
+    sessaoBuscaEnd ||= new google.maps.places.AutocompleteSessionToken();
+    autocompleteService.getPlacePredictions({
+      input: q,
+      componentRestrictions: { country: "br" },
+      location: new google.maps.LatLng(CENTRO_MOC.lat, CENTRO_MOC.lng),
+      radius: 30000,
+      sessionToken: sessaoBuscaEnd,
+    }, (previsoes, status) => {
+      if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+      S.buscaEnd.buscando = false;
+      S.buscaEnd.erro = !(status === google.maps.places.PlacesServiceStatus.OK || status === google.maps.places.PlacesServiceStatus.ZERO_RESULTS);
+      S.buscaEnd.resultados = status === google.maps.places.PlacesServiceStatus.OK && previsoes ? previsoes : [];
+      renderizarBuscaEndLista(pid);
+    });
+  } catch (e) {
+    console.error(e);
+    if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+    S.buscaEnd.buscando = false; S.buscaEnd.erro = true; S.buscaEnd.resultados = [];
+    renderizarBuscaEndLista(pid);
+  }
+}
+async function escolherEndereco(pid, placeId) {
+  try {
+    const google = await carregarGoogleMaps();
+    placesService ||= new google.maps.places.PlacesService(document.createElement("div"));
+    placesService.getDetails({ placeId, fields: ["address_component"], sessionToken: sessaoBuscaEnd }, (lugar, status) => {
+      sessaoBuscaEnd = null; // a sessão de cobrança termina ao pegar os detalhes do resultado escolhido
+      if (status !== google.maps.places.PlacesServiceStatus.OK || !lugar) { toast("Não consegui pegar os detalhes desse endereço. Tente de novo."); return; }
+      const comp = (tipo) => lugar.address_components?.find((c) => c.types.includes(tipo))?.long_name || "";
+      const rua = comp("route");
+      const bairro = comp("sublocality") || comp("sublocality_level_1") || comp("neighborhood") || "";
+      const cep = comp("postal_code") || "";
+      preencherEndereco(pid, { rua, bairro, cep });
+    });
+  } catch (e) { console.error(e); toast("Não consegui pegar os detalhes desse endereço. Tente de novo."); }
+}
+function preencherEndereco(pid, { rua, bairro, cep }) {
+  const det = document.querySelector(`details[data-ped="${pid}"]`);
+  const d = (S.edit[pid] = S.edit[pid] || {});
+  const setar = (campoNome, valor) => {
+    if (!valor) return;
+    d[campoNome] = valor;
+    const input = det?.querySelector(`[data-ped-campo="${campoNome}"]`);
+    if (input) input.value = valor;
+  };
+  setar("rua", rua); setar("bairro", bairro); setar("cep", cep);
+  S.buscaEnd = null;
+  desenhar();
+  if (!rua) toast("Achei o endereço, mas o Google não trouxe o nome da rua. Confira com o cliente.");
+}
 // Texto com os itens, o frete (se já escolhido) e o total do pedido atual, para o atendente enviar ao cliente.
 function textoCarrinho() {
   const p = pedidoAberto(); if (!p) return "";
@@ -728,7 +832,7 @@ function pedidoHTML(c) {
           <label>Receber<select data-ped-campo="entrega" ${dis}><option value="1" ${entrega ? "selected" : ""}>Entrega</option><option value="0" ${entrega ? "" : "selected"}>Retirada</option></select></label>
           ${campo("nome", "Nome do cliente", 'maxlength="100"')}
           ${campo("cpf", "CPF (se tiver)", 'inputmode="numeric" maxlength="14"')}
-          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campo("rua", "Rua", 'maxlength="200"')}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
+          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campoRua(p, dis)}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
           <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${fretes().map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
           <label>Pagamento<select data-ped-campo="pagamento" ${dis}><option value="">Escolha…</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}" ${pag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
@@ -982,6 +1086,15 @@ raiz.addEventListener("click", async (ev) => {
       if (!confirm("Finalizar este atendimento? O cliente volta ao robô se escrever de novo.")) return;
       return executar({ conversa_id: S.aberta, acao: "finalizar" }, () => { S.aberta = null; });
   }
+  if (t.dataset.buscaRua) {
+    const pid = Number(t.dataset.buscaRua);
+    S.buscaEnd = S.buscaEnd && S.buscaEnd.pid === pid ? null : { pid, q: "", resultados: [], buscando: false, erro: false };
+    desenhar();
+    if (S.buscaEnd) setTimeout(() => document.getElementById(`busca-end-q-${pid}`)?.focus(), 0);
+    return;
+  }
+  if (t.dataset.buscaFechar != null) { S.buscaEnd = null; desenhar(); return; }
+  if (t.dataset.buscaPick) { escolherEndereco(Number(t.dataset.buscaPid), t.dataset.buscaPick); return; }
   if (t.dataset.pedAcao) {
     const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid), acao = "pedido_" + t.dataset.pedAcao;
     if (!p) return;
@@ -1122,6 +1235,14 @@ raiz.addEventListener("input", (ev) => {
   if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-resumo") { S.dialogo.resumo = ev.target.value; return; }
   if (editarPedido(ev)) return;
   if (ev.target.id === "q-prod") { S.prod.q = ev.target.value; return buscarProduto(); }
+  if (ev.target.id?.startsWith("busca-end-q-")) {
+    const pid = Number(ev.target.id.slice("busca-end-q-".length));
+    if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+    S.buscaEnd.q = ev.target.value;
+    clearTimeout(S.buscaEnd._t);
+    S.buscaEnd._t = setTimeout(() => buscarEnderecos(pid, S.buscaEnd.q), 350);
+    return;
+  }
   if (ev.target.id === "texto") { const e = ev.target; e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight, 140) + "px"; S.rascunhos[S.aberta] = e.value; }
 });
 
