@@ -30,9 +30,11 @@ export async function redirecionarConversasParadas(db: any, agora = Date.now()):
     const nomeCliente = conv.wa_contatos?.nome || `cliente …${String(conv.wa_contatos?.telefone || "").slice(-4)}`;
 
     if (minutosParado >= limiteMin) {
-      const { data: todos } = await db.from("vendedores").select("user_id,ativo,bloqueado,visto_em").not("user_id", "is", null);
+      // Só redireciona pra outro vendedor, nunca pro gerente (gestor = true): se precisar, o gerente já consegue
+      // assumir o cliente direto, sem precisar ser escolhido aqui pela rotina automática.
+      const { data: todos } = await db.from("vendedores").select("user_id,ativo,bloqueado,gestor,visto_em").not("user_id", "is", null);
       const candidatos = (todos ?? [])
-        .filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id !== conv.vendedor_id && v.visto_em && agora - Date.parse(v.visto_em) <= ONLINE_JANELA_MS)
+        .filter((v: any) => v.ativo !== false && !v.bloqueado && !v.gestor && v.user_id !== conv.vendedor_id && v.visto_em && agora - Date.parse(v.visto_em) <= ONLINE_JANELA_MS)
         .map((v: any) => v.user_id as string);
       if (!candidatos.length) { puladas++; continue; } // ninguém online pra assumir agora; tenta de novo no próximo minuto
       const { data: cargas } = await db.from("wa_conversas").select("vendedor_id").eq("status", "atendendo").in("vendedor_id", candidatos);
