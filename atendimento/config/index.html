@@ -315,6 +315,12 @@ function htmlRec() {
       <p class="erro" id="e-rec"></p>
       <div class="linha"><button class="primario" type="button" id="b-rec">Salvar</button></div>
       <p class="dica">O texto do lembrete fica na aba "Mensagens do robô", no bloco "Lembrete para quem sumiu".</p></div>
+    <div class="cartao"><h2>Redirecionar conversa parada</h2>
+      <p class="dica">Se o atendente que já assumiu a conversa demorar demais pra responder o cliente, o robô avisa o atendente (som + aviso na tela) 1 minuto antes do prazo; se ninguém responder até o prazo, a conversa passa automaticamente pra outro atendente que estiver com o painel aberto (online) na hora.</p>
+      <label class="linha" style="font-weight:600"><input type="checkbox" id="rt-ativa" ${cfg.reatribuicao_ativa !== "nao" ? "checked" : ""}> Redirecionar quem demora a responder</label>
+      <div class="linha"><label>Redirecionar depois de (minutos sem resposta do atendente)<input type="text" id="rt-min" inputmode="numeric" value="${esc(cfg.reatribuicao_minutos || "10")}"></label></div>
+      <p class="erro" id="e-rt"></p>
+      <div class="linha"><button class="primario" type="button" id="b-rt">Salvar</button></div></div>
     <div class="cartao"><h2>Clientes esperando resposta (${sem.length})</h2>
       <p class="dica">Conversas na fila ou em atendimento em que o cliente escreveu e ninguém respondeu ainda.</p>
       ${sem.length ? sem.map((c) => `<div class="linha"><span>${c.status === "fila" ? "🕒 na fila" : "💬 atendendo"} · ${esc(c.wa_contatos?.nome || "")} …${esc(String(c.wa_contatos?.telefone || "").slice(-4))} · esperando há <b>${quanto(c.ultima_msg_cliente_em)}</b></span></div>`).join("") : '<p class="dica">Ninguém esperando. 🎉</p>'}</div>`;
@@ -893,6 +899,15 @@ document.addEventListener("click", async (ev) => {
       const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
       if (error) throw error;
       Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Lembrete salvo."); return desenhar();
+    }
+    if (b.id === "b-rt") {
+      const e = document.getElementById("e-rt"), m = Number(document.getElementById("rt-min").value.trim());
+      if (!Number.isInteger(m) || m < 2 || m > 120) { e.textContent = "Os minutos devem ser um número inteiro de 2 a 120."; return; }
+      e.textContent = ""; b.disabled = true;
+      const linhas = [["reatribuicao_ativa", document.getElementById("rt-ativa").checked ? "sim" : "nao"], ["reatribuicao_minutos", String(m)]];
+      const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
+      if (error) throw error;
+      Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Redirecionamento salvo."); return desenhar();
     }
     if (b.id === "b-aval") {
       const e = document.getElementById("e-aval"), v = (id) => document.getElementById(id).value.trim();

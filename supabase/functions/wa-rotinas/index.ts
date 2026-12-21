@@ -8,6 +8,7 @@ import { verificarQualidadeMeta } from "./qualidade.ts";
 import { avaliarAtendimentoIA } from "./monitoria.ts";
 import { enviarCampanhasAprovadas } from "./campanhas.ts";
 import { lembrarPosvenda } from "./posvenda.ts";
+import { redirecionarConversasParadas } from "./reatribuicao.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 Deno.serve(async () => {
@@ -21,6 +22,7 @@ Deno.serve(async () => {
   try { resultado.monitoria_ia = await avaliarAtendimentoIA(db, Deno.env.get("ANTHROPIC_API_KEY") ?? ""); } catch (e) { console.error("monitoria_ia", String(e)); resultado.monitoria_ia = { erro: String(e) }; }
   try { resultado.campanhas = await enviarCampanhasAprovadas(db, WA_TOKEN); } catch (e) { console.error("campanhas", String(e)); resultado.campanhas = { erro: String(e) }; }
   try { resultado.posvenda = await lembrarPosvenda(db); } catch (e) { console.error("posvenda", String(e)); resultado.posvenda = { erro: String(e) }; }
+  try { resultado.reatribuicao = await redirecionarConversasParadas(db); } catch (e) { console.error("reatribuicao", String(e)); resultado.reatribuicao = { erro: String(e) }; }
   console.log(JSON.stringify(resultado));
   return new Response(JSON.stringify(resultado), { status: 200, headers: { "content-type": "application/json" } });
 });
