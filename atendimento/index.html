@@ -182,6 +182,7 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .ped-corpo{max-height:48vh;overflow:auto;padding:4px 14px 12px;display:grid;gap:8px}
 .ped-item{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--borda);border-radius:10px;padding:6px 10px;background:var(--gelo);font-size:14px}
 .ped-item input{width:62px;padding:6px;border:1.5px solid var(--campo);border-radius:8px;font-size:15px}
+.ped-item .item-remover{flex-shrink:0;width:34px;height:34px;padding:0;border:1.5px solid var(--campo);border-radius:8px;background:#fff;font-size:15px;line-height:1}
 .ped-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .ped-grade label{display:grid;gap:3px;font-size:12px;font-weight:700;color:var(--cinza)}
 .ped-grade input,.ped-grade select{padding:8px;border:1.5px solid var(--campo);border-radius:8px;font-size:15px;font-weight:400;color:var(--tinta);background:#fff;min-width:0}
@@ -813,7 +814,7 @@ function pedidoHTML(c) {
     const dis = ed ? "" : "disabled";
     const aberto = S.pedAberto[p.id] ?? (p.status === "aguardando" || p.status === "erro");
     const campo = (k, rotulo, extra = "") => `<label>${rotulo}<input data-ped-campo="${k}" value="${esc(val(p, k))}" ${dis} ${extra}></label>`;
-    const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.l ? ` · fatura: ${LOJAS[i.l] || "loja " + i.l}` : ""}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade"></label>`).join("");
+    const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.l ? ` · fatura: ${LOJAS[i.l] || "loja " + i.l}` : ""}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade">${ed ? `<button type="button" class="sec item-remover" data-ped-item-remover="${i.id}" data-pid="${p.id}" aria-label="Remover ${esc(i.t)}" title="Remover este item">🗑</button>` : ""}</label>`).join("");
     const frete = fretes().includes(Number(val(p, "frete"))) || val(p, "frete") === "" || val(p, "frete") === null ? "" : `<option value="${esc(val(p, "frete"))}" selected>R$ ${esc(val(p, "frete"))}</option>`;
     const pag = val(p, "pagamento", "");
     const vendSel = String(val(p, "vendedor_id", "") || vend());
@@ -841,7 +842,7 @@ function pedidoHTML(c) {
         ${Number(p.cupom_desconto) > 0 ? `<p class="ped-ok">🎟 Cupom aplicado: −${brl(Number(p.cupom_desconto))} (já descontado nos itens e no total).</p>` : S.cupom && ed ? `<p class="ped-cli">🎟 Cupom ${Number(S.cupom.pct)}% disponível: entra ao <b>Salvar</b> ou <b>Enviar</b> se os itens que contam somarem ${brl(Number(S.cupom.venda_minima))} (fraldas e leites não contam).</p>` : ""}
         <p class="ped-total">Total: <span id="ped-total2-${p.id}">${brl(totalPedido(p))}</span> <small>(produtos + frete)</small></p>
         ${dono && p.status === "liberado" ? `<div class="ped-acoes"><button type="button" class="sec" data-ped-acao="reabrir" data-pid="${p.id}">Desfazer envio</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div><p class="ped-cli">Se o robô ainda não gravou, dá para desfazer e corrigir o pedido.</p>` : ""}
-        ${ed ? `<div class="ped-acoes">${pag === "PIX" && S.pixAtivo ? `<button type="button" class="primario" data-ped-acao="pix" data-pid="${p.id}">💠 Cobrar por Pix</button>` : ""}<button type="button" class="${pag === "PIX" && S.pixAtivo ? "sec" : "primario"}" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
+        ${ed ? `<div class="ped-acoes">${pag === "PIX" && S.pixAtivo ? `<button type="button" class="primario" data-ped-acao="pix" data-pid="${p.id}">💠 Cobrar por Pix</button>` : ""}<button type="button" class="${pag === "PIX" && S.pixAtivo ? "sec" : "primario"}" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="sec" data-ped-limpar="${p.id}">🗑 Limpar carrinho</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
       </div></details>`;
   }).join("");
 }
@@ -1095,6 +1096,23 @@ raiz.addEventListener("click", async (ev) => {
   }
   if (t.dataset.buscaFechar != null) { S.buscaEnd = null; desenhar(); return; }
   if (t.dataset.buscaPick) { escolherEndereco(Number(t.dataset.buscaPid), t.dataset.buscaPick); return; }
+  if (t.dataset.pedItemRemover) {
+    const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid);
+    if (!p) return;
+    const d = S.edit[pid] ?? (S.edit[pid] = {});
+    d["q" + t.dataset.pedItemRemover] = "0";
+    desenhar();
+    return;
+  }
+  if (t.dataset.pedLimpar) {
+    const pid = Number(t.dataset.pedLimpar), p = S.pedidos.find((x) => x.id === pid);
+    if (!p) return;
+    if (!confirm("Tirar todos os itens deste pedido? Isso não manda nada ao cliente nem ao Automatiza ainda — só limpa aqui; toque em Salvar ou Enviar depois.")) return;
+    const d = S.edit[pid] ?? (S.edit[pid] = {});
+    for (const i of (p.itens || [])) d["q" + i.id] = "0";
+    desenhar();
+    return;
+  }
   if (t.dataset.pedAcao) {
     const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid), acao = "pedido_" + t.dataset.pedAcao;
     if (!p) return;
