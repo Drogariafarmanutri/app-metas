@@ -36,6 +36,10 @@ As fotos são reduzidas (até 640 px) e ficam no bucket público `wa-produtos` d
 
 A foto do Automatiza (de verdade) sempre ganha da do site. A primeira rodada depois desta atualização baixa as fotos do site (milhares, leva um tempo); depois só vai o que mudou.
 
+**Foto cadastrada pelo atendente:** na tela de atendimento, quando um produto não tem foto, qualquer atendente pode
+mandar uma pelo botão "📷 Adicionar foto". Essa foto fica marcada com um hash que começa com "manual:" e o robô
+nunca apaga nem substitui por uma foto genérica do site — só uma foto de verdade do Automatiza pode substituí-la.
+
 ## Produtos habituais do cliente (sincronizar_habituais.py)
 Descobre o que cada cliente costuma comprar (últimos 12 meses, pelo menos 2 compras do mesmo produto) para o bot mostrar a lista
 "o que você costuma levar" enquanto o atendente é chamado. Só trabalha com telefones que já conversaram com o bot.

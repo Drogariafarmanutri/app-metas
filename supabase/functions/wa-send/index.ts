@@ -8,6 +8,7 @@
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Foto avulsa (do celular/computador do atendente) pro cliente: { conversa_id, acao: "anexo_enviar", mime, base64, texto? (legenda) } (o atendente da conversa; janela de 24 h; máx. 5 MB, jpeg/png/webp)
+//   Foto de produto (qualquer atendente, sem precisar de conversa aberta): { acao: "produto_foto_upload", produto_id, mime: "image/jpeg", base64 } — vira a foto oficial do produto no bucket wa-produtos.
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
 //   Presença (batimento, pra saber quem está online): { acao: "presenca" }
 //   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos) }
@@ -407,6 +408,29 @@ Deno.serve(async (req: Request) => {
       enviados += lote.length;
     }
     return json(erro ? 502 : 200, { ok: !erro, enviados, elegiveis: requests.length, sem_foto: semFoto, sem_preco: semPreco, sao_medicamento: qtdMedicamento, erro });
+  }
+
+  // Qualquer atendente pode cadastrar a foto de um produto que ainda não tem (tela de busca de produto/preço).
+  // Vira a foto oficial do produto (bucket wa-produtos, mesmo lugar do robô sincronizar_fotos.py); hash "manual:"
+  // marca que foi o atendente quem mandou, para o robô nunca apagar nem sobrescrever (a não ser que o Automatiza
+  // passe a ter uma foto de verdade daquele produto).
+  if (corpo.acao === "produto_foto_upload") {
+    const produtoId = Number(corpo.produto_id);
+    if (!Number.isInteger(produtoId) || produtoId <= 0) return json(400, { error: "produto_invalido" });
+    const mime = String(corpo.mime ?? "");
+    if (mime !== "image/jpeg") return json(400, { error: "formato_invalido" });
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(String(corpo.base64 ?? "")), (c) => c.charCodeAt(0)); }
+    catch { return json(400, { error: "imagem_invalida" }); }
+    if (bytes.length < 100 || bytes.length > 1024 * 1024) return json(400, { error: "imagem_vazia_ou_grande" });
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return json(400, { error: "imagem_invalida" }); // precisa ser JPEG de verdade
+    const { error: erroUpload } = await db.storage.from("wa-produtos").upload(`${produtoId}.jpg`, bytes, { upsert: true, contentType: "image/jpeg", cacheControl: "86400" });
+    if (erroUpload) { console.error("produto_foto_upload", erroUpload.message); return json(500, { error: "falha_upload" }); }
+    const hashBytes = await crypto.subtle.digest("SHA-256", bytes);
+    const hash = "manual:" + Array.from(new Uint8Array(hashBytes)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+    const { error: erroHash } = await db.from("wa_produto_fotos").upsert({ product_id: produtoId, hash, atualizado_em: new Date().toISOString() });
+    if (erroHash) { console.error("produto_foto_upload hash", erroHash.message); return json(500, { error: "falha_upload" }); }
+    return json(200, { ok: true });
   }
 
   const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd, loja } = corpo;

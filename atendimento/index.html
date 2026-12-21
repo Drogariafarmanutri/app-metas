@@ -263,7 +263,7 @@ function inserirNoTexto(txt) {
 const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
-  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {} },
+  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {}, enviandoFoto: null },
   anexo: {}, atalhoImg: {}, anexoLivre: {}, enviandoAnexo: false, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
   equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(), transfEstoque: [],
   receitaCarregando: null, receitaAnalise: null,
@@ -928,13 +928,16 @@ function prodHTML() {
     const tem = P.fotos.has(Number(p.id));
     const rotuloFoto = tem ? "Inserir com foto" : (p.receita || p.tarja ? "Inserir com caixinha" : "Inserir com botão");
     const tituloFoto = tem ? "Manda a foto do produto" : (p.receita || p.tarja ? "Sem foto própria: manda uma caixinha ilustrativa com a logo da Farmanutri" : "Sem foto cadastrada: manda só o botão");
+    const subindo = P.enviandoFoto === Number(p.id);
+    const btnAddFoto = tem ? "" : `<button type="button" class="sec" data-add-foto="${p.id}" title="Cadastrar a foto deste produto" ${subindo ? "disabled" : ""}>${subindo ? "Enviando…" : "📷 Adicionar foto"}</button>`;
     return `<div class="p">${tem ? `<img class="mini" src="${FOTOS_URL}/${p.id}.jpg" alt="" loading="lazy">` : ""}<div class="cor"><b>${esc(p.titulo)}</b><div class="cod">Código ${p.id}</div><div class="preco">${preco}</div><div class="est"><span class="est-t">Estoque · marque a loja que vai faturar:</span>${est}</div>
       ${p.tarja || p.receita ? `<span class="tarja">${esc(p.tarja || "Controlado")}${p.receita ? " · exige receita" : ""}</span>` : ""}
-      <div><button type="button" class="add-ped" data-add-pedido="${p.id}">🛒 Adicionar ao pedido (${LOJAS[fat]})</button><button type="button" data-inserir="${p.id}">Inserir na resposta</button><button type="button" data-inserir-foto="${p.id}" title="${tituloFoto}">${rotuloFoto}</button></div></div></div>`;
+      <div><button type="button" class="add-ped" data-add-pedido="${p.id}">🛒 Adicionar ao pedido (${LOJAS[fat]})</button><button type="button" data-inserir="${p.id}">Inserir na resposta</button><button type="button" data-inserir-foto="${p.id}" title="${tituloFoto}">${rotuloFoto}</button>${btnAddFoto}</div></div></div>`;
   }).join("");
   const vazio = P.buscando ? "Buscando…" : P.erro ? "Não foi possível buscar agora." : P.q.trim().length < 2 ? "Digite o nome do produto ou o código de barras." : "Nenhum produto encontrado.";
   return `<div class="prod"><div class="topo-busca"><input id="q-prod" type="search" inputmode="search" placeholder="Nome do produto ou código de barras" autocomplete="off" value="${esc(P.q)}"><button type="button" id="b-prod" class="fechar-busca">✕ Fechar busca</button></div>
-    <div class="res" id="res-prod">${cartoes || `<div class="vazio">${vazio}</div>`}</div></div>`;
+    <div class="res" id="res-prod">${cartoes || `<div class="vazio">${vazio}</div>`}</div>
+    <input type="file" id="arquivo-foto-produto" accept="image/*" capture="environment" hidden></div>`;
 }
 let buscaTimer = null, buscaSeq = 0;
 function buscarProduto() {
@@ -1168,6 +1171,11 @@ raiz.addEventListener("click", async (ev) => {
   if (t.id === "b-tirar-atalho") { delete S.atalhoImg[S.aberta]; desenhar(); return; }
   if (t.id === "b-tirar-anexo-livre") { delete S.anexoLivre[S.aberta]; desenhar(); return; }
   if (t.id === "b-anexar") { document.getElementById("arquivo-anexo")?.click(); return; }
+  if (t.dataset.addFoto != null) {
+    S.prod.alvoFoto = Number(t.dataset.addFoto);
+    document.getElementById("arquivo-foto-produto")?.click();
+    return;
+  }
   if (t.dataset.addPedido != null) {
     if (S.ocupado) return;
     if (!minhas(atual() || {})) { toast("Assuma a conversa para montar o pedido."); return; }
@@ -1278,6 +1286,35 @@ function editarPedido(ev) {
   return true;
 }
 raiz.addEventListener("change", async (ev) => {
+  if (ev.target.id === "arquivo-foto-produto") {
+    const arq = ev.target.files[0]; ev.target.value = "";
+    const produtoId = S.prod.alvoFoto;
+    if (!arq || !produtoId) return;
+    if (!/^image\//.test(arq.type)) { toast("Escolha uma imagem."); return; }
+    if (arq.size > 10 * 1024 * 1024) { toast("Essa foto passa de 10 MB — escolha uma menor."); return; }
+    S.prod.enviandoFoto = produtoId; desenhar();
+    try {
+      const base64 = await new Promise((resolvido, rejeitado) => {
+        const img = new Image();
+        img.onload = () => {
+          const lado = 640, escala = Math.min(1, lado / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          resolvido(c.toDataURL("image/jpeg", 0.78).split(",")[1]);
+          URL.revokeObjectURL(img.src);
+        };
+        img.onerror = () => rejeitado(new Error("imagem_invalida"));
+        img.src = URL.createObjectURL(arq);
+      });
+      await chamar({ acao: "produto_foto_upload", produto_id: produtoId, mime: "image/jpeg", base64 });
+      S.prod.fotos.add(produtoId);
+      toast("Foto cadastrada. ✅");
+    } catch (e) { console.error(e); toast("Não consegui enviar essa foto. Tente de novo."); }
+    S.prod.enviandoFoto = null; S.prod.alvoFoto = null;
+    desenhar();
+    return;
+  }
   if (ev.target.id === "arquivo-anexo") {
     const arq = ev.target.files[0]; ev.target.value = "";
     if (!arq) return;
