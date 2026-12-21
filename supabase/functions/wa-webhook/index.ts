@@ -1204,10 +1204,13 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
     texto: m.type === "audio" ? (m.transcricao ? `🎤 ${m.transcricao}` : null) : textoDa(m),
     criado_em: new Date(Number(m.timestamp) * 1000).toISOString(),
   }, { onConflict: "wa_id", ignoreDuplicates: true }).select("id");
-  await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
 
-  // Reentrega da Meta (mensagem repetida): não responde de novo.
+  // Reentrega da Meta (mensagem repetida): não responde de novo. Também não atualiza ultima_msg_em/ultima_msg_cliente_em
+  // aqui — senão uma reentrega de uma mensagem antiga "ressuscitava" a conversa como se o cliente tivesse acabado de
+  // falar de novo, mesmo que o atendente já tivesse respondido depois da mensagem original (bug do redirecionamento
+  // automático: a conversa era remanejada mesmo com o atendente tendo respondido por último).
   if (!nova?.length) return;
+  await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
   try {
     // Áudio já transcrito: o robô trata como se o cliente tivesse digitado (a mensagem guardada continua sendo o áudio).
     const mt = m.type === "audio" && m.transcricao ? { ...m, type: "text", text: { body: m.transcricao } } : m;
