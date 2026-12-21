@@ -7,6 +7,7 @@
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
+//   Presença (batimento, pra saber quem está online): { acao: "presenca" }
 //   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos) }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
@@ -334,6 +335,13 @@ Deno.serve(async (req: Request) => {
     return json(r.status, r.corpo);
   }
   if (corpo.acao === "atendentes") return json(200, { atendentes: await listaAtendentes(), gerente: await ehGerente(u.user.id) });
+
+  // "Batimento" de presença: a tela de atendimento chama isso de tempos em tempos enquanto o atendente está
+  // com o painel aberto, pra saber quem está online agora (usado no redirecionamento por demora).
+  if (corpo.acao === "presenca") {
+    await db.from("vendedores").update({ visto_em: new Date().toISOString() }).eq("user_id", u.user.id);
+    return json(200, { ok: true });
+  }
 
   // Recado interno do gerente para um vendedor (ou para todos, com "para" vazio) — fica só dentro do painel,
   // não é mensagem de WhatsApp com cliente.

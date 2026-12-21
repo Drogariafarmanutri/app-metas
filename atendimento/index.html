@@ -1247,7 +1247,7 @@ raiz.addEventListener("input", (ev) => {
 });
 
 // ---------------------------------------------------------------- início
-let timer = null;
+let timer = null, presencaTimer = null;
 async function iniciar() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return telaLogin();
@@ -1267,10 +1267,14 @@ async function iniciar() {
   } catch (e) { console.error("abrir", e); }
   desenhar();
   assinarTempoReal();
-  clearInterval(timer);
+  clearInterval(timer); clearInterval(presencaTimer);
   // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 30 s).
   S.tick = 0;
   timer = setInterval(() => { conferirPix(); if (Date.now() - (S.pixLista || 0) > 8000) { S.pixLista = Date.now(); carregarPixPagos(); } if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
+  // Avisa que este atendente está com o painel aberto agora (usado no redirecionamento de conversa por demora).
+  const bater = () => chamar({ acao: "presenca" }).catch(() => {});
+  bater();
+  presencaTimer = setInterval(bater, 45000);
 }
 // Tempo real: a Supabase avisa quando entra mensagem ou muda uma conversa; aí recarregamos na hora.
 let canal = null, rtTimer = null;
