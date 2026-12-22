@@ -27,6 +27,17 @@ const REPO = "drogariafarmanutri-site";
 const BRANCH = "main";
 const LOTE = 15; // fotos por rodada: GitHub Git Data API faz 1 chamada por blob + ~4 chamadas fixas
 const CURSOR_CHAVE = "site_fotos_cursor";
+// Marca de saúde da rotina (wa_config), lida pela Farmanutri TV via wa-sync-produtos (tv_alerta) pro Vigia dos
+// Robôs mostrar alerta se isso ficar falhando ou muito tempo sem rodar com sucesso.
+const SAUDE_CHAVE = "site_fotos_saude"; // { ultimo_sucesso, falhas_seguidas, ultimo_erro, ultima_tentativa }
+
+async function registrarSaude(db: any, parcial: Record<string, unknown>) {
+  const { data } = await db.from("wa_config").select("valor").eq("chave", SAUDE_CHAVE).maybeSingle();
+  let atual: Record<string, unknown> = {};
+  try { atual = data?.valor ? JSON.parse(data.valor) : {}; } catch { atual = {}; }
+  const novo = { ...atual, ...parcial, ultima_tentativa: new Date().toISOString() };
+  await db.from("wa_config").upsert({ chave: SAUDE_CHAVE, valor: JSON.stringify(novo) }, { onConflict: "chave" });
+}
 
 const resp = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json" } });
 
@@ -40,17 +51,26 @@ async function gh(caminho: string, init?: RequestInit) {
   return j;
 }
 
+async function falhou(db: any, motivo: string) {
+  const { data } = await db.from("wa_config").select("valor").eq("chave", SAUDE_CHAVE).maybeSingle();
+  let atual: Record<string, unknown> = {};
+  try { atual = data?.valor ? JSON.parse(data.valor) : {}; } catch { atual = {}; }
+  const falhas = (Number(atual.falhas_seguidas) || 0) + 1;
+  await registrarSaude(db, { falhas_seguidas: falhas, ultimo_erro: motivo });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST" && req.method !== "GET") return resp(405, { erro: "metodo" });
-  if (!GITHUB_TOKEN) return resp(503, { erro: "token_ausente" });
+  if (!GITHUB_TOKEN) { await falhou(db, "token_ausente"); return resp(503, { erro: "token_ausente" }); }
 
   const { data: cfg } = await db.from("wa_config").select("valor").eq("chave", CURSOR_CHAVE).maybeSingle();
   const cursor = cfg?.valor ?? "1970-01-01T00:00:00Z";
 
   const { data: pendentes, error: erroPendentes } = await db.from("wa_produto_fotos")
     .select("product_id,hash,atualizado_em").gt("atualizado_em", cursor).order("atualizado_em").limit(LOTE);
-  if (erroPendentes) { console.error("listar pendentes", erroPendentes.message); return resp(500, { erro: "listar" }); }
-  if (!pendentes?.length) return resp(200, { ok: true, enviados: 0 });
+  if (erroPendentes) { console.error("listar pendentes", erroPendentes.message); await falhou(db, "listar: " + erroPendentes.message); return resp(500, { erro: "listar" }); }
+  // Sem fotos pendentes é uma rodada "ok" (nada pra fazer), não uma falha — conta como sinal de vida.
+  if (!pendentes?.length) { await registrarSaude(db, { ultimo_sucesso: new Date().toISOString(), falhas_seguidas: 0, ultimo_erro: null }); return resp(200, { ok: true, enviados: 0 }); }
 
   const itens: { id: number; webp: Uint8Array }[] = [];
   for (const p of pendentes) {
@@ -63,7 +83,7 @@ Deno.serve(async (req: Request) => {
       itens.push({ id: p.product_id, webp });
     } catch (e) { console.error("converter foto", p.product_id, String(e)); }
   }
-  if (!itens.length) return resp(200, { ok: true, enviados: 0, aviso: "nenhuma_foto_convertida" });
+  if (!itens.length) { await falhou(db, "nenhuma_foto_convertida"); return resp(200, { ok: true, enviados: 0, aviso: "nenhuma_foto_convertida" }); }
 
   try {
     const ref = await gh(`/git/ref/heads/${BRANCH}`);
@@ -86,6 +106,7 @@ Deno.serve(async (req: Request) => {
     await gh(`/git/refs/heads/${BRANCH}`, { method: "PATCH", body: JSON.stringify({ sha: novoCommit.sha }) });
   } catch (e) {
     console.error("commit no github", String(e));
+    await falhou(db, "github: " + String(e).slice(0, 200));
     return resp(502, { erro: "github", detalhe: String(e).slice(0, 300) });
   }
 
@@ -94,6 +115,7 @@ Deno.serve(async (req: Request) => {
   await db.from("wa_site_fotos_enviado").upsert(linhas, { onConflict: "product_id" });
   const maxAtualizado = pendentes.reduce((a, p) => (p.atualizado_em > a ? p.atualizado_em : a), cursor);
   await db.from("wa_config").upsert({ chave: CURSOR_CHAVE, valor: maxAtualizado }, { onConflict: "chave" });
+  await registrarSaude(db, { ultimo_sucesso: agora, falhas_seguidas: 0, ultimo_erro: null });
 
   return resp(200, { ok: true, enviados: itens.length });
 });

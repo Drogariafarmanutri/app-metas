@@ -54,10 +54,17 @@ Deno.serve(async (req: Request) => {
     const { data: transf } = await db.from("wa_transferencias_estoque")
       .select("filial_origem,filial_destino,codigo_mercadoria,descricao,quantidade,criado_em")
       .eq("status", "pendente").order("criado_em", { ascending: true }).limit(50);
+    // Saúde da wa-site-fotos (envia as fotos de produto pro site drogariafarmanutri.com.br): o Vigia dos Robôs
+    // decide o que é "velho demais" ou "muitas falhas seguidas" comparando com os outros robôs; aqui só devolve
+    // o estado cru gravado por ela mesma (wa_config, chave site_fotos_saude).
+    const { data: saudeFotos } = await db.from("wa_config").select("valor").eq("chave", "site_fotos_saude").maybeSingle();
+    let fotos_site: Record<string, unknown> | null = null;
+    try { fotos_site = saudeFotos?.valor ? JSON.parse(saudeFotos.valor) : null; } catch { fotos_site = null; }
     return resp(200, {
       fila: lista.filter((c: any) => c.setor !== "separacao"),
       separacao: lista.filter((c: any) => c.setor === "separacao" && c.escreveu),
       transferencias_pendentes: transf ?? [],
+      fotos_site,
     });
   }
   // Produtos habituais (robos/produtos/sincronizar_habituais.py): { habituais_pendentes: true } lista telefones a atualizar;
