@@ -436,7 +436,7 @@ async function carregarEncerradas() {
 async function carregarMsgs() {
   if (!S.aberta) return;
   const id = S.aberta;
-  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em,midia_path,midia_mime,midia_nome").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
+  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em,midia_path,midia_mime,midia_nome,vendedor_id").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
   if (error) return console.error(error);
   if (S.aberta !== id) return;
   S.msgs = data || [];
@@ -671,7 +671,8 @@ function painelHTML() {
     else if (!m.texto) anexo = `<span class="midia">[${esc(m.tipo)} · abra no WhatsApp para ver]</span>`;
     const conteudo = [anexo, m.texto && !(m.tipo === "sticker" && m.direcao === "saida") ? esc(m.texto) : ""].filter(Boolean).join("<br>");
     const st = m.direcao === "saida" ? (m.status_envio === "failed" ? " · não entregue" : m.status_envio === "read" ? " · lida" : m.status_envio === "delivered" ? " · entregue" : "") : "";
-    const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : "Atendente"}</span>` : "";
+    // Mostra o nome de quem respondeu (útil quando a conversa passou por mais de um atendente), não só "Atendente".
+    const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : m.vendedor_id ? esc(nomeAtendente(m.vendedor_id)) : "Atendente"}</span>` : "";
     // Foto mandada pelo cliente: botão para a IA ler o que está escrito (receita, caixinha de remédio) e sugerir nome + princípio ativo.
     let receitaExtra = "";
     if (pode && m.direcao === "entrada" && m.tipo === "image" && url) {
