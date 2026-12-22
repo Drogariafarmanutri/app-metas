@@ -11,7 +11,8 @@
 //   Foto de produto (qualquer atendente, sem precisar de conversa aberta): { acao: "produto_foto_upload", produto_id, mime: "image/jpeg", base64 } — vira a foto oficial do produto no bucket wa-produtos.
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
 //   Presença (batimento, pra saber quem está online): { acao: "presenca" }
-//   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos) }
+//   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos),
+//     conversa_id: <uuid> | null (opcional, prende o recado a um atendimento específico) }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -348,14 +349,21 @@ Deno.serve(async (req: Request) => {
   }
 
   // Recado interno do gerente para um vendedor (ou para todos, com "para" vazio) — fica só dentro do painel,
-  // não é mensagem de WhatsApp com cliente.
+  // não é mensagem de WhatsApp com cliente. "conversa_id" (opcional) prende o recado a um atendimento específico
+  // (ex.: o gerente viu algo numa conversa e quer avisar o vendedor daquele caso, em privado).
   if (corpo.acao === "recado_enviar") {
     if (!(await ehGerente(u.user.id))) return json(403, { error: "so_gerente" });
     const texto = typeof corpo.texto === "string" ? corpo.texto.trim().slice(0, 1000) : "";
     if (!texto) return json(400, { error: "texto_vazio" });
     const para = corpo.para ? String(corpo.para) : null;
     if (para && !(await listaAtendentes()).some((a) => a.user_id === para)) return json(400, { error: "vendedor_invalido" });
-    const { data, error } = await db.from("wa_recados").insert({ de: u.user.id, para, texto }).select("id").single();
+    let conversa_id: string | null = null;
+    if (corpo.conversa_id) {
+      const { data: conv } = await db.from("wa_conversas").select("id").eq("id", String(corpo.conversa_id)).maybeSingle();
+      if (!conv) return json(400, { error: "conversa_invalida" });
+      conversa_id = conv.id;
+    }
+    const { data, error } = await db.from("wa_recados").insert({ de: u.user.id, para, texto, conversa_id }).select("id").single();
     if (error || !data) return json(500, { error: "erro_interno" });
     return json(200, { ok: true, id: data.id });
   }

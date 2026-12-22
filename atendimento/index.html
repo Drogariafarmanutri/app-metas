@@ -412,7 +412,7 @@ async function carregarTransferenciasEstoque() {
 }
 async function carregarRecados() {
   if (!S.eu) return;
-  const { data, error } = await sb.from("wa_recados").select("id,de,para,texto,criado_em").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: true }).limit(50);
+  const { data, error } = await sb.from("wa_recados").select("id,de,para,texto,criado_em,conversa_id").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: true }).limit(50);
   if (error) return console.error(error);
   const { data: lidos, error: errLidos } = await sb.from("wa_recados_lidos").select("recado_id").eq("vendedor_id", S.eu);
   if (errLidos) return console.error(errLidos);
@@ -563,7 +563,7 @@ function desenhar() {
     <section class="lateral" aria-label="Conversas">
       ${S.transfEstoque.length ? `<div class="aviso-transf">📦 ${S.transfEstoque.length > 1 ? `${S.transfEstoque.length} transferências de estoque pendentes` : "Transferência de estoque pendente"}:
         <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
-      ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></div>`).join("")}</div>` : ""}
+      ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<span style="flex-shrink:0;display:flex;gap:6px">${r.conversa_id ? `<button type="button" data-recado-abrir="${esc(r.conversa_id)}" data-recado-ok="${r.id}">Ver conversa</button>` : ""}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></span></div>`).join("")}</div>` : ""}
       <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
         <button type="button" id="b-posvenda-ir">📋 Pós-venda</button>
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
@@ -611,6 +611,14 @@ function dialogoHTML() {
       <label>Recado para ele (opcional)<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
       <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${d.para ? "" : "disabled"}>${minhas(c) ? "Encaminhar" : "Redirecionar"}</button></div></div></div>`;
   }
+  if (d.tipo === "recado") {
+    const falta = d.texto.trim().length < 2;
+    return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Recado privado">
+      <h2>Recado privado para ${esc(nomeAtendente(c.vendedor_id))}</h2>
+      <p class="dica">Fica só dentro do painel (não é mensagem de WhatsApp com o cliente). Vai marcado com a conversa de ${esc(nomeDe(c))}, para ele saber do que se trata.</p>
+      <label>Mensagem<textarea id="d-texto" rows="4" maxlength="1000" placeholder="Ex.: Confira o endereço com o cliente antes de fechar o pedido.">${esc(d.texto)}</textarea></label>
+      <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${falta ? "disabled" : ""}>Enviar recado</button></div></div></div>`;
+  }
   const m = S.motivos.find((x) => x.nome === d.motivo);
   const falta = !m || (m.requer_obs && d.obs.trim().length < 3);
   return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Cancelar conversa">
@@ -642,6 +650,7 @@ function painelHTML() {
   else if (c.status === "bot") botoes = `<button class="primario" id="b-assumir-robo">Assumir do robô</button>`;
   else if (dono) botoes = `<button class="sec" id="b-posvenda" title="Guardar este cliente para ligar de novo em alguns dias e ver se o produto resolveu">📋 Pós-venda</button><button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
   if (S.gerente && !dono && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="sec" id="b-transferir">Redirecionar</button>` + (c.status === "atendendo" ? `<button class="perigo" id="b-cancelar">Cancelar conversa</button>` : "");
+  if (S.gerente && !dono && c.vendedor_id) botoes += `<button class="sec" id="b-recado">📣 Recado privado</button>`;
   if (S.gerente && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="perigo" id="b-bloquear" title="O robô passa a ignorar este número (concorrente, spam...)">🚫 Bloquear número</button>`;
   const aberta = janelaAberta(c);
   let aviso = "";
@@ -1038,7 +1047,7 @@ async function atualizar(forcar) {
   await carregarMsgs();
   await carregarPedidos();
   if (S.aberta && !S.cliente) await carregarCliente();
-  const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs");
+  const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs,#d-texto");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
   const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
@@ -1052,9 +1061,15 @@ raiz.addEventListener("click", async (ev) => {
   if (t.dataset.aba) { S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
   if (t.dataset.recadoOk) {
     const id = Number(t.dataset.recadoOk);
+    const conv = t.dataset.recadoAbrir;
     S.recadosPend = (S.recadosPend || []).filter((r) => r.id !== id); desenhar();
     const { error } = await sb.from("wa_recados_lidos").insert({ recado_id: id, vendedor_id: S.eu });
     if (error && error.code !== "23505") console.error(error); // 23505 = já tinha marcado como lido (ex.: outra aba aberta)
+    if (conv) {
+      if (S.conversas.some((c) => c.id === conv)) {
+        S.aberta = conv; S.naoLidas.delete(conv); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
+      } else toast("Essa conversa já foi encerrada.");
+    }
     return;
   }
   if (t.classList.contains("item")) {
@@ -1084,6 +1099,7 @@ raiz.addEventListener("click", async (ev) => {
     }
     case "b-posvenda": S.dialogo = { tipo: "posvenda", produto: "", resumo: resumoRecente() }; return desenhar();
     case "b-transferir": S.dialogo = { tipo: "transferir", para: "", obs: "" }; return desenhar();
+    case "b-recado": S.dialogo = { tipo: "recado", texto: "" }; return desenhar();
     case "b-cancelar": S.dialogo = { tipo: "cancelar", motivo: "", obs: "" }; return desenhar();
     case "b-dlg-fechar": S.dialogo = null; return desenhar();
     case "b-dlg-ok": {
@@ -1105,6 +1121,11 @@ raiz.addEventListener("click", async (ev) => {
         if (!d.para) return;
         const nome = nomeAtendente(d.para), eraMinha = minhas(c);
         return executar({ conversa_id: c.id, acao: "transferir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; if (eraMinha) S.aberta = null; toast(`Conversa encaminhada para ${nome}.`); });
+      }
+      if (d.tipo === "recado") {
+        if (d.texto.trim().length < 2) return;
+        const nome = nomeAtendente(c.vendedor_id);
+        return executar({ acao: "recado_enviar", texto: d.texto.trim(), para: c.vendedor_id, conversa_id: c.id }, () => { S.dialogo = null; toast(`Recado enviado para ${nome}.`); });
       }
       return executar({ conversa_id: c.id, acao: "cancelar", motivo: d.motivo, obs: d.obs.trim() }, () => { S.dialogo = null; S.aberta = null; S.encerradas = []; toast("Conversa cancelada."); });
     }
@@ -1344,6 +1365,7 @@ raiz.addEventListener("input", (ev) => {
   if (S.dialogo && ev.target.id === "d-obs") { S.dialogo.obs = ev.target.value; if (S.dialogo.tipo === "cancelar") { const b = document.getElementById("b-dlg-ok"), m = S.motivos.find((x) => x.nome === S.dialogo.motivo); if (b) b.disabled = !m || (m.requer_obs && S.dialogo.obs.trim().length < 3); } return; }
   if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-produto") { S.dialogo.produto = ev.target.value; const b = document.getElementById("b-dlg-ok"); if (b) b.disabled = !ev.target.value.trim(); return; }
   if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-resumo") { S.dialogo.resumo = ev.target.value; return; }
+  if (S.dialogo?.tipo === "recado" && ev.target.id === "d-texto") { S.dialogo.texto = ev.target.value; const b = document.getElementById("b-dlg-ok"); if (b) b.disabled = ev.target.value.trim().length < 2; return; }
   if (editarPedido(ev)) return;
   if (ev.target.id === "q-prod") { S.prod.q = ev.target.value; return buscarProduto(); }
   if (ev.target.id?.startsWith("busca-end-q-")) {
