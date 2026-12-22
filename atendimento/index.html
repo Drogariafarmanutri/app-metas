@@ -1234,7 +1234,7 @@ raiz.addEventListener("click", async (ev) => {
     try {
       const { texto } = await chamar({ conversa_id: conv, acao: "ia_receita", mensagem_id: msgId });
       if (S.aberta === conv) S.receitaAnalise = { msgId, texto };
-    } catch (e) { console.error(e); toast(e.message === "ia_sem_imagem" ? "Não achei essa foto para analisar." : msgErro(e)); }
+    } catch (e) { console.error(e); toast(e.message === "ia_sem_imagem" ? "Não achei essa foto para analisar." : e.message === "ia_cortada" ? "A IA não terminou de escrever. Toque em Analisar foto de novo." : msgErro(e)); }
     S.receitaCarregando = null;
     if (S.aberta === conv) desenhar();
     return;
