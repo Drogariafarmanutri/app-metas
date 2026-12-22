@@ -85,7 +85,7 @@ export async function analisarReceita(midiaBase64: string, mimeType: string, cha
     method: "POST",
     headers: { "x-api-key": chave, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: modelo, max_tokens: 700, system: SISTEMA_RECEITA,
+      model: modelo, max_tokens: 1500, system: SISTEMA_RECEITA,
       messages: [{ role: "user", content: [
         { type: "image", source: { type: "base64", media_type: mimeType, data: midiaBase64 } },
         { type: "text", text: "Leia essa foto e identifique o(s) medicamento(s), como combinado." },
@@ -94,8 +94,14 @@ export async function analisarReceita(midiaBase64: string, mimeType: string, cha
   });
   if (!r.ok) { console.error("ia_receita", r.status, (await r.text()).slice(0, 300)); return { erro: r.status === 401 ? "ia_chave_invalida" : r.status === 429 ? "ia_ocupada" : "ia_indisponivel" }; }
   const j = await r.json();
-  if (j.stop_reason === "max_tokens") { console.error("ia_receita: resposta cortada por max_tokens"); return { erro: "ia_cortada" }; }
   const texto = (j.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n").trim();
+  // Se cortou por max_tokens mas já tinha escrito algo, ainda vale mostrar pro atendente (avisando que foi cortado)
+  // em vez de descartar tudo; só falha de verdade se não sobrou texto nenhum.
+  if (j.stop_reason === "max_tokens") {
+    console.error("ia_receita: resposta cortada por max_tokens");
+    if (!texto) return { erro: "ia_cortada" };
+    return { texto: texto.slice(0, 1500) + "\n\n(resposta cortada — toque em Analisar foto de novo se faltar algo)" };
+  }
   return texto ? { texto: texto.slice(0, 1500) } : { erro: "ia_sem_resposta" };
 }
 
