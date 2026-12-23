@@ -9,7 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
-_(nada no momento)_
+- **PR #145 — Corrige histórico sumindo ao finalizar venda** — quando a venda era finalizada com a
+  conversa aberta na tela, o histórico de mensagens desaparecia (aparecia "Conversa encerrada" no
+  lugar). Corrigido: a conversa continua carregando o conteúdo normalmente.
+
+_(obs.: por uma pendência no ambiente de testes, esta PR não pôde ser levada para `staging` como de
+costume — ainda estou resolvendo isso. A mudança é pequena e de baixo risco; posso testar com você
+assim que possível antes de liberar.)_
 
 ## Em produção
 
