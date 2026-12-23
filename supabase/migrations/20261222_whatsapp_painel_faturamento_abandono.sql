@@ -27,6 +27,12 @@ begin
         and not exists (select 1 from wa_pedidos o where o.conversa_id = p.conversa_id and o.status = 'enviado' and o.liberado_por = p.uid)
         then c.cancelada_motivo end motivo
     from pares p join wa_conversas c on c.id = p.conversa_id
+  ), abandonados as (
+    select c.id, coalesce(ct.nome, 'Sem nome') nome, ct.telefone, c.ultima_msg_em,
+      (select coalesce(sum(((i->>'q')::numeric) * ((i->>'p')::numeric)), 0) from jsonb_array_elements(c.contexto->'carrinho') i) v
+    from wa_conversas c left join wa_contatos ct on ct.id = c.contato_id
+    where c.ultima_msg_em >= desde and c.ultima_msg_em < ate
+      and jsonb_typeof(c.contexto->'carrinho') = 'array' and jsonb_array_length(c.contexto->'carrinho') > 0
   )
   select jsonb_build_object(
     'conversas', (select count(*) from wa_conversas where criado_em >= desde and criado_em < ate),
@@ -64,16 +70,9 @@ begin
         where criado_em >= desde and criado_em < ate and status = 'enviado' group by 1) x), '[]'::jsonb),
     -- Carrinho abandonado: cesta com item(ns) que nunca virou pedido (contexto->carrinho só some quando finaliza).
     'carrinho_abandonado', (select jsonb_build_object(
-        'quantidade', count(*), 'valor', coalesce(sum(v), 0),
+        'quantidade', (select count(*) from abandonados), 'valor', coalesce((select sum(v) from abandonados), 0),
         'itens', coalesce((select jsonb_agg(jsonb_build_object('nome', nome, 'telefone', telefone, 'valor', v, 'desde', ultima_msg_em) order by v desc) from (
-            select nome, telefone, v, ultima_msg_em from y order by v desc limit 30) z), '[]'::jsonb))
-        from (
-          select c.id, coalesce(ct.nome, 'Sem nome') nome, ct.telefone, c.ultima_msg_em,
-            (select coalesce(sum(((i->>'q')::numeric) * ((i->>'p')::numeric)), 0) from jsonb_array_elements(c.contexto->'carrinho') i) v
-          from wa_conversas c left join wa_contatos ct on ct.id = c.contato_id
-          where c.ultima_msg_em >= desde and c.ultima_msg_em < ate
-            and jsonb_typeof(c.contexto->'carrinho') = 'array' and jsonb_array_length(c.contexto->'carrinho') > 0
-        ) y),
+            select nome, telefone, v, ultima_msg_em from abandonados order by v desc limit 30) z), '[]'::jsonb))),
     'top_produtos', coalesce((select jsonb_agg(jsonb_build_object('nome', nome, 'qtd', qtd) order by qtd desc) from (
         select max(i->>'t') nome, sum((i->>'q')::numeric) qtd from wa_pedidos p, jsonb_array_elements(p.itens) i
         where p.criado_em >= desde and p.criado_em < ate and p.status = 'enviado' group by i->>'id' order by 2 desc limit 5) x), '[]'::jsonb),
