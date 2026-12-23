@@ -9,7 +9,7 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
-- **Transferência de conversa: vendedores online primeiro, com indicador** — na tela de
+- **PR #141 — Transferência de conversa: vendedores online primeiro, com indicador** — na tela de
   "Encaminhar"/"Redirecionar" conversa, a lista de atendentes agora mostra quem está com o painel
   aberto (🟢) no topo, e os offline depois, em ordem alfabética. "Online" = bateu presença nos
   últimos 3 minutos (mesma regra já usada no redirecionamento automático).
