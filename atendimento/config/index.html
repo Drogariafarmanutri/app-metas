@@ -450,7 +450,7 @@ function htmlPainel() {
   const pct = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "—");
   const kpi = (v, rot, sub) => `<div style="flex:1 1 140px;background:var(--gelo);border-radius:12px;padding:10px"><div style="font-size:24px;font-weight:700;color:var(--azul-escuro)">${v}</div><div style="font-size:13px">${esc(rot)}</div>${sub ? `<div class="dica">${sub}</div>` : ""}</div>`;
   const barras = (lista, rot, val) => { const mx = Math.max(1, ...lista.map(val)); return `<div style="display:flex;align-items:flex-end;gap:3px;height:90px">${lista.map((x) => `<div title="${esc(rot(x))}: ${val(x)}" style="flex:1;min-width:6px;background:var(--azul-escuro,#0b4f6c);border-radius:3px 3px 0 0;height:${Math.max(3, Math.round((val(x) / mx) * 100))}%"></div>`).join("")}</div>`; };
-  const ped = P.pedidos || {}, av = P.avaliacoes || {}, jg = P.jogo || {}, vp = P.vip || {};
+  const ped = P.pedidos || {}, av = P.avaliacoes || {}, jg = P.jogo || {}, vp = P.vip || {}, ca = P.carrinho_abandonado || {};
   const dia = (d) => d.split("-").reverse().slice(0, 2).join("/");
   const hrs = Array.from({ length: 24 }, (_, h) => ({ h, n: (P.por_hora.find((x) => x.h === h) || {}).n || 0 }));
   return `<div class="cartao"><h2>Agora</h2><div id="pai-agora">${htmlAgora()}</div></div>
@@ -468,7 +468,12 @@ function htmlPainel() {
       <div class="linha">${kpi(n(ped.enviados), "pedidos enviados ao Automatiza", `${n(ped.entrega)} entrega · ${n(ped.retirada)} retirada`)}${kpi(brl(ped.valor), "valor dos pedidos", ped.enviados ? "ticket médio " + brl(ped.valor / ped.enviados) : "")}
       ${kpi(pct(ped.enviados, P.conversas), "conversas viraram pedido", `${n(ped.cancelados)} cancelados · ${n(ped.com_erro)} com erro · ${n(ped.em_aberto)} em aberto`)}</div>
       <p class="dica">Pagamento: PIX ${n(ped.pix)} · Cartão ${n(ped.cartao)} · Dinheiro ${n(ped.dinheiro)}</p>
-      ${P.top_produtos.length ? `<h3 style="font-size:13px">Mais pedidos</h3><p>${P.top_produtos.map((x) => `${esc(x.nome)} <b>(${n(x.qtd)})</b>`).join(" · ")}</p>` : ""}</div>
+      ${P.top_produtos.length ? `<h3 style="font-size:13px">Mais pedidos</h3><p>${P.top_produtos.map((x) => `${esc(x.nome)} <b>(${n(x.qtd)})</b>`).join(" · ")}</p>` : ""}
+      ${(P.faturamento_por_dia || []).length > 1 ? `<h3 style="font-size:13px">Faturamento por dia</h3>${barras(P.faturamento_por_dia, (x) => dia(x.dia), (x) => Number(x.valor))}<p class="dica">${dia(P.faturamento_por_dia[0].dia)} → ${dia(P.faturamento_por_dia[P.faturamento_por_dia.length - 1].dia)}: ${P.faturamento_por_dia.map((x) => `${dia(x.dia)} ${brl(x.valor)}`).join(" · ")} · use o período acima (ex.: "30 dias") para ver o mês inteiro</p>` : ""}</div>
+    <div class="cartao"><h2>Carrinho abandonado</h2>
+      <p class="dica">Cliente colocou produto na cesta pelo robô mas não chegou a finalizar o pedido (carrinho segue aberto na conversa).</p>
+      <div class="linha">${kpi(n(ca.quantidade), "carrinhos abandonados", "")}${kpi(brl(ca.valor), "valor parado em carrinhos", "")}</div>
+      ${(ca.itens || []).length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--cinza)"><th>Cliente</th><th style="text-align:right">Valor</th><th style="text-align:right">Última mensagem</th></tr></thead><tbody>${ca.itens.map((x) => `<tr style="border-top:1px solid var(--borda)"><td>${esc(x.nome)} ${x.telefone ? `…${esc(String(x.telefone).slice(-4))}` : ""}</td><td style="text-align:right"><b>${brl(x.valor)}</b></td><td style="text-align:right">${new Date(x.desde).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td></tr>`).join("")}</tbody></table></div>` : '<p class="dica">Nenhum no período. 🎉</p>'}</div>
     <div class="cartao"><h2>Relacionamento</h2>
       <div class="linha">${kpi(av.n ? String(av.media).replace(".", ",") + " ⭐" : "—", "nota média", `${n(av.n)} avaliações · 5⭐ ${n(av.n5)} · 4⭐ ${n(av.n4)} · 3⭐ ${n(av.n3)} · 2⭐ ${n(av.n2)} · 1⭐ ${n(av.n1)}`)}
       ${kpi(n(jg.jogadas), "caixas abertas no jogo", `${n(jg.convites)} convites · ${n(jg.ganhou)} prêmios`)}${kpi(n(vp.entraram), "entraram no Grupo VIP", `${n(vp.total_entraram)} no total`)}
