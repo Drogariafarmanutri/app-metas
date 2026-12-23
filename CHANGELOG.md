@@ -9,13 +9,17 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
-- **PR #141 — Transferência de conversa: vendedores online primeiro, com indicador** — na tela de
-  "Encaminhar"/"Redirecionar" conversa, a lista de atendentes agora mostra quem está com o painel
-  aberto (🟢) no topo, e os offline depois, em ordem alfabética. "Online" = bateu presença nos
-  últimos 3 minutos (mesma regra já usada no redirecionamento automático).
+- **PR #145 — Corrige histórico sumindo ao finalizar venda** — quando a venda era finalizada com a
+  conversa aberta na tela, o histórico de mensagens desaparecia (aparecia "Conversa encerrada" no
+  lugar). Corrigido: a conversa continua carregando o conteúdo normalmente.
 
 ## Em produção
 
+- **23/12/2026 — Transferência de conversa: vendedores online primeiro, com indicador (PR #141,
+  liberado pelo gerente)** — na tela de "Encaminhar"/"Redirecionar" conversa, a lista de atendentes
+  agora mostra quem está com o painel aberto (🟢) no topo, e os offline depois, em ordem alfabética.
+  "Online" = bateu presença nos últimos 3 minutos (mesma regra já usada no redirecionamento
+  automático).
 - **23/12/2026 — Painel do gerente: faturamento por dia e carrinho abandonado** — novo gráfico de
   faturamento diário (card "Pedidos feitos pelo WhatsApp") e novo card "Carrinho abandonado"
   (quantidade, valor total e lista de clientes que colocaram produto na cesta mas não fecharam o
