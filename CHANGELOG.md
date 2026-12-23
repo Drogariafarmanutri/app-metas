@@ -9,13 +9,16 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
-- **PR #145 — Corrige histórico sumindo ao finalizar venda** — quando a venda era finalizada com a
-  conversa aberta na tela, o histórico de mensagens desaparecia (aparecia "Conversa encerrada" no
-  lugar). Corrigido: a conversa continua carregando o conteúdo normalmente.
+- **PR #146 — Histórico de recados para o vendedor** — botão 🔔 no topo da tela (com a contagem de
+  não lidos) que abre os últimos 50 recados recebidos do gerente, lidos ou não. Antes, depois de
+  clicar em "OK, entendi", o recado sumia de vez e só o gerente via de novo.
 
-_(obs.: por uma pendência no ambiente de testes, esta PR não pôde ser levada para `staging` como de
-costume — ainda estou resolvendo isso. A mudança é pequena e de baixo risco; posso testar com você
-assim que possível antes de liberar.)_
+_(a PR #146 depende da **#148** abaixo ser mesclada em `staging` primeiro, senão dá conflito.)_
+
+- **PR #148 — Sincroniza `staging` com `main`** — não é uma funcionalidade nova: o ambiente de
+  testes estava 31 commits atrasado (coisas já liberadas antes nunca chegaram lá), o que estava
+  causando conflito toda vez que eu tentava testar algo novo. Esta PR só atualiza `staging` para
+  ficar igual a `main`. **Precisa ser mesclada antes das outras.**
 
 ## Em produção
 
