@@ -388,7 +388,15 @@ async function carregarLista() {
   if (S.minhasVistas) { const novas = [...meus].filter((i) => !S.minhasVistas.has(i)); if (novas.length) { bip(); toast(novas.length > 1 ? "Você recebeu conversas encaminhadas." : "Uma conversa foi encaminhada para você."); } }
   S.minhasVistas = meus;
   if (S.aberta && !S.conversas.some((c) => c.id === S.aberta)) {
-    // a conversa saiu das abertas (finalizada): continua visível até o atendente sair dela
+    // A conversa saiu das abertas (foi finalizada/cancelada agora mesmo). Busca ela direto, senão o
+    // histórico "some" da tela (atual() não a encontra mais em S.conversas, e só entra em S.encerradas
+    // quando o gerente clica na aba Equipe). Continua visível até o atendente sair dela.
+    if (S.extra?.id !== S.aberta) {
+      sb.from("wa_conversas")
+        .select("id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,cancelada_motivo,cancelada_obs,cancelada_em,wa_contatos(nome,telefone)")
+        .eq("id", S.aberta).maybeSingle()
+        .then(({ data: c, error: e2 }) => { if (e2) return console.error(e2); if (c) { S.extra = c; S.sig = null; desenhar(); } });
+    }
   }
   return true;
 }
