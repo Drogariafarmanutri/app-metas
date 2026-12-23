@@ -2,7 +2,7 @@
 // Faz de conta que um cliente escreveu: monta o mesmo aviso que a Meta mandaria e entrega ao wa-webhook (assinado),
 // e devolve a conversa (com botões/listas decodificados) para a tela /atendimento/simulador/.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { decodificar, SIMULAR } from "../_shared/simulacao.ts";
+import { codificar, decodificar, SIMULAR } from "../_shared/simulacao.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const APP_SECRET = Deno.env.get("WA_APP_SECRET") ?? "";
@@ -65,6 +65,22 @@ Deno.serve(async (req: Request) => {
       ? { type: "list_reply", list_reply: { id: String(b.id), title: String(b.titulo ?? "") } }
       : { type: "button_reply", button_reply: { id: String(b.id), title: String(b.titulo ?? "") } } };
     return json({ ok: true, webhook: await entregarAoBot(tel, nome, msg) });
+  }
+  if (b.acao === "imagem") { // cliente "manda uma foto" (ex.: receita) no simulador
+    const mime = String(b.mime ?? "");
+    if (!/^image\/(jpeg|png|webp)$/.test(mime)) return json({ erro: "formato de imagem não aceito" }, 400);
+    let bytes: Uint8Array;
+    try {
+      const bin = atob(String(b.base64 ?? ""));
+      bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    } catch { return json({ erro: "imagem inválida" }, 400); }
+    if (bytes.length < 1 || bytes.length > 8 * 1024 * 1024) return json({ erro: "imagem vazia ou grande demais (máx. 8 MB)" }, 400);
+    const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+    const caminho = `teste-simulador/${crypto.randomUUID()}.${ext}`;
+    const { error: erroUpload } = await db.storage.from("wa-midia").upload(caminho, bytes, { contentType: mime, upsert: true });
+    if (erroUpload) return json({ erro: "falha ao enviar a foto de teste" }, 500);
+    const idFalso = `SIMFOTO.${codificar({ p: caminho, m: mime })}`;
+    return json({ ok: true, webhook: await entregarAoBot(tel, nome, { type: "image", image: { id: idFalso, mime_type: mime } }) });
   }
 
   const { data: contato } = await db.from("wa_contatos").select("id").eq("telefone", tel).maybeSingle();

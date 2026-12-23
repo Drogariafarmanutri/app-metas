@@ -65,6 +65,46 @@ export async function montarConversa(db: any, conversaId: string): Promise<{ his
   return { historico: linhas.join("\n") + extra, vazio: !linhas.length };
 }
 
+const SISTEMA_RECEITA = `Você ajuda um atendente de farmácia da Farmanutri (Montes Claros/MG) a ler uma foto que o cliente mandou pelo WhatsApp (pode ser uma receita médica, a caixa ou a bula de um remédio, ou qualquer outra foto).
+
+Tarefa: leia o que está escrito ou impresso na imagem. Para cada medicamento que conseguir identificar, numa lista curta (uma linha cada), diga:
+- o nome do medicamento como está na imagem;
+- o princípio ativo, se você souber a partir do nome comercial;
+- a concentração/dosagem, se estiver legível.
+
+Regras:
+- Você só transcreve e identifica o que está na imagem; nunca diz se a receita é válida, nunca sugere trocar de remédio, nunca calcula ou recomenda dose, nunca dá parecer clínico.
+- Se a letra (receita manuscrita) estiver difícil de ler, diga isso claramente em vez de chutar um nome.
+- Se a imagem não parecer ser de um remédio ou receita, diga isso em vez de inventar.
+- Responda curto e em português, sem markdown. Termine sempre lembrando o atendente de conferir o que você leu com o cliente ou o farmacêutico antes de confiar, principalmente se a letra estiver difícil.`;
+
+// Lê uma foto (receita, caixa de remédio) enviada pelo cliente e sugere nome + princípio ativo de cada medicamento.
+// Só identifica o que está escrito na imagem: não é diagnóstico nem indicação de uso.
+export async function analisarReceita(midiaBase64: string, mimeType: string, chave: string, modelo: string, chamar: typeof fetch = fetch): Promise<{ texto?: string; erro?: string }> {
+  const r = await chamar("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": chave, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({
+      model: modelo, max_tokens: 1500, system: SISTEMA_RECEITA,
+      messages: [{ role: "user", content: [
+        { type: "image", source: { type: "base64", media_type: mimeType, data: midiaBase64 } },
+        { type: "text", text: "Leia essa foto e identifique o(s) medicamento(s), como combinado." },
+      ] }],
+    }),
+  });
+  if (!r.ok) { console.error("ia_receita", r.status, (await r.text()).slice(0, 300)); return { erro: r.status === 401 ? "ia_chave_invalida" : r.status === 429 ? "ia_ocupada" : "ia_indisponivel" }; }
+  const j = await r.json();
+  const texto = (j.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n").trim();
+  // Se cortou por max_tokens mas já tinha escrito algo, ainda vale mostrar pro atendente (avisando que foi cortado)
+  // em vez de descartar tudo; só falha de verdade se não sobrou texto nenhum.
+  if (j.stop_reason === "max_tokens") {
+    console.error("ia_receita: resposta cortada por max_tokens");
+    if (!texto) return { erro: "ia_cortada" };
+    return { texto: texto.slice(0, 1500) + "\n\n(resposta cortada — toque em Analisar foto de novo se faltar algo)" };
+  }
+  return texto ? { texto: texto.slice(0, 1500) } : { erro: "ia_sem_resposta" };
+}
+
 // Conversa com a API da Anthropic. `chamar` existe só para os testes poderem trocar o fetch.
 export async function sugerirResposta(db: any, conversaId: string, chave: string, modelo: string, chamar: typeof fetch = fetch): Promise<{ texto?: string; erro?: string }> {
   const { historico, vazio } = await montarConversa(db, conversaId);

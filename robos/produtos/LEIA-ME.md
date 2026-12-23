@@ -36,6 +36,10 @@ As fotos são reduzidas (até 640 px) e ficam no bucket público `wa-produtos` d
 
 A foto do Automatiza (de verdade) sempre ganha da do site. A primeira rodada depois desta atualização baixa as fotos do site (milhares, leva um tempo); depois só vai o que mudou.
 
+**Foto cadastrada pelo atendente:** na tela de atendimento, quando um produto não tem foto, qualquer atendente pode
+mandar uma pelo botão "📷 Adicionar foto". Essa foto fica marcada com um hash que começa com "manual:" e o robô
+nunca apaga nem substitui por uma foto genérica do site — só uma foto de verdade do Automatiza pode substituí-la.
+
 ## Produtos habituais do cliente (sincronizar_habituais.py)
 Descobre o que cada cliente costuma comprar (últimos 12 meses, pelo menos 2 compras do mesmo produto) para o bot mostrar a lista
 "o que você costuma levar" enquanto o atendente é chamado. Só trabalha com telefones que já conversaram com o bot.
@@ -46,3 +50,13 @@ O usuário do MySQL precisa de leitura nas tabelas `venda` e `itens_venda_mercad
 3. Agende a cada 30 minutos:
    `schtasks /Create /TN "HabituaisWhatsApp" /SC MINUTE /MO 30 /TR "cmd /c cd /d \"C:\Robo WhatsFarmanutri\" && python sincronizar_habituais.py" /RU SYSTEM`
 Resultado em `sincronizar_habituais.log`.
+
+## Bairros de Montes Claros (sincronizar_bairros.py)
+Copia a lista de bairros ativos cadastrados no Automatiza (nome + taxa de entrega) pro Supabase, pra o formulário de
+pedido do WhatsApp sugerir o bairro certinho (mesma grafia) em vez do cliente digitar errado. A lista muda pouco, não
+precisa rodar com frequência. Só LÊ o MySQL (tabela `bairro`); usa o mesmo `config.ini`.
+1. Copie `sincronizar_bairros.py` para a mesma pasta do robô de produtos.
+2. Teste: `python sincronizar_bairros.py` — deve terminar com "ok: N bairros enviados".
+3. Agende a cada 6 horas:
+   `schtasks /Create /TN "BairrosWhatsApp" /SC HOURLY /MO 6 /TR "python C:\Robos\produtos\sincronizar_bairros.py" /RU SYSTEM`
+Resultado em `sincronizar_bairros.log`.

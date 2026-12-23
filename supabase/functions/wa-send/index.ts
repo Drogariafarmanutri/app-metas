@@ -4,15 +4,20 @@
 //   Atalho de encarte (só gerente): { acao: "atalho_imagem", atalho, base64, mime, ordem } | "atalho_salvar" (atalho, texto, imagens[], setores[], valida_ate) | "atalho_apagar" (atalho).
 //   Enviar atalho com imagens: { conversa_id, texto, imagens: ["pasta/arquivo.jpg", ...], produtos: [códigos] (lista "Escolher produtos" para o cliente pôr no pedido) }
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
+//   IA (foto): { conversa_id, acao: "ia_receita", mensagem_id } lê uma foto que o cliente mandou (receita, caixa de remédio) e devolve { texto } com nome + princípio ativo identificados (exige ser o atendente da conversa)
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
+//   Foto avulsa (do celular/computador do atendente) pro cliente: { conversa_id, acao: "anexo_enviar", mime, base64, texto? (legenda) } (o atendente da conversa; janela de 24 h; máx. 5 MB, jpeg/png/webp)
+//   Foto de produto (qualquer atendente, sem precisar de conversa aberta): { acao: "produto_foto_upload", produto_id, mime: "image/jpeg", base64 } — vira a foto oficial do produto no bucket wa-produtos.
 //   Lista de atendentes (nomes e quem pode receber transferência): { acao: "atendentes" }
-//   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos) }
+//   Presença (batimento, pra saber quem está online): { acao: "presenca" }
+//   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos),
+//     conversa_id: <uuid> | null (opcional, prende o recado a um atendimento específico) }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
-import { sugerirResposta } from "./ia.ts";
+import { sugerirResposta, analisarReceita } from "./ia.ts";
 
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
 // O painel do Farmanutri TV (rede local da loja) também cria atalhos de encarte e precisa passar pelo CORS.
@@ -59,9 +64,13 @@ async function ehGerente(eu: string): Promise<boolean> {
   const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", eu).maybeSingle();
   return g?.gestor === true && !g.bloqueado;
 }
-async function listaAtendentes(): Promise<{ user_id: string; codigo: number | null; nome: string }[]> {
-  const { data } = await db.from("vendedores").select("user_id, codigo, nome, ativo, bloqueado").not("user_id", "is", null).limit(500);
-  return (data ?? []).filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id).map((v: any) => ({ user_id: v.user_id, codigo: v.codigo ?? null, nome: String(v.nome ?? "") })).sort((a: { nome: string }, b: { nome: string }) => a.nome.localeCompare(b.nome, "pt-BR"));
+const ONLINE_JANELA_MS = 3 * 60 * 1000; // mesma janela de "online" usada na reatribuição automática
+async function listaAtendentes(): Promise<{ user_id: string; codigo: number | null; nome: string; online: boolean }[]> {
+  const { data } = await db.from("vendedores").select("user_id, codigo, nome, ativo, bloqueado, visto_em").not("user_id", "is", null).limit(500);
+  const agora = Date.now();
+  return (data ?? []).filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id)
+    .map((v: any) => ({ user_id: v.user_id, codigo: v.codigo ?? null, nome: String(v.nome ?? ""), online: !!v.visto_em && agora - Date.parse(v.visto_em) <= ONLINE_JANELA_MS }))
+    .sort((a, b) => (Number(b.online) - Number(a.online)) || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 const ABERTAS = ["bot", "fila", "atendendo"];
 async function acaoTransferir(conv: any, conversaId: string, eu: string, para: string, obs: string): Promise<{ status: number; corpo: unknown }> {
@@ -273,6 +282,7 @@ async function linhasDeProdutos(ids: number[]): Promise<{ id: string; title: str
 // ---- atalhos de encarte (só gerente): imagens no bucket wa-atalhos + resposta rápida com imagens
 const BUCKET_ATALHOS = "wa-atalhos";
 const CAMINHO_ATALHO = /^[a-z0-9_-]{1,40}\/[A-Za-z0-9._-]{1,80}$/;
+const BUCKET_ANEXOS = "wa-anexos";
 const pastaDe = (nome: string) => nome.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "atalho";
 async function acaoAtalho(c: any, eu: string): Promise<{ status: number; corpo: unknown }> {
   if (!(await ehGerente(eu))) return { status: 403, corpo: { error: "so_gerente" } };
@@ -335,15 +345,29 @@ Deno.serve(async (req: Request) => {
   }
   if (corpo.acao === "atendentes") return json(200, { atendentes: await listaAtendentes(), gerente: await ehGerente(u.user.id) });
 
+  // "Batimento" de presença: a tela de atendimento chama isso de tempos em tempos enquanto o atendente está
+  // com o painel aberto, pra saber quem está online agora (usado no redirecionamento por demora).
+  if (corpo.acao === "presenca") {
+    await db.from("vendedores").update({ visto_em: new Date().toISOString() }).eq("user_id", u.user.id);
+    return json(200, { ok: true });
+  }
+
   // Recado interno do gerente para um vendedor (ou para todos, com "para" vazio) — fica só dentro do painel,
-  // não é mensagem de WhatsApp com cliente.
+  // não é mensagem de WhatsApp com cliente. "conversa_id" (opcional) prende o recado a um atendimento específico
+  // (ex.: o gerente viu algo numa conversa e quer avisar o vendedor daquele caso, em privado).
   if (corpo.acao === "recado_enviar") {
     if (!(await ehGerente(u.user.id))) return json(403, { error: "so_gerente" });
     const texto = typeof corpo.texto === "string" ? corpo.texto.trim().slice(0, 1000) : "";
     if (!texto) return json(400, { error: "texto_vazio" });
     const para = corpo.para ? String(corpo.para) : null;
     if (para && !(await listaAtendentes()).some((a) => a.user_id === para)) return json(400, { error: "vendedor_invalido" });
-    const { data, error } = await db.from("wa_recados").insert({ de: u.user.id, para, texto }).select("id").single();
+    let conversa_id: string | null = null;
+    if (corpo.conversa_id) {
+      const { data: conv } = await db.from("wa_conversas").select("id").eq("id", String(corpo.conversa_id)).maybeSingle();
+      if (!conv) return json(400, { error: "conversa_invalida" });
+      conversa_id = conv.id;
+    }
+    const { data, error } = await db.from("wa_recados").insert({ de: u.user.id, para, texto, conversa_id }).select("id").single();
     if (error || !data) return json(500, { error: "erro_interno" });
     return json(200, { ok: true, id: data.id });
   }
@@ -398,6 +422,29 @@ Deno.serve(async (req: Request) => {
     return json(erro ? 502 : 200, { ok: !erro, enviados, elegiveis: requests.length, sem_foto: semFoto, sem_preco: semPreco, sao_medicamento: qtdMedicamento, erro });
   }
 
+  // Qualquer atendente pode cadastrar a foto de um produto que ainda não tem (tela de busca de produto/preço).
+  // Vira a foto oficial do produto (bucket wa-produtos, mesmo lugar do robô sincronizar_fotos.py); hash "manual:"
+  // marca que foi o atendente quem mandou, para o robô nunca apagar nem sobrescrever (a não ser que o Automatiza
+  // passe a ter uma foto de verdade daquele produto).
+  if (corpo.acao === "produto_foto_upload") {
+    const produtoId = Number(corpo.produto_id);
+    if (!Number.isInteger(produtoId) || produtoId <= 0) return json(400, { error: "produto_invalido" });
+    const mime = String(corpo.mime ?? "");
+    if (mime !== "image/jpeg") return json(400, { error: "formato_invalido" });
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(String(corpo.base64 ?? "")), (c) => c.charCodeAt(0)); }
+    catch { return json(400, { error: "imagem_invalida" }); }
+    if (bytes.length < 100 || bytes.length > 1024 * 1024) return json(400, { error: "imagem_vazia_ou_grande" });
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return json(400, { error: "imagem_invalida" }); // precisa ser JPEG de verdade
+    const { error: erroUpload } = await db.storage.from("wa-produtos").upload(`${produtoId}.jpg`, bytes, { upsert: true, contentType: "image/jpeg", cacheControl: "86400" });
+    if (erroUpload) { console.error("produto_foto_upload", erroUpload.message); return json(500, { error: "falha_upload" }); }
+    const hashBytes = await crypto.subtle.digest("SHA-256", bytes);
+    const hash = "manual:" + Array.from(new Uint8Array(hashBytes)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+    const { error: erroHash } = await db.from("wa_produto_fotos").upsert({ product_id: produtoId, hash, atualizado_em: new Date().toISOString() });
+    if (erroHash) { console.error("produto_foto_upload hash", erroHash.message); return json(500, { error: "falha_upload" }); }
+    return json(200, { ok: true });
+  }
+
   const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd, loja } = corpo;
   const imagensAtalho: string[] = Array.isArray(corpo.imagens) ? corpo.imagens.filter((p: unknown) => typeof p === "string" && CAMINHO_ATALHO.test(p)).slice(0, 10) : [];
   const produtosAtalho: number[] = [...new Set((Array.isArray(corpo.produtos) ? corpo.produtos : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0 && n < 1e9))].slice(0, 10);
@@ -425,6 +472,23 @@ Deno.serve(async (req: Request) => {
     return r.texto ? json(200, { texto: r.texto }) : json(r.erro === "conversa_vazia" ? 400 : 502, { error: r.erro });
   }
 
+  if (acao === "ia_receita") {
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const chave = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!chave) return json(503, { error: "ia_nao_configurada" });
+    const mensagemId = String(corpo.mensagem_id ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(mensagemId)) return json(400, { error: "dados_invalidos" });
+    const { data: msg } = await db.from("wa_mensagens").select("midia_path,midia_mime,tipo,direcao").eq("id", mensagemId).eq("conversa_id", conversa_id).maybeSingle();
+    if (!msg || msg.direcao !== "entrada" || msg.tipo !== "image" || !msg.midia_path || !(msg.midia_mime || "").startsWith("image/")) return json(404, { error: "ia_sem_imagem" });
+    const { data: arq, error: erroArq } = await db.storage.from("wa-midia").download(msg.midia_path);
+    if (erroArq || !arq) return json(404, { error: "ia_sem_imagem" });
+    const bytes = new Uint8Array(await arq.arrayBuffer());
+    let binario = ""; for (let i = 0; i < bytes.length; i += 0x8000) binario += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const base64 = btoa(binario);
+    const r = await analisarReceita(base64, msg.midia_mime, chave, Deno.env.get("IA_MODELO") ?? "claude-haiku-5-5");
+    return r.texto ? json(200, { texto: r.texto }) : json(502, { error: r.erro });
+  }
+
   if (acao === "pedido_adicionar") {
     if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
     const r = await adicionarProduto(conversa_id, Number(produto_id), Number(qtd), { telefone: (conv as any).wa_contatos?.telefone, nome: (conv as any).wa_contatos?.nome }, Number(loja), corpo.preco_final != null ? Number(corpo.preco_final) : undefined);
@@ -446,6 +510,37 @@ Deno.serve(async (req: Request) => {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { console.error("figurinha", r.status, JSON.stringify(j)); return json(502, { error: "meta_recusou" }); }
     await db.from("wa_mensagens").insert({ conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: u.user.id, tipo: "sticker", texto: `🙏 [Figurinha: ${fig.rotulo}]`, status_envio: "sent" });
+    return json(200, { ok: true });
+  }
+
+  if (acao === "anexo_enviar") { // o atendente manda uma foto avulsa (do celular/computador dele) pro cliente
+    if (conv.status !== "atendendo" || conv.vendedor_id !== eu) return json(409, { error: "assuma_a_conversa_primeiro" });
+    const ult = conv.ultima_msg_cliente_em ? new Date(conv.ultima_msg_cliente_em).getTime() : 0;
+    if (Date.now() - ult > 24 * 3600 * 1000) return json(409, { error: "janela_24h_encerrada" });
+    const mime = String(corpo.mime ?? "");
+    if (!/^image\/(jpeg|png|webp)$/.test(mime)) return json(400, { error: "formato_invalido" });
+    let bytes: Uint8Array;
+    try { bytes = Uint8Array.from(atob(String(corpo.base64 ?? "")), (c) => c.charCodeAt(0)); }
+    catch { return json(400, { error: "imagem_invalida" }); }
+    if (bytes.length < 1 || bytes.length > 5 * 1024 * 1024) return json(400, { error: "imagem_vazia_ou_grande" });
+    const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+    const caminho = `${eu}/${crypto.randomUUID()}.${ext}`;
+    const { error: erroUpload } = await db.storage.from(BUCKET_ANEXOS).upload(caminho, bytes, { contentType: mime, upsert: true });
+    if (erroUpload) return json(500, { error: "falha_upload" });
+    const legenda = txt(texto, 1000);
+    const link = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/${BUCKET_ANEXOS}/${caminho}`;
+    const d = String(telefone).replace(/\D/g, ""), para = /^55\d{2}[6-9]\d{7}$/.test(d) ? d.slice(0, 4) + "9" + d.slice(4) : d;
+    const r = await fetch(`https://graph.facebook.com/v21.0/${(conv as any).numero_id}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "image", image: { link, ...(legenda ? { caption: legenda } : {}) } }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { console.error("anexo_enviar", r.status, JSON.stringify(j)); return json(502, { error: "meta_recusou", detalhe: j?.error?.message }); }
+    await db.from("wa_mensagens").insert({
+      conversa_id, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "vendedor", vendedor_id: eu,
+      tipo: "image", texto: legenda || null, status_envio: "sent", midia_path: `anexo/${caminho}`, midia_mime: mime,
+    });
+    await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversa_id);
     return json(200, { ok: true });
   }
 

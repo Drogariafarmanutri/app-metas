@@ -68,6 +68,14 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .atalhos-rot{font-size:12px;color:var(--cinza);cursor:default}
 .atalhos .atalhos-pop{display:none;position:absolute;left:0;right:0;bottom:100%;flex-wrap:wrap;overflow:visible;max-height:40vh;overflow-y:auto;padding:10px 14px;background:#fff;border:1px solid var(--borda);border-bottom:0;box-shadow:0 -6px 16px rgba(0,0,0,.12);border-radius:12px 12px 0 0;z-index:5}
 .atalhos:hover .atalhos-pop,.atalhos:focus-within .atalhos-pop{display:flex}
+/* Indicações (💡): sugestão de venda com base no que já está na cesta; só a pílula aparece, a lista abre ao passar o mouse */
+.indic{position:relative;margin-top:8px}
+.indic-rot{display:inline-block;font-size:12px;color:#8A6D00;background:#FFF3B0;border:1px solid #D9A62B;border-radius:12px;padding:4px 10px;cursor:default}
+.indic .indic-pop{display:none;position:absolute;left:0;top:100%;margin-top:4px;z-index:6;background:#fff;border:1px solid var(--borda);border-radius:10px;box-shadow:0 6px 16px rgba(0,0,0,.14);padding:8px;min-width:230px;max-width:300px}
+.indic:hover .indic-pop,.indic:focus-within .indic-pop{display:block}
+.indic-pop button{display:block;width:100%;text-align:left;background:var(--gelo);border:1px solid var(--borda);border-radius:10px;padding:6px 10px;font-size:13px;margin-bottom:6px}
+.indic-pop button:last-child{margin-bottom:0}
+.indic-pop button span{display:block;color:var(--cinza);font-size:12px}
 @media (min-width:1240px){
   .painel{flex-direction:row}
   .info{width:340px;flex:none;overflow:hidden;background:#fff;border-left:1px solid var(--borda)}
@@ -117,6 +125,12 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .sug-b{display:flex;gap:8px;margin-top:8px}
 .sug-b button{border:1px solid var(--borda);border-radius:10px;padding:7px 12px;background:#fff}
 .sug-b .primario{background:var(--azul,#1B7BC0);color:#fff;border-color:transparent}
+.receita-wrap{align-self:flex-start;max-width:min(78%,520px);display:flex;flex-direction:column;gap:6px}
+.receita-wrap button{align-self:flex-start;border:1px solid var(--borda);border-radius:10px;padding:6px 10px;background:#fff;font-size:13px;cursor:pointer;font-weight:700;color:var(--azul-escuro)}
+.receita-wrap button:disabled{opacity:.6;cursor:default}
+.receita-result{padding:10px 12px;background:#EEF0FF;border:1px solid #B9C0F5;border-radius:12px}
+.receita-t{font-size:12px;font-weight:700;color:#2D3A9E;margin-bottom:4px}
+.receita-txt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 .add-ped{background:#E7F6EC;border-color:#9AD3AE;color:#14663A;font-weight:600}
 .rapidas .ia{background:#EEF0FF;border-color:#B9C0F5;color:#2D3A9E;font-weight:600}
 .rapidas .ia:disabled{opacity:.6}
@@ -157,6 +171,8 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .compor .primario{height:44px}
 .compor{position:relative}
 .compor .b-emoji{height:44px;width:44px;border:1.5px solid var(--campo);border-radius:12px;background:#fff;font-size:20px;line-height:1;padding:0}
+.compor .b-anexar{height:44px;width:44px;border:1.5px solid var(--campo);border-radius:12px;background:#fff;font-size:19px;line-height:1;padding:0}
+.compor .b-anexar:disabled{opacity:.5}
 .emoji-pop{position:absolute;left:14px;bottom:62px;z-index:8;width:min(340px,calc(100% - 28px));max-height:240px;overflow:auto;background:#fff;border:1px solid var(--campo);border-radius:14px;box-shadow:0 8px 24px #0003;padding:8px}
 .emoji-pop h4{margin:6px 4px 2px;font-size:12px;color:var(--cinza)}
 .emoji-pop .grade{display:flex;flex-wrap:wrap}
@@ -182,10 +198,22 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .ped-corpo{max-height:48vh;overflow:auto;padding:4px 14px 12px;display:grid;gap:8px}
 .ped-item{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--borda);border-radius:10px;padding:6px 10px;background:var(--gelo);font-size:14px}
 .ped-item input{width:62px;padding:6px;border:1.5px solid var(--campo);border-radius:8px;font-size:15px}
+.ped-item .item-remover{flex-shrink:0;width:34px;height:34px;padding:0;border:1.5px solid var(--campo);border-radius:8px;background:#fff;font-size:15px;line-height:1}
 .ped-grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
 .ped-grade label{display:grid;gap:3px;font-size:12px;font-weight:700;color:var(--cinza)}
 .ped-grade input,.ped-grade select{padding:8px;border:1.5px solid var(--campo);border-radius:8px;font-size:15px;font-weight:400;color:var(--tinta);background:#fff;min-width:0}
 .ped-grade input:disabled,.ped-grade select:disabled{background:#F0F3F6}
+.campo-rua{position:relative}
+.campo-rua-linha{display:flex;gap:4px}
+.campo-rua-linha input{flex:1}
+.lupa-rua{flex:0 0 auto;width:34px;padding:0;border:1.5px solid var(--campo);border-radius:8px;background:#fff;font-size:15px;cursor:pointer}
+.busca-end-pop{position:absolute;z-index:20;top:100%;left:0;right:0;margin-top:4px;background:#fff;border:1.5px solid var(--borda);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:6px;display:grid;gap:4px}
+.busca-end-pop input{width:100%;padding:8px;border:1.5px solid var(--campo);border-radius:8px;font-size:14px;font-weight:400;color:var(--tinta)}
+.busca-end-lista{max-height:180px;overflow:auto;display:grid;gap:2px}
+.busca-end-item{display:block;width:100%;text-align:left;padding:7px 8px;border:none;border-radius:6px;background:transparent;font-size:13px;font-weight:400;color:var(--tinta);cursor:pointer}
+.busca-end-item:hover,.busca-end-item:focus{background:var(--gelo)}
+.busca-end-msg{margin:2px 4px;font-size:12px;color:var(--cinza);font-weight:400}
+.busca-end-fechar{justify-self:end;background:none;border:none;color:var(--cinza);font-size:12px;font-weight:600;cursor:pointer;padding:2px 4px}
 .ped-cli{margin:0;font-size:13px;background:#FFF4CC;border-radius:8px;padding:6px 10px}
 .ped-erro{margin:0;color:var(--vermelho);font-weight:700;font-size:14px}.ped-ok{margin:0;color:var(--verde);font-weight:700;font-size:14px}
 .ped-total{margin:0;font-size:16px;font-weight:700}
@@ -243,9 +271,11 @@ function inserirNoTexto(txt) {
 const S = {
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
-  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {} },
-  anexo: {}, atalhoImg: {}, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
+  prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {}, enviandoFoto: null },
+  anexo: {}, atalhoImg: {}, anexoLivre: {}, enviandoAnexo: false, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
+  indicacoes: [], indicCestaSig: null,
   equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(), transfEstoque: [],
+  receitaCarregando: null, receitaAnalise: null,
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -358,7 +388,15 @@ async function carregarLista() {
   if (S.minhasVistas) { const novas = [...meus].filter((i) => !S.minhasVistas.has(i)); if (novas.length) { bip(); toast(novas.length > 1 ? "Você recebeu conversas encaminhadas." : "Uma conversa foi encaminhada para você."); } }
   S.minhasVistas = meus;
   if (S.aberta && !S.conversas.some((c) => c.id === S.aberta)) {
-    // a conversa saiu das abertas (finalizada): continua visível até o atendente sair dela
+    // A conversa saiu das abertas (foi finalizada/cancelada agora mesmo). Busca ela direto, senão o
+    // histórico "some" da tela (atual() não a encontra mais em S.conversas, e só entra em S.encerradas
+    // quando o gerente clica na aba Equipe). Continua visível até o atendente sair dela.
+    if (S.extra?.id !== S.aberta) {
+      sb.from("wa_conversas")
+        .select("id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,cancelada_motivo,cancelada_obs,cancelada_em,wa_contatos(nome,telefone)")
+        .eq("id", S.aberta).maybeSingle()
+        .then(({ data: c, error: e2 }) => { if (e2) return console.error(e2); if (c) { S.extra = c; S.sig = null; desenhar(); } });
+    }
   }
   return true;
 }
@@ -391,7 +429,7 @@ async function carregarTransferenciasEstoque() {
 }
 async function carregarRecados() {
   if (!S.eu) return;
-  const { data, error } = await sb.from("wa_recados").select("id,de,para,texto,criado_em").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: true }).limit(50);
+  const { data, error } = await sb.from("wa_recados").select("id,de,para,texto,criado_em,conversa_id").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: true }).limit(50);
   if (error) return console.error(error);
   const { data: lidos, error: errLidos } = await sb.from("wa_recados_lidos").select("recado_id").eq("vendedor_id", S.eu);
   if (errLidos) return console.error(errLidos);
@@ -415,7 +453,7 @@ async function carregarEncerradas() {
 async function carregarMsgs() {
   if (!S.aberta) return;
   const id = S.aberta;
-  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em,midia_path,midia_mime,midia_nome").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
+  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em,midia_path,midia_mime,midia_nome,vendedor_id").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
   if (error) return console.error(error);
   if (S.aberta !== id) return;
   S.msgs = data || [];
@@ -454,6 +492,34 @@ async function carregarPedidos() {
   if (error) return console.error(error);
   if (S.aberta !== id) return;
   S.pedidos = data || [];
+}
+// Sugestões de indicação (💡) com base no que já está na cesta do cliente: olha o pedido aberto e busca, no
+// cadastro de "produtos alternativos" do Automatiza (copiado pra wa_indicacoes), o que a farmácia costuma
+// indicar junto. Só busca de novo quando os itens da cesta mudam (evita bater no banco a cada atualização).
+async function carregarIndicacoes() {
+  const p = pedidoAberto();
+  const idsCesta = [...new Set((p?.itens || []).filter((i) => Number(qtd(p, i)) > 0).map((i) => Number(i.id)))].sort((a, b) => a - b);
+  const sigCesta = idsCesta.join(",");
+  if (sigCesta === S.indicCestaSig) return;
+  S.indicCestaSig = sigCesta;
+  if (!idsCesta.length) { S.indicacoes = []; return; }
+  const { data, error } = await sb.from("wa_indicacoes").select("indicado_id,indicado_nome").in("product_id", idsCesta);
+  if (error) { console.error(error); S.indicacoes = []; return; }
+  const vistos = new Set(idsCesta); // não sugere algo que já está na cesta
+  const porId = new Map();
+  for (const r of data || []) { if (!vistos.has(r.indicado_id)) porId.set(r.indicado_id, r.indicado_nome); }
+  if (!porId.size) { S.indicacoes = []; return; }
+  // Preço e estoque atuais (o nome em wa_indicacoes é só um retrato de quando o robô sincronizou); agrupar() já
+  // soma o estoque das lojas e escolhe a loja certa, igual na busca de produto.
+  const { data: prod } = await sb.from("wa_produtos").select("product_id,shop_id,titulo,preco,preco_promo,estoque").in("product_id", [...porId.keys()]);
+  const porProd = new Map(agrupar(prod || []).map((p) => [p.id, p]));
+  S.indicacoes = [...porId.entries()].map(([id, nome]) => {
+    const p = porProd.get(id);
+    if (!p) return { id, nome, preco: null, semEstoque: true };
+    const l = p.lojas[lojaPadrao(p)] || Object.values(p.lojas)[0];
+    const semEstoque = Object.values(p.lojas).every((x) => !(Number(x.estoque) > 0));
+    return { id, nome: p.titulo || nome, preco: l ? (l.preco_promo || l.preco) : null, semEstoque };
+  }).filter((x) => !x.semEstoque).slice(0, 8);
 }
 async function carregarVendedores() {
   const { data } = await sb.from("wa_vendedores").select("id,nome,atividade,filial").order("nome");
@@ -503,6 +569,10 @@ const ERROS = {
   janela_24h_encerrada: "Passaram 24 h da última mensagem do cliente. O WhatsApp só permite mensagem modelo agora.",
   sem_foto: "Este produto ainda não tem foto cadastrada.",
   meta_recusou: "O WhatsApp recusou o envio. Tente de novo.",
+  formato_invalido: "Formato de imagem não aceito (use JPEG, PNG ou WEBP).",
+  imagem_invalida: "Essa foto não pôde ser lida. Tente outra.",
+  imagem_vazia_ou_grande: "Essa foto está vazia ou passa de 5 MB.",
+  falha_upload: "Não consegui enviar essa foto. Tente de novo.",
   pedido_ja_enviado: "Este pedido já foi enviado ou cancelado. Atualize a tela.",
   pedido_nao_encontrado: "Pedido não encontrado.",
   login_necessario: "Sua sessão expirou. Entre de novo.",
@@ -538,7 +608,7 @@ function desenhar() {
     <section class="lateral" aria-label="Conversas">
       ${S.transfEstoque.length ? `<div class="aviso-transf">📦 ${S.transfEstoque.length > 1 ? `${S.transfEstoque.length} transferências de estoque pendentes` : "Transferência de estoque pendente"}:
         <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
-      ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></div>`).join("")}</div>` : ""}
+      ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<span style="flex-shrink:0;display:flex;gap:6px">${r.conversa_id ? `<button type="button" data-recado-abrir="${esc(r.conversa_id)}" data-recado-ok="${r.id}">Ver conversa</button>` : ""}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></span></div>`).join("")}</div>` : ""}
       <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
         <button type="button" id="b-posvenda-ir">📋 Pós-venda</button>
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
@@ -582,9 +652,17 @@ function dialogoHTML() {
     return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Encaminhar conversa">
       <h2>${minhas(c) ? "Encaminhar" : "Redirecionar"} conversa</h2>
       <p class="dica">${esc(nomeDe(c))} passa direto para o atendente escolhido, que será avisado. O histórico da conversa vai junto.</p>
-      <label>Para quem?<select id="d-para"><option value="">Escolha o atendente…</option>${alvos.map((a) => `<option value="${esc(a.user_id)}" ${d.para === a.user_id ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</select></label>
+      <label>Para quem?<select id="d-para"><option value="">Escolha o atendente…</option>${alvos.map((a) => `<option value="${esc(a.user_id)}" ${d.para === a.user_id ? "selected" : ""}>${a.online ? "🟢 " : ""}${esc(a.nome)}${a.online ? "" : " (offline)"}</option>`).join("")}</select></label>
       <label>Recado para ele (opcional)<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
       <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${d.para ? "" : "disabled"}>${minhas(c) ? "Encaminhar" : "Redirecionar"}</button></div></div></div>`;
+  }
+  if (d.tipo === "recado") {
+    const falta = d.texto.trim().length < 2;
+    return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Recado privado">
+      <h2>Recado privado para ${esc(nomeAtendente(c.vendedor_id))}</h2>
+      <p class="dica">Fica só dentro do painel (não é mensagem de WhatsApp com o cliente). Vai marcado com a conversa de ${esc(nomeDe(c))}, para ele saber do que se trata.</p>
+      <label>Mensagem<textarea id="d-texto" rows="4" maxlength="1000" placeholder="Ex.: Confira o endereço com o cliente antes de fechar o pedido.">${esc(d.texto)}</textarea></label>
+      <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${falta ? "disabled" : ""}>Enviar recado</button></div></div></div>`;
   }
   const m = S.motivos.find((x) => x.nome === d.motivo);
   const falta = !m || (m.requer_obs && d.obs.trim().length < 3);
@@ -617,6 +695,7 @@ function painelHTML() {
   else if (c.status === "bot") botoes = `<button class="primario" id="b-assumir-robo">Assumir do robô</button>`;
   else if (dono) botoes = `<button class="sec" id="b-posvenda" title="Guardar este cliente para ligar de novo em alguns dias e ver se o produto resolveu">📋 Pós-venda</button><button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
   if (S.gerente && !dono && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="sec" id="b-transferir">Redirecionar</button>` + (c.status === "atendendo" ? `<button class="perigo" id="b-cancelar">Cancelar conversa</button>` : "");
+  if (S.gerente && !dono && c.vendedor_id) botoes += `<button class="sec" id="b-recado">📣 Recado privado</button>`;
   if (S.gerente && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="perigo" id="b-bloquear" title="O robô passa a ignorar este número (concorrente, spam...)">🚫 Bloquear número</button>`;
   const aberta = janelaAberta(c);
   let aviso = "";
@@ -646,8 +725,15 @@ function painelHTML() {
     else if (!m.texto) anexo = `<span class="midia">[${esc(m.tipo)} · abra no WhatsApp para ver]</span>`;
     const conteudo = [anexo, m.texto && !(m.tipo === "sticker" && m.direcao === "saida") ? esc(m.texto) : ""].filter(Boolean).join("<br>");
     const st = m.direcao === "saida" ? (m.status_envio === "failed" ? " · não entregue" : m.status_envio === "read" ? " · lida" : m.status_envio === "delivered" ? " · entregue" : "") : "";
-    const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : "Atendente"}</span>` : "";
-    return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>`;
+    // Mostra o nome de quem respondeu (útil quando a conversa passou por mais de um atendente), não só "Atendente".
+    const quem = m.direcao === "saida" ? `<span class="quem">${m.origem === "bot" ? "Robô" : m.vendedor_id ? esc(nomeAtendente(m.vendedor_id)) : "Atendente"}</span>` : "";
+    // Foto mandada pelo cliente: botão para a IA ler o que está escrito (receita, caixinha de remédio) e sugerir nome + princípio ativo.
+    let receitaExtra = "";
+    if (pode && m.direcao === "entrada" && m.tipo === "image" && url) {
+      const ocupado = S.receitaCarregando === m.id;
+      receitaExtra = `<div class="receita-wrap"><button type="button" data-receita-analisar="${m.id}" ${ocupado ? "disabled" : ""}>${ocupado ? "📋 Analisando…" : "📋 Analisar foto (nome e princípio ativo)"}</button>${S.receitaAnalise?.msgId === m.id ? `<div class="receita-result"><div class="receita-t">📋 O que a IA leu na foto (confira antes de confiar — não é diagnóstico)</div><div class="receita-txt">${esc(S.receitaAnalise.texto)}</div></div>` : ""}</div>`;
+    }
+    return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>${receitaExtra}`;
   }).join("");
   return `<div class="chat">
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
@@ -658,15 +744,18 @@ function painelHTML() {
     ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button><button type="button" id="b-total" class="ia" title="Coloca na mensagem só o valor total do pedido atual">💰 Enviar total</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
+    ${pode && S.anexoLivre[S.aberta] ? `<div class="anexo"><img src="${S.anexoLivre[S.aberta].preview}" alt=""><span>Vai com a foto que você escolheu (anexe o texto como legenda, se quiser)</span><button type="button" id="b-tirar-anexo-livre" aria-label="Tirar a foto">✕</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       ${pode && S.emoji ? `<div class="emoji-pop" role="dialog" aria-label="Emojis">${emojiHtml()}</div>` : ""}
       <button type="button" id="b-emoji" class="b-emoji" title="Emojis" aria-label="Abrir emojis" aria-expanded="${pode && S.emoji ? "true" : "false"}" ${pode ? "" : "disabled"}>😊</button>
+      <button type="button" id="b-anexar" class="b-anexar" title="Anexar foto (do celular/computador)" aria-label="Anexar foto" ${pode && !S.enviandoAnexo ? "" : "disabled"}>📎</button>
+      <input type="file" id="arquivo-anexo" accept="image/jpeg,image/png,image/webp" hidden>
       <textarea id="texto" rows="1" placeholder="${pode ? "Escreva a resposta…" : "Indisponível"}" ${pode ? "" : "disabled"}></textarea>
       <button class="primario" type="submit" ${pode ? "" : "disabled"}>Enviar</button></form>
   </div>
   <aside class="info" aria-label="Cliente e pedido">
     <div class="cli-card"><h3>Cliente</h3><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : `<span class="dica-cli">Sem cadastro no Automatiza</span>`}${S.cupom ? `<span class="selo-cli" title="Aplicado ao salvar/enviar o pedido, em compras a partir de R$ ${Number(S.cupom.venda_minima).toFixed(0)} (fraldas e leites não contam)">🎟 Cupom ${Number(S.cupom.pct)}% até ${esc(String(S.cupom.validade).split("-").reverse().join("/"))}</span>` : ""}${S.ultimaCompra ? `<span class="dica-cli" title="Jeito que esse cliente comprou da última vez">🕘 Última vez: ${esc(textoUltimaCompra())}</span>` : ""}</div>
-    <div class="info-ped">${pedidoHTML(c)}</div>
+    <div class="info-ped">${pedidoHTML(c)}${pode && S.indicacoes.length ? `<div class="indic" tabindex="0"><span class="indic-rot">💡 Indicações (${S.indicacoes.length}) — passe o mouse</span><div class="indic-pop">${S.indicacoes.map((x, i) => `<button type="button" data-indicacao="${i}">${esc(x.nome)}${x.preco != null ? `<span>${brl(Number(x.preco))}</span>` : ""}</button>`).join("")}</div></div>` : ""}</div>
     <div class="info-prod">${prodHTML()}</div>
   </aside>`;
 }
@@ -686,6 +775,99 @@ function totalPedido(p) {
   return itens + (entrega ? Number(val(p, "frete", 0)) || 0 : 0);
 }
 function pedidoAberto() { return (S.pedidos || []).slice().reverse().find((p) => p.status === "aguardando" || p.status === "erro" || p.status === "liberado") || null; }
+// ---------------------------------------------------------------- busca de endereço (Google Places), quando o cliente não manda o endereço pronto
+// Campo "Rua" com uma lupa ao lado (só aparece com o campo vazio) que abre uma busca no Google e,
+// ao escolher o resultado, preenche sozinho Rua, Bairro e CEP.
+function campoRua(p, dis) {
+  const valor = esc(val(p, "rua"));
+  const vazio = !val(p, "rua");
+  const aberta = S.buscaEnd && S.buscaEnd.pid === p.id;
+  return `<label class="campo-rua">Rua<div class="campo-rua-linha"><input data-ped-campo="rua" value="${valor}" ${dis} maxlength="200">${!dis && vazio ? `<button type="button" class="lupa-rua" data-busca-rua="${p.id}" aria-label="Buscar endereço no Google">🔍</button>` : ""}</div>${aberta ? `<div class="busca-end-pop" id="busca-end-pop-${p.id}"><button type="button" class="busca-end-fechar" data-busca-fechar="1">Fechar ✕</button><input type="text" id="busca-end-q-${p.id}" placeholder="Digite a rua, nº e bairro…" autocomplete="off" value="${esc(S.buscaEnd.q || "")}"><div class="busca-end-lista" id="busca-end-lista-${p.id}">${listaBuscaEndHTML(p.id)}</div></div>` : ""}</label>`;
+}
+function listaBuscaEndHTML(pid) {
+  if (!S.buscaEnd || S.buscaEnd.pid !== pid) return "";
+  if (S.buscaEnd.buscando) return `<p class="busca-end-msg">Buscando…</p>`;
+  if (S.buscaEnd.erro) return `<p class="busca-end-msg">Não consegui buscar agora. Tente de novo.</p>`;
+  if (!S.buscaEnd.resultados.length) return (S.buscaEnd.q || "").trim().length >= 3 ? `<p class="busca-end-msg">Nenhum endereço encontrado.</p>` : `<p class="busca-end-msg">Digite pelo menos 3 letras.</p>`;
+  return S.buscaEnd.resultados.map((r) => `<button type="button" class="busca-end-item" data-busca-pick="${esc(r.place_id)}" data-busca-pid="${pid}">${esc(r.description)}</button>`).join("");
+}
+function renderizarBuscaEndLista(pid) { const el = document.getElementById(`busca-end-lista-${pid}`); if (el) el.innerHTML = listaBuscaEndHTML(pid); }
+let googleMapsPromise = null;
+function carregarGoogleMaps() {
+  if (googleMapsPromise) return googleMapsPromise;
+  googleMapsPromise = new Promise((resolve, reject) => {
+    if (window.google?.maps?.places) return resolve(window.google);
+    if (!CFG.GOOGLE_MAPS_API_KEY) return reject(new Error("sem_chave_google_maps"));
+    const s = document.createElement("script");
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(CFG.GOOGLE_MAPS_API_KEY)}&libraries=places&language=pt-BR&region=BR`;
+    s.async = true;
+    s.onerror = () => reject(new Error("falha_carregar_google_maps"));
+    s.onload = () => (window.google?.maps?.places ? resolve(window.google) : reject(new Error("falha_carregar_google_maps")));
+    document.head.appendChild(s);
+  });
+  return googleMapsPromise;
+}
+let autocompleteService = null, placesService = null, sessaoBuscaEnd = null;
+// Monte Claros/MG, para priorizar os resultados da cidade (o cliente às vezes digita só a rua).
+const CENTRO_MOC = { lat: -16.735, lng: -43.8575 };
+async function buscarEnderecos(pid, q) {
+  if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+  if ((q || "").trim().length < 3) { S.buscaEnd.resultados = []; S.buscaEnd.buscando = false; S.buscaEnd.erro = false; renderizarBuscaEndLista(pid); return; }
+  S.buscaEnd.buscando = true; renderizarBuscaEndLista(pid);
+  try {
+    const google = await carregarGoogleMaps();
+    if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+    autocompleteService ||= new google.maps.places.AutocompleteService();
+    sessaoBuscaEnd ||= new google.maps.places.AutocompleteSessionToken();
+    autocompleteService.getPlacePredictions({
+      input: q,
+      componentRestrictions: { country: "br" },
+      location: new google.maps.LatLng(CENTRO_MOC.lat, CENTRO_MOC.lng),
+      radius: 30000,
+      sessionToken: sessaoBuscaEnd,
+    }, (previsoes, status) => {
+      if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+      S.buscaEnd.buscando = false;
+      S.buscaEnd.erro = !(status === google.maps.places.PlacesServiceStatus.OK || status === google.maps.places.PlacesServiceStatus.ZERO_RESULTS);
+      S.buscaEnd.resultados = status === google.maps.places.PlacesServiceStatus.OK && previsoes ? previsoes : [];
+      renderizarBuscaEndLista(pid);
+    });
+  } catch (e) {
+    console.error(e);
+    if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+    S.buscaEnd.buscando = false; S.buscaEnd.erro = true; S.buscaEnd.resultados = [];
+    renderizarBuscaEndLista(pid);
+  }
+}
+async function escolherEndereco(pid, placeId) {
+  try {
+    const google = await carregarGoogleMaps();
+    placesService ||= new google.maps.places.PlacesService(document.createElement("div"));
+    placesService.getDetails({ placeId, fields: ["address_component"], sessionToken: sessaoBuscaEnd }, (lugar, status) => {
+      sessaoBuscaEnd = null; // a sessão de cobrança termina ao pegar os detalhes do resultado escolhido
+      if (status !== google.maps.places.PlacesServiceStatus.OK || !lugar) { toast("Não consegui pegar os detalhes desse endereço. Tente de novo."); return; }
+      const comp = (tipo) => lugar.address_components?.find((c) => c.types.includes(tipo))?.long_name || "";
+      const rua = comp("route");
+      const bairro = comp("sublocality") || comp("sublocality_level_1") || comp("neighborhood") || "";
+      const cep = comp("postal_code") || "";
+      preencherEndereco(pid, { rua, bairro, cep });
+    });
+  } catch (e) { console.error(e); toast("Não consegui pegar os detalhes desse endereço. Tente de novo."); }
+}
+function preencherEndereco(pid, { rua, bairro, cep }) {
+  const det = document.querySelector(`details[data-ped="${pid}"]`);
+  const d = (S.edit[pid] = S.edit[pid] || {});
+  const setar = (campoNome, valor) => {
+    if (!valor) return;
+    d[campoNome] = valor;
+    const input = det?.querySelector(`[data-ped-campo="${campoNome}"]`);
+    if (input) input.value = valor;
+  };
+  setar("rua", rua); setar("bairro", bairro); setar("cep", cep);
+  S.buscaEnd = null;
+  desenhar();
+  if (!rua) toast("Achei o endereço, mas o Google não trouxe o nome da rua. Confira com o cliente.");
+}
 // Texto com os itens, o frete (se já escolhido) e o total do pedido atual, para o atendente enviar ao cliente.
 function textoCarrinho() {
   const p = pedidoAberto(); if (!p) return "";
@@ -709,7 +891,7 @@ function pedidoHTML(c) {
     const dis = ed ? "" : "disabled";
     const aberto = S.pedAberto[p.id] ?? (p.status === "aguardando" || p.status === "erro");
     const campo = (k, rotulo, extra = "") => `<label>${rotulo}<input data-ped-campo="${k}" value="${esc(val(p, k))}" ${dis} ${extra}></label>`;
-    const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.l ? ` · fatura: ${LOJAS[i.l] || "loja " + i.l}` : ""}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade"></label>`).join("");
+    const itens = (p.itens || []).map((i) => `<label class="ped-item"><span>${esc(i.t)} <small>(cód. ${i.id}) ${brl(i.p)}${i.l ? ` · fatura: ${LOJAS[i.l] || "loja " + i.l}` : ""}${i.r ? " ⚠️ receita" : ""}</small></span><input type="number" min="0" max="99" inputmode="numeric" data-ped-q="${i.id}" value="${qtd(p, i)}" ${dis} aria-label="Quantidade">${ed ? `<button type="button" class="sec item-remover" data-ped-item-remover="${i.id}" data-pid="${p.id}" aria-label="Remover ${esc(i.t)}" title="Remover este item">🗑</button>` : ""}</label>`).join("");
     const frete = fretes().includes(Number(val(p, "frete"))) || val(p, "frete") === "" || val(p, "frete") === null ? "" : `<option value="${esc(val(p, "frete"))}" selected>R$ ${esc(val(p, "frete"))}</option>`;
     const pag = val(p, "pagamento", "");
     const vendSel = String(val(p, "vendedor_id", "") || vend());
@@ -728,7 +910,7 @@ function pedidoHTML(c) {
           <label>Receber<select data-ped-campo="entrega" ${dis}><option value="1" ${entrega ? "selected" : ""}>Entrega</option><option value="0" ${entrega ? "" : "selected"}>Retirada</option></select></label>
           ${campo("nome", "Nome do cliente", 'maxlength="100"')}
           ${campo("cpf", "CPF (se tiver)", 'inputmode="numeric" maxlength="14"')}
-          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campo("rua", "Rua", 'maxlength="200"')}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
+          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campoRua(p, dis)}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
           <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${fretes().map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
           <label>Pagamento<select data-ped-campo="pagamento" ${dis}><option value="">Escolha…</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}" ${pag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
@@ -737,7 +919,7 @@ function pedidoHTML(c) {
         ${Number(p.cupom_desconto) > 0 ? `<p class="ped-ok">🎟 Cupom aplicado: −${brl(Number(p.cupom_desconto))} (já descontado nos itens e no total).</p>` : S.cupom && ed ? `<p class="ped-cli">🎟 Cupom ${Number(S.cupom.pct)}% disponível: entra ao <b>Salvar</b> ou <b>Enviar</b> se os itens que contam somarem ${brl(Number(S.cupom.venda_minima))} (fraldas e leites não contam).</p>` : ""}
         <p class="ped-total">Total: <span id="ped-total2-${p.id}">${brl(totalPedido(p))}</span> <small>(produtos + frete)</small></p>
         ${dono && p.status === "liberado" ? `<div class="ped-acoes"><button type="button" class="sec" data-ped-acao="reabrir" data-pid="${p.id}">Desfazer envio</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div><p class="ped-cli">Se o robô ainda não gravou, dá para desfazer e corrigir o pedido.</p>` : ""}
-        ${ed ? `<div class="ped-acoes">${pag === "PIX" && S.pixAtivo ? `<button type="button" class="primario" data-ped-acao="pix" data-pid="${p.id}">💠 Cobrar por Pix</button>` : ""}<button type="button" class="${pag === "PIX" && S.pixAtivo ? "sec" : "primario"}" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
+        ${ed ? `<div class="ped-acoes">${pag === "PIX" && S.pixAtivo ? `<button type="button" class="primario" data-ped-acao="pix" data-pid="${p.id}">💠 Cobrar por Pix</button>` : ""}<button type="button" class="${pag === "PIX" && S.pixAtivo ? "sec" : "primario"}" data-ped-acao="liberar" data-pid="${p.id}">Enviar ao Automatiza</button><button type="button" class="sec" data-ped-acao="salvar" data-pid="${p.id}">Salvar</button><button type="button" class="sec" data-ped-limpar="${p.id}">🗑 Limpar carrinho</button><button type="button" class="perigo" data-ped-acao="cancelar" data-pid="${p.id}">Cancelar pedido</button></div>` : ""}
       </div></details>`;
   }).join("");
 }
@@ -801,13 +983,16 @@ function prodHTML() {
     const tem = P.fotos.has(Number(p.id));
     const rotuloFoto = tem ? "Inserir com foto" : (p.receita || p.tarja ? "Inserir com caixinha" : "Inserir com botão");
     const tituloFoto = tem ? "Manda a foto do produto" : (p.receita || p.tarja ? "Sem foto própria: manda uma caixinha ilustrativa com a logo da Farmanutri" : "Sem foto cadastrada: manda só o botão");
+    const subindo = P.enviandoFoto === Number(p.id);
+    const btnAddFoto = tem ? "" : `<button type="button" class="sec" data-add-foto="${p.id}" title="Cadastrar a foto deste produto" ${subindo ? "disabled" : ""}>${subindo ? "Enviando…" : "📷 Adicionar foto"}</button>`;
     return `<div class="p">${tem ? `<img class="mini" src="${FOTOS_URL}/${p.id}.jpg" alt="" loading="lazy">` : ""}<div class="cor"><b>${esc(p.titulo)}</b><div class="cod">Código ${p.id}</div><div class="preco">${preco}</div><div class="est"><span class="est-t">Estoque · marque a loja que vai faturar:</span>${est}</div>
       ${p.tarja || p.receita ? `<span class="tarja">${esc(p.tarja || "Controlado")}${p.receita ? " · exige receita" : ""}</span>` : ""}
-      <div><button type="button" class="add-ped" data-add-pedido="${p.id}">🛒 Adicionar ao pedido (${LOJAS[fat]})</button><button type="button" data-inserir="${p.id}">Inserir na resposta</button><button type="button" data-inserir-foto="${p.id}" title="${tituloFoto}">${rotuloFoto}</button></div></div></div>`;
+      <div><button type="button" class="add-ped" data-add-pedido="${p.id}">🛒 Adicionar ao pedido (${LOJAS[fat]})</button><button type="button" data-inserir="${p.id}">Inserir na resposta</button><button type="button" data-inserir-foto="${p.id}" title="${tituloFoto}">${rotuloFoto}</button>${btnAddFoto}</div></div></div>`;
   }).join("");
   const vazio = P.buscando ? "Buscando…" : P.erro ? "Não foi possível buscar agora." : P.q.trim().length < 2 ? "Digite o nome do produto ou o código de barras." : "Nenhum produto encontrado.";
   return `<div class="prod"><div class="topo-busca"><input id="q-prod" type="search" inputmode="search" placeholder="Nome do produto ou código de barras" autocomplete="off" value="${esc(P.q)}"><button type="button" id="b-prod" class="fechar-busca">✕ Fechar busca</button></div>
-    <div class="res" id="res-prod">${cartoes || `<div class="vazio">${vazio}</div>`}</div></div>`;
+    <div class="res" id="res-prod">${cartoes || `<div class="vazio">${vazio}</div>`}</div>
+    <input type="file" id="arquivo-foto-produto" accept="image/*" capture="environment" hidden></div>`;
 }
 let buscaTimer = null, buscaSeq = 0;
 function buscarProduto() {
@@ -885,7 +1070,7 @@ document.addEventListener("click", async (ev) => {
   gravarPixVisto(id); S.pixFaixa = (S.pixFaixa || []).filter((p) => p.id !== id); desenharFaixaPix();
   const conv = b.dataset.pixAbrir; if (!conv) return;
   if (S.conversas.some((c) => c.id === conv)) {
-    S.aberta = conv; S.naoLidas.delete(conv); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
+    S.aberta = conv; S.naoLidas.delete(conv); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; S.indicCestaSig = null; S.indicacoes = []; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
   } else toast("Essa conversa já foi encerrada.");
 });
 // Enquanto há um Pix aguardando pagamento na conversa aberta, confere com o Sicoob a cada ~10 s (a rotina do servidor também confere a cada minuto).
@@ -907,9 +1092,10 @@ async function atualizar(forcar) {
   await carregarMsgs();
   await carregarPedidos();
   if (S.aberta && !S.cliente) await carregarCliente();
-  const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs");
+  await carregarIndicacoes();
+  const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs,#d-texto");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em])]);
+  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em]), S.indicacoes.map((x) => x.id)]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 
@@ -921,13 +1107,19 @@ raiz.addEventListener("click", async (ev) => {
   if (t.dataset.aba) { S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
   if (t.dataset.recadoOk) {
     const id = Number(t.dataset.recadoOk);
+    const conv = t.dataset.recadoAbrir;
     S.recadosPend = (S.recadosPend || []).filter((r) => r.id !== id); desenhar();
     const { error } = await sb.from("wa_recados_lidos").insert({ recado_id: id, vendedor_id: S.eu });
     if (error && error.code !== "23505") console.error(error); // 23505 = já tinha marcado como lido (ex.: outra aba aberta)
+    if (conv) {
+      if (S.conversas.some((c) => c.id === conv)) {
+        S.aberta = conv; S.naoLidas.delete(conv); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; S.indicCestaSig = null; S.indicacoes = []; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
+      } else toast("Essa conversa já foi encerrada.");
+    }
     return;
   }
   if (t.classList.contains("item")) {
-    S.aberta = t.dataset.id; S.naoLidas.delete(S.aberta); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
+    S.aberta = t.dataset.id; S.naoLidas.delete(S.aberta); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; S.indicCestaSig = null; S.indicacoes = []; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
   }
   switch (t.id) {
     case "b-voltar": S.aberta = null; return desenhar();
@@ -953,6 +1145,7 @@ raiz.addEventListener("click", async (ev) => {
     }
     case "b-posvenda": S.dialogo = { tipo: "posvenda", produto: "", resumo: resumoRecente() }; return desenhar();
     case "b-transferir": S.dialogo = { tipo: "transferir", para: "", obs: "" }; return desenhar();
+    case "b-recado": S.dialogo = { tipo: "recado", texto: "" }; return desenhar();
     case "b-cancelar": S.dialogo = { tipo: "cancelar", motivo: "", obs: "" }; return desenhar();
     case "b-dlg-fechar": S.dialogo = null; return desenhar();
     case "b-dlg-ok": {
@@ -975,12 +1168,43 @@ raiz.addEventListener("click", async (ev) => {
         const nome = nomeAtendente(d.para), eraMinha = minhas(c);
         return executar({ conversa_id: c.id, acao: "transferir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; if (eraMinha) S.aberta = null; toast(`Conversa encaminhada para ${nome}.`); });
       }
+      if (d.tipo === "recado") {
+        if (d.texto.trim().length < 2) return;
+        const nome = nomeAtendente(c.vendedor_id);
+        return executar({ acao: "recado_enviar", texto: d.texto.trim(), para: c.vendedor_id, conversa_id: c.id }, () => { S.dialogo = null; toast(`Recado enviado para ${nome}.`); });
+      }
       return executar({ conversa_id: c.id, acao: "cancelar", motivo: d.motivo, obs: d.obs.trim() }, () => { S.dialogo = null; S.aberta = null; S.encerradas = []; toast("Conversa cancelada."); });
     }
     case "b-devolver": return executar({ conversa_id: S.aberta, acao: "devolver" }, () => { S.aba = "fila"; S.aberta = null; });
     case "b-finalizar":
       if (!confirm("Finalizar este atendimento? O cliente volta ao robô se escrever de novo.")) return;
       return executar({ conversa_id: S.aberta, acao: "finalizar" }, () => { S.aberta = null; });
+  }
+  if (t.dataset.buscaRua) {
+    const pid = Number(t.dataset.buscaRua);
+    S.buscaEnd = S.buscaEnd && S.buscaEnd.pid === pid ? null : { pid, q: "", resultados: [], buscando: false, erro: false };
+    desenhar();
+    if (S.buscaEnd) setTimeout(() => document.getElementById(`busca-end-q-${pid}`)?.focus(), 0);
+    return;
+  }
+  if (t.dataset.buscaFechar != null) { S.buscaEnd = null; desenhar(); return; }
+  if (t.dataset.buscaPick) { escolherEndereco(Number(t.dataset.buscaPid), t.dataset.buscaPick); return; }
+  if (t.dataset.pedItemRemover) {
+    const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid);
+    if (!p) return;
+    const d = S.edit[pid] ?? (S.edit[pid] = {});
+    d["q" + t.dataset.pedItemRemover] = "0";
+    desenhar();
+    return;
+  }
+  if (t.dataset.pedLimpar) {
+    const pid = Number(t.dataset.pedLimpar), p = S.pedidos.find((x) => x.id === pid);
+    if (!p) return;
+    if (!confirm("Tirar todos os itens deste pedido? Isso não manda nada ao cliente nem ao Automatiza ainda — só limpa aqui; toque em Salvar ou Enviar depois.")) return;
+    const d = S.edit[pid] ?? (S.edit[pid] = {});
+    for (const i of (p.itens || [])) d["q" + i.id] = "0";
+    desenhar();
+    return;
   }
   if (t.dataset.pedAcao) {
     const pid = Number(t.dataset.pid), p = S.pedidos.find((x) => x.id === pid), acao = "pedido_" + t.dataset.pedAcao;
@@ -1013,6 +1237,13 @@ raiz.addEventListener("click", async (ev) => {
   }
   if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
   if (t.id === "b-tirar-atalho") { delete S.atalhoImg[S.aberta]; desenhar(); return; }
+  if (t.id === "b-tirar-anexo-livre") { delete S.anexoLivre[S.aberta]; desenhar(); return; }
+  if (t.id === "b-anexar") { document.getElementById("arquivo-anexo")?.click(); return; }
+  if (t.dataset.addFoto != null) {
+    S.prod.alvoFoto = Number(t.dataset.addFoto);
+    document.getElementById("arquivo-foto-produto")?.click();
+    return;
+  }
   if (t.dataset.addPedido != null) {
     if (S.ocupado) return;
     if (!minhas(atual() || {})) { toast("Assuma a conversa para montar o pedido."); return; }
@@ -1064,6 +1295,28 @@ raiz.addEventListener("click", async (ev) => {
     const b = document.getElementById("b-ia"); if (b) { b.disabled = false; b.textContent = "✨ Sugerir resposta"; }
     return;
   }
+  if (t.dataset.receitaAnalisar) {
+    const msgId = t.dataset.receitaAnalisar, conv = S.aberta;
+    if (S.receitaCarregando) return;
+    S.receitaCarregando = msgId; S.receitaAnalise = null; desenhar();
+    try {
+      const { texto } = await chamar({ conversa_id: conv, acao: "ia_receita", mensagem_id: msgId });
+      if (S.aberta === conv) S.receitaAnalise = { msgId, texto };
+    } catch (e) { console.error(e); toast(e.message === "ia_sem_imagem" ? "Não achei essa foto para analisar." : e.message === "ia_cortada" ? "A IA não terminou de escrever. Toque em Analisar foto de novo." : msgErro(e)); }
+    S.receitaCarregando = null;
+    if (S.aberta === conv) desenhar();
+    return;
+  }
+  if (t.dataset.indicacao != null) {
+    const x = S.indicacoes[Number(t.dataset.indicacao)];
+    const box = document.getElementById("texto");
+    if (x && box) {
+      const sugestao = `Aproveitando, separei também *${x.nome}*${x.preco != null ? ` (${brl(Number(x.preco))})` : ""} — quer incluir no pedido?`;
+      box.value = box.value ? box.value + "\n" + sugestao : sugestao; S.rascunhos[S.aberta] = box.value;
+      box.focus();
+    }
+    return;
+  }
   if (t.dataset.rapida != null) {
     const r = S.rapidas[Number(t.dataset.rapida)];
     const box = document.getElementById("texto");
@@ -1079,16 +1332,19 @@ raiz.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const box = document.getElementById("texto");
   const texto = box.value.trim();
-  if (!texto || S.ocupado) return;
   const id = S.aberta;
-  S.ocupado = true; box.disabled = true;
+  const livre = S.anexoLivre[id];
+  if ((!texto && !livre) || S.ocupado) return;
+  S.ocupado = true; if (livre) S.enviandoAnexo = true; box.disabled = true;
   try {
-    await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id, preco_final: S.anexo[id].preco } : {}) });
+    if (livre) await chamar({ conversa_id: id, acao: "anexo_enviar", mime: livre.mime, base64: livre.base64, texto });
+    else await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id, preco_final: S.anexo[id].preco } : {}) });
     // Limpa a caixa que está na tela agora (ela pode ter sido redesenhada durante o envio); sem isso o texto antigo volta como rascunho.
     const atual = document.getElementById("texto"); if (atual) atual.value = ""; box.value = "";
-    delete S.rascunhos[id]; delete S.anexo[id]; delete S.atalhoImg[id];
+    if (livre?.preview) URL.revokeObjectURL(livre.preview);
+    delete S.rascunhos[id]; delete S.anexo[id]; delete S.atalhoImg[id]; delete S.anexoLivre[id];
   } catch (e) { console.error(e); toast(msgErro(e)); S.rascunhos[id] = texto; }
-  S.ocupado = false;
+  S.ocupado = false; S.enviandoAnexo = false;
   await atualizar(true);
   document.getElementById("texto")?.focus();
 });
@@ -1107,7 +1363,52 @@ function editarPedido(ev) {
   [`ped-total-${pid}`, `ped-total2-${pid}`].forEach((i) => { const x = document.getElementById(i); if (x) x.textContent = tot; });
   return true;
 }
-raiz.addEventListener("change", (ev) => {
+raiz.addEventListener("change", async (ev) => {
+  if (ev.target.id === "arquivo-foto-produto") {
+    const arq = ev.target.files[0]; ev.target.value = "";
+    const produtoId = S.prod.alvoFoto;
+    if (!arq || !produtoId) return;
+    if (!/^image\//.test(arq.type)) { toast("Escolha uma imagem."); return; }
+    if (arq.size > 10 * 1024 * 1024) { toast("Essa foto passa de 10 MB — escolha uma menor."); return; }
+    S.prod.enviandoFoto = produtoId; desenhar();
+    try {
+      const base64 = await new Promise((resolvido, rejeitado) => {
+        const img = new Image();
+        img.onload = () => {
+          const lado = 640, escala = Math.min(1, lado / Math.max(img.width, img.height));
+          const c = document.createElement("canvas");
+          c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          resolvido(c.toDataURL("image/jpeg", 0.78).split(",")[1]);
+          URL.revokeObjectURL(img.src);
+        };
+        img.onerror = () => rejeitado(new Error("imagem_invalida"));
+        img.src = URL.createObjectURL(arq);
+      });
+      await chamar({ acao: "produto_foto_upload", produto_id: produtoId, mime: "image/jpeg", base64 });
+      S.prod.fotos.add(produtoId);
+      toast("Foto cadastrada. ✅");
+    } catch (e) { console.error(e); toast("Não consegui enviar essa foto. Tente de novo."); }
+    S.prod.enviandoFoto = null; S.prod.alvoFoto = null;
+    desenhar();
+    return;
+  }
+  if (ev.target.id === "arquivo-anexo") {
+    const arq = ev.target.files[0]; ev.target.value = "";
+    if (!arq) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(arq.type)) { toast("Formato de imagem não aceito (use JPEG, PNG ou WEBP)."); return; }
+    if (arq.size > 5 * 1024 * 1024) { toast("Essa foto passa de 5 MB — escolha uma menor."); return; }
+    const id = S.aberta;
+    try {
+      const buf = await arq.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      S.anexoLivre[id] = { mime: arq.type, base64: btoa(bin), preview: URL.createObjectURL(arq) };
+      delete S.anexo[id]; delete S.atalhoImg[id];
+      desenhar();
+    } catch (e) { console.error(e); toast("Não consegui ler essa foto."); }
+    return;
+  }
   const d = S.dialogo;
   if (d && ev.target.id === "d-para") { d.para = ev.target.value; return desenhar(); }
   if (d && ev.target.id === "d-motivo") { d.motivo = ev.target.value; return desenhar(); }
@@ -1120,13 +1421,22 @@ raiz.addEventListener("input", (ev) => {
   if (S.dialogo && ev.target.id === "d-obs") { S.dialogo.obs = ev.target.value; if (S.dialogo.tipo === "cancelar") { const b = document.getElementById("b-dlg-ok"), m = S.motivos.find((x) => x.nome === S.dialogo.motivo); if (b) b.disabled = !m || (m.requer_obs && S.dialogo.obs.trim().length < 3); } return; }
   if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-produto") { S.dialogo.produto = ev.target.value; const b = document.getElementById("b-dlg-ok"); if (b) b.disabled = !ev.target.value.trim(); return; }
   if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-resumo") { S.dialogo.resumo = ev.target.value; return; }
+  if (S.dialogo?.tipo === "recado" && ev.target.id === "d-texto") { S.dialogo.texto = ev.target.value; const b = document.getElementById("b-dlg-ok"); if (b) b.disabled = ev.target.value.trim().length < 2; return; }
   if (editarPedido(ev)) return;
   if (ev.target.id === "q-prod") { S.prod.q = ev.target.value; return buscarProduto(); }
+  if (ev.target.id?.startsWith("busca-end-q-")) {
+    const pid = Number(ev.target.id.slice("busca-end-q-".length));
+    if (!S.buscaEnd || S.buscaEnd.pid !== pid) return;
+    S.buscaEnd.q = ev.target.value;
+    clearTimeout(S.buscaEnd._t);
+    S.buscaEnd._t = setTimeout(() => buscarEnderecos(pid, S.buscaEnd.q), 350);
+    return;
+  }
   if (ev.target.id === "texto") { const e = ev.target; e.style.height = "auto"; e.style.height = Math.min(e.scrollHeight, 140) + "px"; S.rascunhos[S.aberta] = e.value; }
 });
 
 // ---------------------------------------------------------------- início
-let timer = null;
+let timer = null, presencaTimer = null;
 async function iniciar() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return telaLogin();
@@ -1146,10 +1456,14 @@ async function iniciar() {
   } catch (e) { console.error("abrir", e); }
   desenhar();
   assinarTempoReal();
-  clearInterval(timer);
+  clearInterval(timer); clearInterval(presencaTimer);
   // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 30 s).
   S.tick = 0;
   timer = setInterval(() => { conferirPix(); if (Date.now() - (S.pixLista || 0) > 8000) { S.pixLista = Date.now(); carregarPixPagos(); } if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
+  // Avisa que este atendente está com o painel aberto agora (usado no redirecionamento de conversa por demora).
+  const bater = () => chamar({ acao: "presenca" }).catch(() => {});
+  bater();
+  presencaTimer = setInterval(bater, 45000);
 }
 // Tempo real: a Supabase avisa quando entra mensagem ou muda uma conversa; aí recarregamos na hora.
 let canal = null, rtTimer = null;
