@@ -2,7 +2,7 @@
 // ou sem mensagem nova há um tempo) são avaliadas pela IA (nota 1 a 10), com os critérios que o gerente escreveu
 // em Configurações. Nunca manda nada ao cliente — só lê a conversa já terminada e grava a nota. Desligada por padrão.
 // Segredo necessário (o mesmo do assistente de IA do atendente): ANTHROPIC_API_KEY. Opcional: IA_MODELO.
-const MODELO_PADRAO = "claude-3-5-haiku-20241022"; // nota de qualidade não precisa do modelo mais caro
+const MODELO_PADRAO = "claude-haiku-5-5"; // nota de qualidade não precisa do modelo mais caro
 const JANELA_PARADA_MS = 30 * 60 * 1000; // considera "terminada" se não tem vendedor mandando mensagem há 30 min
 
 export async function avaliarAtendimentoIA(db: any, chave: string, modelo: string = MODELO_PADRAO, chamar: typeof fetch = fetch, agora = Date.now()): Promise<{ avaliadas: number; puladas: number; motivo?: string }> {
