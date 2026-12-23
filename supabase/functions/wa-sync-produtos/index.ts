@@ -2,6 +2,9 @@
 // Segredo: SYNC_TOKEN (o mesmo configurado no robô, enviado no cabeçalho x-sync-token).
 // Bairros (robos/produtos/sincronizar_bairros.py): { rodada, bairros: [{codigo,nome,taxa_entrega}] } grava em wa_bairros
 //   (lista usada pelo formulário de pedido pra sugerir bairro + CEP — ver supabase/functions/wa-flow-endereco).
+// Indicações (robos/produtos/sincronizar_indicacoes.py): { rodada, indicacoes: [{product_id,indicado_id,indicado_nome}] }
+//   grava em wa_indicacoes (cópia de "Produtos alternativos" do Automatiza; usada pra sugerir ao atendente o que
+//   indicar com base no que está na cesta do cliente).
 // Fotos: { hashes: true, apos } (lista o que já está guardado)  ou  { fotos: [{ product_id, hash, jpg }] } (grava até 20).
 // TV: { tv_alerta: true } lista a fila de atendimento (só leitura).
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
@@ -54,10 +57,17 @@ Deno.serve(async (req: Request) => {
     const { data: transf } = await db.from("wa_transferencias_estoque")
       .select("filial_origem,filial_destino,codigo_mercadoria,descricao,quantidade,criado_em")
       .eq("status", "pendente").order("criado_em", { ascending: true }).limit(50);
+    // Saúde da wa-site-fotos (envia as fotos de produto pro site drogariafarmanutri.com.br): o Vigia dos Robôs
+    // decide o que é "velho demais" ou "muitas falhas seguidas" comparando com os outros robôs; aqui só devolve
+    // o estado cru gravado por ela mesma (wa_config, chave site_fotos_saude).
+    const { data: saudeFotos } = await db.from("wa_config").select("valor").eq("chave", "site_fotos_saude").maybeSingle();
+    let fotos_site: Record<string, unknown> | null = null;
+    try { fotos_site = saudeFotos?.valor ? JSON.parse(saudeFotos.valor) : null; } catch { fotos_site = null; }
     return resp(200, {
       fila: lista.filter((c: any) => c.setor !== "separacao"),
       separacao: lista.filter((c: any) => c.setor === "separacao" && c.escreveu),
       transferencias_pendentes: transf ?? [],
+      fotos_site,
     });
   }
   // Produtos habituais (robos/produtos/sincronizar_habituais.py): { habituais_pendentes: true } lista telefones a atualizar;
@@ -193,6 +203,22 @@ Deno.serve(async (req: Request) => {
     const { error: errDel, count: apagados } = await db.from("wa_bairros").delete({ count: "exact" }).lt("atualizado_em", rodadaB);
     if (errDel) console.error("apagar bairros", errDel.message);
     return resp(200, { ok: true, gravados: linhas.length, apagados: apagados ?? 0 });
+  }
+  // Indicações (robos/produtos/sincronizar_indicacoes.py): { rodada, indicacoes: [{product_id,indicado_id,indicado_nome}] }.
+  // Lista pequena (cadastro manual no Automatiza, "Produtos alternativos"): chega inteira numa chamada só.
+  if (Array.isArray(corpo.indicacoes)) {
+    const rodadaI = String(corpo.rodada ?? "");
+    if (isNaN(Date.parse(rodadaI))) return resp(400, { erro: "rodada" });
+    const linhas = corpo.indicacoes.slice(0, 20000).map((i: any) => ({
+      product_id: Number(i.product_id), indicado_id: Number(i.indicado_id),
+      indicado_nome: String(i.indicado_nome ?? "").slice(0, 200), atualizado_em: rodadaI,
+    })).filter((l: any) => Number.isFinite(l.product_id) && Number.isFinite(l.indicado_id) && l.indicado_nome);
+    if (!linhas.length) return resp(400, { erro: "indicacoes" });
+    const { error } = await db.from("wa_indicacoes").upsert(linhas, { onConflict: "product_id,indicado_id" });
+    if (error) { console.error("upsert indicacoes", error.message); return resp(500, { erro: "upsert" }); }
+    const { error: errDel2, count: apagados2 } = await db.from("wa_indicacoes").delete({ count: "exact" }).lt("atualizado_em", rodadaI);
+    if (errDel2) console.error("apagar indicacoes", errDel2.message);
+    return resp(200, { ok: true, gravados: linhas.length, apagados: apagados2 ?? 0 });
   }
 
   const rodada = String(corpo.rodada ?? "");

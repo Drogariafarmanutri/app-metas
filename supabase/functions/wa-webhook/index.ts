@@ -151,8 +151,9 @@ function agrupar(linhas: Linha[]): Produto[] {
   return out.sort((a, b) => Number(b.estoque > 0) - Number(a.estoque > 0) || b.estoque - a.estoque || a.titulo.localeCompare(b.titulo, "pt-BR"));
 }
 function itemTexto(p: Produto): string {
+  // Com desconto, mostra o valor cheio e o com desconto, e no final quanto o cliente economiza nessa compra.
   const preco = p.preco == null || p.preco <= 0 ? "valor: consulte um atendente"
-    : p.promo != null ? `de ${brl(p.preco)} por *${brl(p.promo)}*` : `*${brl(p.preco)}*`;
+    : p.promo != null ? `de ${brl(p.preco)} por *${brl(p.promo)}* (economia de ${brl(p.preco - p.promo)})` : `*${brl(p.preco)}*`;
   const disp = p.estoque > 0 ? "✅ disponível" : "⛔ sem estoque no momento";
   return `*${p.titulo}* (cód. ${p.id})\n${preco} · ${disp}${p.receita ? "\n⚠️ Venda mediante apresentação de receita." : ""}`;
 }
@@ -438,12 +439,13 @@ async function buscarProdutos(consulta: string): Promise<Produto[] | null> {
   else if (/^\d{3,7}$/.test(consulta)) {
     // código do produto (o mesmo do Automatiza); se não existir, cai para a busca por nome
     const { data: porCodigo } = await db.from("wa_produtos").select(COLS).eq("product_id", Number(consulta));
-    if (porCodigo?.length) return agrupar(porCodigo as Linha[]);
+    // Sem estoque em loja nenhuma: não mostra pro cliente (evita oferecer o que não dá pra vender).
+    if (porCodigo?.length) return agrupar(porCodigo as Linha[]).filter((p) => p.estoque > 0);
     for (const w of consulta.split(" ")) q = q.ilike("busca", `%${w}%`);
   } else for (const w of consulta.split(" ")) q = q.ilike("busca", `%${w.replace(/[%_\\]/g, "\\$&")}%`);
   const { data, error } = await q.order("titulo").limit(480);
   if (error) { console.error("consulta de preço", error.message); return null; }
-  return agrupar((data ?? []) as Linha[]);
+  return agrupar((data ?? []) as Linha[]).filter((p) => p.estoque > 0);
 }
 
 type Contexto = { atual?: number | null; carrinho?: ItemCarrinho[]; pedido?: PedidoRascunho };
@@ -1204,10 +1206,13 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
     texto: m.type === "audio" ? (m.transcricao ? `🎤 ${m.transcricao}` : null) : textoDa(m),
     criado_em: new Date(Number(m.timestamp) * 1000).toISOString(),
   }, { onConflict: "wa_id", ignoreDuplicates: true }).select("id");
-  await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
 
-  // Reentrega da Meta (mensagem repetida): não responde de novo.
+  // Reentrega da Meta (mensagem repetida): não responde de novo. Também não atualiza ultima_msg_em/ultima_msg_cliente_em
+  // aqui — senão uma reentrega de uma mensagem antiga "ressuscitava" a conversa como se o cliente tivesse acabado de
+  // falar de novo, mesmo que o atendente já tivesse respondido depois da mensagem original (bug do redirecionamento
+  // automático: a conversa era remanejada mesmo com o atendente tendo respondido por último).
   if (!nova?.length) return;
+  await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
   try {
     // Áudio já transcrito: o robô trata como se o cliente tivesse digitado (a mensagem guardada continua sendo o áudio).
     const mt = m.type === "audio" && m.transcricao ? { ...m, type: "text", text: { body: m.transcricao } } : m;

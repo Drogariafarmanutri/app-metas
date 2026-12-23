@@ -96,12 +96,17 @@ def planejar(guardado, automatiza, ids_site, ids_catalogo):
       reais    - códigos com foto de verdade no Automatiza que são novos ou mudaram;
       do_site  - códigos sem foto de verdade no Automatiza, com foto no site, que ainda não vieram do site;
       apagar   - códigos cujo ícone cinza está guardado no Supabase e que não têm foto em lugar nenhum.
+
+    Fotos cadastradas manualmente por um atendente (tela de atendimento, hash começando com "manual:") nunca
+    entram em `do_site` nem em `apagar`: só uma foto de verdade do Automatiza (lista `reais`) pode substituir uma
+    foto manual; o robô nunca apaga nem troca por uma foto genérica do site.
     """
     reais_todas = {c: h for c, (h, n) in automatiza.items() if n >= MIN_REAL}
     reais = [c for c, h in reais_todas.items() if guardado.get(c) != h]
-    candidatos = [c for c in ids_site if c in ids_catalogo and c not in reais_todas]
+    manual = {c for c, h in guardado.items() if h.startswith("manual:")}
+    candidatos = [c for c in ids_site if c in ids_catalogo and c not in reais_todas and c not in manual]
     do_site = [c for c in candidatos if guardado.get(c) != MARCA_SITE]
-    apagar = [c for c, h in guardado.items() if h != MARCA_SITE and c not in reais_todas and c not in ids_site]
+    apagar = [c for c, h in guardado.items() if h != MARCA_SITE and c not in reais_todas and c not in ids_site and c not in manual]
     return reais, do_site, apagar
 
 
