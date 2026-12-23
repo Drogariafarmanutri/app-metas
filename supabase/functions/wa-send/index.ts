@@ -64,9 +64,13 @@ async function ehGerente(eu: string): Promise<boolean> {
   const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", eu).maybeSingle();
   return g?.gestor === true && !g.bloqueado;
 }
-async function listaAtendentes(): Promise<{ user_id: string; codigo: number | null; nome: string }[]> {
-  const { data } = await db.from("vendedores").select("user_id, codigo, nome, ativo, bloqueado").not("user_id", "is", null).limit(500);
-  return (data ?? []).filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id).map((v: any) => ({ user_id: v.user_id, codigo: v.codigo ?? null, nome: String(v.nome ?? "") })).sort((a: { nome: string }, b: { nome: string }) => a.nome.localeCompare(b.nome, "pt-BR"));
+const ONLINE_JANELA_MS = 3 * 60 * 1000; // mesma janela de "online" usada na reatribuição automática
+async function listaAtendentes(): Promise<{ user_id: string; codigo: number | null; nome: string; online: boolean }[]> {
+  const { data } = await db.from("vendedores").select("user_id, codigo, nome, ativo, bloqueado, visto_em").not("user_id", "is", null).limit(500);
+  const agora = Date.now();
+  return (data ?? []).filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id)
+    .map((v: any) => ({ user_id: v.user_id, codigo: v.codigo ?? null, nome: String(v.nome ?? ""), online: !!v.visto_em && agora - Date.parse(v.visto_em) <= ONLINE_JANELA_MS }))
+    .sort((a, b) => (Number(b.online) - Number(a.online)) || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 const ABERTAS = ["bot", "fila", "atendendo"];
 async function acaoTransferir(conv: any, conversaId: string, eu: string, para: string, obs: string): Promise<{ status: number; corpo: unknown }> {
