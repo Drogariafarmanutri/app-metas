@@ -644,7 +644,7 @@ function dialogoHTML() {
     return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Encaminhar conversa">
       <h2>${minhas(c) ? "Encaminhar" : "Redirecionar"} conversa</h2>
       <p class="dica">${esc(nomeDe(c))} passa direto para o atendente escolhido, que será avisado. O histórico da conversa vai junto.</p>
-      <label>Para quem?<select id="d-para"><option value="">Escolha o atendente…</option>${alvos.map((a) => `<option value="${esc(a.user_id)}" ${d.para === a.user_id ? "selected" : ""}>${esc(a.nome)}</option>`).join("")}</select></label>
+      <label>Para quem?<select id="d-para"><option value="">Escolha o atendente…</option>${alvos.map((a) => `<option value="${esc(a.user_id)}" ${d.para === a.user_id ? "selected" : ""}>${a.online ? "🟢 " : ""}${esc(a.nome)}${a.online ? "" : " (offline)"}</option>`).join("")}</select></label>
       <label>Recado para ele (opcional)<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
       <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${d.para ? "" : "disabled"}>${minhas(c) ? "Encaminhar" : "Redirecionar"}</button></div></div></div>`;
   }
