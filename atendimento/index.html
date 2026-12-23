@@ -434,6 +434,18 @@ async function carregarRecados() {
   S.recadosCarregado = true;
   if (!primeira && novas.length) bip();
 }
+async function abrirHistoricoRecados() {
+  if (!S.eu) return;
+  const [{ data, error }, { data: lidos, error: errLidos }] = await Promise.all([
+    sb.from("wa_recados").select("id,texto,criado_em,conversa_id").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: false }).limit(50),
+    sb.from("wa_recados_lidos").select("recado_id,lido_em").eq("vendedor_id", S.eu),
+  ]);
+  if (error || errLidos) { console.error(error || errLidos); toast("Não consegui carregar os recados."); return; }
+  const lidosMap = new Map((lidos || []).map((l) => [l.recado_id, l.lido_em]));
+  const lista = (data || []).map((r) => ({ ...r, lido: lidosMap.has(r.id) }));
+  S.dialogo = { tipo: "recados-historico", lista };
+  desenhar();
+}
 async function carregarEncerradas() {
   if (!S.gerente) return;
   const { data, error } = await sb.from("wa_conversas")
@@ -602,6 +614,7 @@ function desenhar() {
         <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
       ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<span style="flex-shrink:0;display:flex;gap:6px">${r.conversa_id ? `<button type="button" data-recado-abrir="${esc(r.conversa_id)}" data-recado-ok="${r.id}">Ver conversa</button>` : ""}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></span></div>`).join("")}</div>` : ""}
       <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
+        <button type="button" id="b-recados-historico" title="Recados que você recebeu">🔔${(S.recadosPend || []).length ? ` ${S.recadosPend.length}` : ""}</button>
         <button type="button" id="b-posvenda-ir">📋 Pós-venda</button>
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
         <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
@@ -628,8 +641,22 @@ function resumoRecente(n = 10) {
     .map((m) => `${m.origem === "cliente" ? "Cliente" : "Você"}: ${(m.texto || (m.tipo && m.tipo !== "texto" ? `[${m.tipo}]` : "")).slice(0, 300)}`).join("\n");
 }
 function dialogoHTML() {
-  const d = S.dialogo, c = atual();
-  if (!d || !c) return "";
+  const d = S.dialogo;
+  if (!d) return "";
+  if (d.tipo === "recados-historico") {
+    const lista = d.lista || [];
+    const dtHora = (x) => new Date(x).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const linha = (r) => `<div class="linha" style="align-items:flex-start">
+      <span>${r.lido ? "" : "<b>🔵 </b>"}📣 ${esc(r.texto)}<br><span class="dica">${dtHora(r.criado_em)}${r.lido ? " · lido" : ""}</span></span>
+      <span style="flex-shrink:0;display:flex;gap:6px">${r.conversa_id ? `<button type="button" data-recado-abrir="${esc(r.conversa_id)}" data-recado-ok="${r.id}">Ver conversa</button>` : (!r.lido ? `<button type="button" data-recado-ok="${r.id}">OK, entendi</button>` : "")}</span></div>`;
+    return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Recados recebidos">
+      <h2>🔔 Recados recebidos</h2>
+      <p class="dica">Avisos internos que o gerente te enviou (não são mensagens de WhatsApp). Os últimos ${lista.length} aparecem aqui, lidos ou não.</p>
+      <div style="max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:10px">${lista.length ? lista.map(linha).join("") : '<p class="dica">Nenhum recado ainda.</p>'}</div>
+      <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Fechar</button></div></div></div>`;
+  }
+  const c = atual();
+  if (!c) return "";
   if (d.tipo === "posvenda") {
     const falta = !d.produto.trim();
     return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Registrar pós-venda">
@@ -1100,12 +1127,14 @@ raiz.addEventListener("click", async (ev) => {
   if (t.dataset.recadoOk) {
     const id = Number(t.dataset.recadoOk);
     const conv = t.dataset.recadoAbrir;
-    S.recadosPend = (S.recadosPend || []).filter((r) => r.id !== id); desenhar();
+    S.recadosPend = (S.recadosPend || []).filter((r) => r.id !== id);
+    if (S.dialogo?.tipo === "recados-historico") S.dialogo.lista = S.dialogo.lista.map((r) => (r.id === id ? { ...r, lido: true } : r));
+    desenhar();
     const { error } = await sb.from("wa_recados_lidos").insert({ recado_id: id, vendedor_id: S.eu });
     if (error && error.code !== "23505") console.error(error); // 23505 = já tinha marcado como lido (ex.: outra aba aberta)
     if (conv) {
       if (S.conversas.some((c) => c.id === conv)) {
-        S.aberta = conv; S.naoLidas.delete(conv); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; S.indicCestaSig = null; S.indicacoes = []; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
+        S.dialogo = null; S.aberta = conv; S.naoLidas.delete(conv); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; S.indicCestaSig = null; S.indicacoes = []; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
       } else toast("Essa conversa já foi encerrada.");
     }
     return;
@@ -1118,6 +1147,7 @@ raiz.addEventListener("click", async (ev) => {
     case "b-sair": await sb.auth.signOut(); S.eu = null; return telaLogin();
     case "b-config": location.href = "config/"; return;
     case "b-posvenda-ir": location.href = "posvenda/"; return;
+    case "b-recados-historico": return abrirHistoricoRecados();
     case "b-som": S.som = !S.som; try { localStorage.setItem("wa_som", S.som ? "1" : "0"); } catch {} if (S.som) bip(); return desenhar();
     case "b-assumir-robo":
       if (!confirm("O cliente ainda está com o robô. Assumir esta conversa agora?")) return;
