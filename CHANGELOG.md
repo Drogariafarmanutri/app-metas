@@ -9,6 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **PR #149 — Temas sazonais de fundo/cabeçalho** — a tela de Atendimento e a de Configurações
+  agora mudam de cor sozinhas conforme a data, batendo com o tema que já roda no site da
+  Farmanutri (hoje é Natal: fundo pontilhado vermelho/verde e cabeçalho em gradiente). Já vem
+  programado pra Ano Novo, Carnaval, Páscoa, Dia dos Namorados, Dia das Mães, Dia dos Pais e Black
+  Friday — as datas de Carnaval e Páscoa são calculadas sozinhas a cada ano. Só muda aparência,
+  nenhuma função muda. _(depende da PR #150 em `staging`.)_
+
 - **PR #146 — Histórico de recados para o vendedor** — botão 🔔 no topo da tela (com a contagem de
   não lidos) que abre os últimos 50 recados recebidos do gerente, lidos ou não. Antes, depois de
   clicar em "OK, entendi", o recado sumia de vez e só o gerente via de novo.

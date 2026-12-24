@@ -7,6 +7,7 @@
 <title>Configurações do BOTFARMANUTRI · Farmanutri</title>
 <meta name="theme-color" content="#0E70AA">
 <link rel="icon" href="../../icones/icone-192.png">
+<script src="../temas.js"></script>
 <style>
 :root{--azul:#1978BC;--azul-escuro:#0E70AA;--gelo:#EAF3FD;--verde:#32753D;--amarelo:#FEDF34;--vermelho:#C62828;--tinta:#141414;--cinza:#4A5560;--borda:#D5E3F1;--campo:#8A99A8}
 *{box-sizing:border-box;margin:0}
@@ -40,6 +41,25 @@ textarea{min-height:92px;resize:vertical}
 .setores label{display:flex;gap:6px;align-items:center;font-weight:500}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;z-index:20}
 .nada{padding:40px;text-align:center;color:var(--cinza)}
+
+/* Temas sazonais (ver ../temas.js) — só cor de fundo/cabeçalho, nada de função muda */
+html[data-tema] body{background-size:100px 90px}
+html[data-tema="natal"] body{background-image:radial-gradient(circle at 20px 20px,rgba(200,16,46,.07) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(14,90,44,.07) 2px,transparent 2.5px)}
+html[data-tema="natal"] .topo{background:linear-gradient(135deg,#8E0B1F,#0E5A2C)}
+html[data-tema="ano-novo"] body{background-image:radial-gradient(circle at 20px 20px,rgba(212,175,55,.09) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(16,36,61,.08) 2px,transparent 2.5px)}
+html[data-tema="ano-novo"] .topo{background:linear-gradient(135deg,#10243D,#1F3A5F)}
+html[data-tema="carnaval"] body{background-image:radial-gradient(circle at 20px 20px,rgba(123,44,191,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(255,199,44,.1) 2px,transparent 2.5px)}
+html[data-tema="carnaval"] .topo{background:linear-gradient(135deg,#7B2CBF,#2DBE60)}
+html[data-tema="pascoa"] body{background-image:radial-gradient(circle at 20px 20px,rgba(176,124,198,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(168,216,185,.1) 2px,transparent 2.5px)}
+html[data-tema="pascoa"] .topo{background:linear-gradient(135deg,#B07CC6,#D9A62B)}
+html[data-tema="namorados"] body{background-image:radial-gradient(circle at 20px 20px,rgba(214,51,108,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(122,31,61,.07) 2px,transparent 2.5px)}
+html[data-tema="namorados"] .topo{background:linear-gradient(135deg,#7A1F3D,#D6336C)}
+html[data-tema="maes"] body{background-image:radial-gradient(circle at 20px 20px,rgba(224,122,158,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(179,136,201,.08) 2px,transparent 2.5px)}
+html[data-tema="maes"] .topo{background:linear-gradient(135deg,#B388C9,#E07A9E)}
+html[data-tema="pais"] body{background-image:radial-gradient(circle at 20px 20px,rgba(14,92,115,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(74,85,96,.07) 2px,transparent 2.5px)}
+html[data-tema="pais"] .topo{background:linear-gradient(135deg,#0E5C73,#2E7D8C)}
+html[data-tema="black-friday"] body{background-image:radial-gradient(circle at 20px 20px,rgba(244,180,0,.12) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(0,0,0,.08) 2px,transparent 2.5px)}
+html[data-tema="black-friday"] .topo{background:linear-gradient(135deg,#111,#2B2B2B)}
 </style>
 </head>
 <body>
@@ -229,7 +249,7 @@ async function salvarTexto(chave, texto) {
 function desenhar() {
   const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
-    <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
+    <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
     <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
