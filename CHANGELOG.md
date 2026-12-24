@@ -28,6 +28,14 @@ _(a PR #146 depende da **#148** abaixo ser mesclada em `staging` primeiro, senã
 
 ## Em produção
 
+- **24/12/2026 — Correção emergencial: catálogo de produtos do bot estava com estoque
+  desatualizado há 7 dias** — investigação de uma venda do produto 54031 sem estoque real revelou
+  que a tarefa agendada no SV-MATRIZ que sincroniza produtos/preços/estoque do Automatiza para o
+  Supabase (`sincronizar_produtos.py`) parou de rodar em 17/12 às 12:20, sem erro no log. Isso não
+  é uma mudança de código (nenhuma PR): foi feita uma correção manual de dados, atualizando o
+  estoque de ~40 mil combinações produto/loja direto a partir do Automatiza, para o bot parar de
+  oferecer itens já zerados. Falta ainda: verificar no próprio SV-MATRIZ por que a tarefa agendada
+  do Windows parou e recriá-la, para a sincronização automática voltar a funcionar sozinha.
 - **23/12/2026 — Transferência de conversa: vendedores online primeiro, com indicador (PR #141,
   liberado pelo gerente)** — na tela de "Encaminhar"/"Redirecionar" conversa, a lista de atendentes
   agora mostra quem está com o painel aberto (🟢) no topo, e os offline depois, em ordem alfabética.
