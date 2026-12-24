@@ -7,6 +7,8 @@
 //   indicar com base no que está na cesta do cliente).
 // Fotos: { hashes: true, apos } (lista o que já está guardado)  ou  { fotos: [{ product_id, hash, jpg }] } (grava até 20).
 // TV: { tv_alerta: true } lista a fila de atendimento (só leitura).
+// Pix da TV (painel da Farmanutri TV): { pix_tv: { criar: { valor } } } gera a cobrança Pix (Sicoob) e devolve o "copia e cola";
+//   { pix_tv: { consultar: { txid, valor } } } devolve paga | ativa | removida e o nome de quem pagou. Não grava nada no banco.
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
 //   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado (e avisa o cliente: enviado para separação);
 //   { acompanhar: true } lista os pedidos gravados sem desfecho; { pedido_andamento: { id, evento: faturado|entregue|cancelado } } (faturado: avisa saída p/ entrega e encerra a conversa); { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
@@ -20,6 +22,8 @@
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pedidoFaturado, pedidoGravado } from "./avisos.ts";
+import { consultarPagamento, criarCobranca, ErroSicoob, sicoobConfigurado } from "../_shared/sicoob.ts";
+import { valorPix } from "../_shared/pix.ts";
 
 const TOKEN = Deno.env.get("SYNC_TOKEN") ?? "";
 const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
@@ -40,6 +44,31 @@ Deno.serve(async (req: Request) => {
 
   let corpo: any;
   try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
+  // Pix da Farmanutri TV: o vendedor digita o valor no painel, a TV mostra o QR Code e depois avisa quem pagou.
+  if (corpo.pix_tv) {
+    if (!sicoobConfigurado()) return resp(200, { ok: false, erro: "sicoob_nao_configurado" });
+    try {
+      if (corpo.pix_tv.criar) {
+        const valor = Number(corpo.pix_tv.criar.valor);
+        if (!Number.isFinite(valor) || valor < 0.01 || valor > 10000) return resp(200, { ok: false, erro: "valor_invalido" });
+        const txid = "FARMATV" + crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+        const expira = 180;
+        const { copiaCola } = await criarCobranca({ txid, valor, expiracaoSeg: expira, descricao: "Farmanutri - pagamento no balcao" });
+        return resp(200, { ok: true, txid, valor: Number(valorPix(valor)), copia_cola: copiaCola, expira_seg: expira });
+      }
+      if (corpo.pix_tv.consultar) {
+        const { txid, valor } = corpo.pix_tv.consultar;
+        if (!/^[a-zA-Z0-9]{26,35}$/.test(String(txid ?? ""))) return resp(200, { ok: false, erro: "txid_invalido" });
+        const s = await consultarPagamento(String(txid), Number(valor));
+        return resp(200, { ok: true, situacao: s.situacao, pago: s.pago ?? null, pagador: s.pagador });
+      }
+      return resp(200, { ok: false, erro: "acao_invalida" });
+    } catch (e) {
+      const er = e as ErroSicoob;
+      console.error("pix_tv falhou", er?.codigo, er?.detalhe);
+      return resp(200, { ok: false, erro: er?.codigo ?? "erro", detalhe: er?.detalhe ?? "" });
+    }
+  }
   // Farmanutri TV: { tv_alerta: true } devolve a fila do BOTFARMANUTRI (só leitura): clientes aguardando atendente e
   // clientes que escreveram na separação, além das transferências de estoque pendentes entre lojas.
   // A TV (PHP no SV-MATRIZ) decide os limites e mostra o alerta.
