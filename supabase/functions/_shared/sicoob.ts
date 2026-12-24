@@ -81,3 +81,18 @@ export async function cancelarCobranca(txid: string): Promise<void> {
   const { status, dados } = await chamar("PATCH", `/cob/${txid}`, { status: "REMOVIDA_PELO_USUARIO_RECEBEDOR" });
   if (status >= 300 && status !== 404) throw new ErroSicoob("sicoob_cancelar", `${status} ${motivo(dados)}`);
 }
+
+const nomeDe = (o: any): string => String(o?.pagador?.nome ?? o?.nomePagador ?? "").trim();
+
+/** Como consultarCobranca, mas também devolve o nome de quem pagou (para a Farmanutri TV). O nome vem vazio se o Sicoob não informar. */
+export async function consultarPagamento(txid: string, valorCobrado: number): Promise<SituacaoCobranca & { pagador: string }> {
+  const { status, dados } = await chamar("GET", `/cob/${txid}`);
+  if (status === 404) return { situacao: "removida", pagador: "" };
+  if (status >= 300) throw new ErroSicoob("sicoob_consulta", `${status} ${motivo(dados)}`);
+  const s = lerCobranca(dados, valorCobrado);
+  let nome = nomeDe(dados?.pix?.[0]);
+  if (s.situacao === "paga" && !nome && s.e2e) {
+    try { const r = await chamar("GET", `/pix/${encodeURIComponent(s.e2e)}`); if (r.status < 300) nome = nomeDe(r.dados); } catch { /* sem nome: a TV mostra só o valor */ }
+  }
+  return { ...s, pagador: nome };
+}
