@@ -9,6 +9,12 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Temas sazonais de fundo/cabeçalho** — a tela de Atendimento e a de Configurações agora mudam
+  de cor sozinhas conforme a data, batendo com o tema que já roda no site da Farmanutri (hoje é
+  Natal: fundo pontilhado vermelho/verde e cabeçalho em gradiente). Já vem programado pra Ano Novo,
+  Carnaval, Páscoa, Dia dos Namorados, Dia das Mães, Dia dos Pais e Black Friday — as datas de
+  Carnaval e Páscoa são calculadas sozinhas a cada ano. Só muda aparência, nenhuma função muda.
+
 - **PR #146 — Histórico de recados para o vendedor** — botão 🔔 no topo da tela (com a contagem de
   não lidos) que abre os últimos 50 recados recebidos do gerente, lidos ou não. Antes, depois de
   clicar em "OK, entendi", o recado sumia de vez e só o gerente via de novo.
@@ -22,6 +28,14 @@ _(a PR #146 depende da **#148** abaixo ser mesclada em `staging` primeiro, senã
 
 ## Em produção
 
+- **24/12/2026 — Correção emergencial: catálogo de produtos do bot estava com estoque
+  desatualizado há 7 dias** — investigação de uma venda do produto 54031 sem estoque real revelou
+  que a tarefa agendada no SV-MATRIZ que sincroniza produtos/preços/estoque do Automatiza para o
+  Supabase (`sincronizar_produtos.py`) parou de rodar em 17/12 às 12:20, sem erro no log. Isso não
+  é uma mudança de código (nenhuma PR): foi feita uma correção manual de dados, atualizando o
+  estoque de ~40 mil combinações produto/loja direto a partir do Automatiza, para o bot parar de
+  oferecer itens já zerados. Falta ainda: verificar no próprio SV-MATRIZ por que a tarefa agendada
+  do Windows parou e recriá-la, para a sincronização automática voltar a funcionar sozinha.
 - **23/12/2026 — Transferência de conversa: vendedores online primeiro, com indicador (PR #141,
   liberado pelo gerente)** — na tela de "Encaminhar"/"Redirecionar" conversa, a lista de atendentes
   agora mostra quem está com o painel aberto (🟢) no topo, e os offline depois, em ordem alfabética.
