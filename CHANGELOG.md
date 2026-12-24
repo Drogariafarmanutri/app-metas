@@ -9,6 +9,11 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Pix na Farmanutri TV** — a função `wa-sync-produtos` ganhou a ação `pix_tv`: cria a cobrança Pix do Sicoob
+  (valor digitado no painel da TV) e consulta se foi paga e quem pagou. Usa o mesmo Sicoob e o mesmo `sync_token`
+  do alerta da TV; não grava nada no banco. O painel da TV (aba Pix) mostra o QR Code por 1 minuto e depois a
+  confirmação com o nome de quem pagou, e mantém o registro de quem criou cada Pix.
+
 - **Temas sazonais de fundo/cabeçalho** — a tela de Atendimento e a de Configurações agora mudam
   de cor sozinhas conforme a data, batendo com o tema que já roda no site da Farmanutri (hoje é
   Natal: fundo pontilhado vermelho/verde e cabeçalho em gradiente). Já vem programado pra Ano Novo,
