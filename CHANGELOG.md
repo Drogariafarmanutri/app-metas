@@ -9,6 +9,11 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Gerente pode reabrir conversa finalizada ou cancelada** — nas conversas encerradas (aba Equipe),
+  o gerente agora vê o botão "↩️ Reabrir e encaminhar": a conversa volta a ficar ativa, já direto com
+  o atendente escolhido (que é avisado), com todo o histórico junto. Antes, depois de finalizada ou
+  cancelada, não tinha como voltar a atender aquele cliente pelo painel.
+
 - **Pix na Farmanutri TV** — a função `wa-sync-produtos` ganhou a ação `pix_tv`: cria a cobrança Pix do Sicoob
   (valor digitado no painel da TV) e consulta se foi paga e quem pagou. Usa o mesmo Sicoob e o mesmo `sync_token`
   do alerta da TV; não grava nada no banco. O painel da TV (aba Pix) mostra o QR Code por 1 minuto e depois a
