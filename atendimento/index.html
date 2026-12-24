@@ -711,6 +711,14 @@ function dialogoHTML() {
       <label>Recado para ele (opcional)<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
       <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${d.para ? "" : "disabled"}>${minhas(c) ? "Encaminhar" : "Redirecionar"}</button></div></div></div>`;
   }
+  if (d.tipo === "reabrir") {
+    return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Reabrir conversa">
+      <h2>Reabrir conversa</h2>
+      <p class="dica">${esc(nomeDe(c))} volta a ficar ativa, já direto com o atendente escolhido (que será avisado). O histórico todo continua disponível.</p>
+      <label>Para quem?<select id="d-para"><option value="">Escolha o atendente…</option>${S.equipe.map((a) => `<option value="${esc(a.user_id)}" ${d.para === a.user_id ? "selected" : ""}>${a.online ? "🟢 " : ""}${esc(a.nome)}${a.online ? "" : " (offline)"}</option>`).join("")}</select></label>
+      <label>Recado para ele (opcional)<textarea id="d-obs" rows="2" maxlength="300">${esc(d.obs)}</textarea></label>
+      <div class="linha"><button type="button" class="sec" id="b-dlg-fechar">Voltar</button><button type="button" class="primario" id="b-dlg-ok" ${d.para ? "" : "disabled"}>Reabrir</button></div></div></div>`;
+  }
   if (d.tipo === "recado") {
     const falta = d.texto.trim().length < 2;
     return `<div class="dlg-fundo"><div class="dlg" role="dialog" aria-modal="true" aria-label="Recado privado">
@@ -750,6 +758,7 @@ function painelHTML() {
   else if (c.status === "bot") botoes = `<button class="primario" id="b-assumir-robo">Assumir do robô</button>`;
   else if (dono) botoes = `<button class="sec" id="b-posvenda" title="Guardar este cliente para ligar de novo em alguns dias e ver se o produto resolveu">📋 Pós-venda</button><button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
   if (S.gerente && !dono && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="sec" id="b-transferir">Redirecionar</button>` + (c.status === "atendendo" ? `<button class="perigo" id="b-cancelar">Cancelar conversa</button>` : "");
+  if (S.gerente && c.status === "fechada") botoes = `<button class="sec" id="b-reabrir">↩️ Reabrir e encaminhar</button>`;
   if (S.gerente && !dono && c.vendedor_id) botoes += `<button class="sec" id="b-recado">📣 Recado privado</button>`;
   if (S.gerente && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="perigo" id="b-bloquear" title="O robô passa a ignorar este número (concorrente, spam...)">🚫 Bloquear número</button>`;
   const aberta = janelaAberta(c);
@@ -1203,6 +1212,7 @@ raiz.addEventListener("click", async (ev) => {
     }
     case "b-posvenda": S.dialogo = { tipo: "posvenda", produto: "", resumo: resumoRecente() }; return desenhar();
     case "b-transferir": S.dialogo = { tipo: "transferir", para: "", obs: "" }; return desenhar();
+    case "b-reabrir": S.dialogo = { tipo: "reabrir", para: "", obs: "" }; return desenhar();
     case "b-recado": S.dialogo = { tipo: "recado", texto: "" }; return desenhar();
     case "b-cancelar": S.dialogo = { tipo: "cancelar", motivo: "", obs: "" }; return desenhar();
     case "b-dlg-fechar": S.dialogo = null; return desenhar();
@@ -1225,6 +1235,11 @@ raiz.addEventListener("click", async (ev) => {
         if (!d.para) return;
         const nome = nomeAtendente(d.para), eraMinha = minhas(c);
         return executar({ conversa_id: c.id, acao: "transferir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; if (eraMinha) S.aberta = null; toast(`Conversa encaminhada para ${nome}.`); });
+      }
+      if (d.tipo === "reabrir") {
+        if (!d.para) return;
+        const nome = nomeAtendente(d.para);
+        return executar({ conversa_id: c.id, acao: "reabrir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; S.encerradas = S.encerradas.filter((x) => x.id !== c.id); toast(`Conversa reaberta e encaminhada para ${nome}.`); });
       }
       if (d.tipo === "recado") {
         if (d.texto.trim().length < 2) return;

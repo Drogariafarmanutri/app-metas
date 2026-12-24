@@ -6,6 +6,7 @@
 //   IA: { conversa_id, acao: "ia_sugerir" } devolve { texto } com uma resposta sugerida (exige ser o atendente da conversa)
 //   IA (foto): { conversa_id, acao: "ia_receita", mensagem_id } lê uma foto que o cliente mandou (receita, caixa de remédio) e devolve { texto } com nome + princípio ativo identificados (exige ser o atendente da conversa)
 //   Transferir: { conversa_id, acao: "transferir", para: <auth user id do atendente>, obs? } (o atendente da conversa ou o gerente) · Cancelar: { conversa_id, acao: "cancelar", motivo, obs? } (idem; a conversa fecha com o motivo)
+//   Reabrir (só gerente): { conversa_id, acao: "reabrir", para: <auth user id do atendente>, obs? } — conversa finalizada/cancelada volta a ficar ativa, já com o atendente escolhido.
 //   Figurinha animada: { conversa_id, acao: "figurinha", nome: "obrigado" } (o atendente da conversa; janela de 24 h)
 //   Foto avulsa (do celular/computador do atendente) pro cliente: { conversa_id, acao: "anexo_enviar", mime, base64, texto? (legenda) } (o atendente da conversa; janela de 24 h; máx. 5 MB, jpeg/png/webp)
 //   Foto de produto (qualquer atendente, sem precisar de conversa aberta): { acao: "produto_foto_upload", produto_id, mime: "image/jpeg", base64 } — vira a foto oficial do produto no bucket wa-produtos.
@@ -87,6 +88,22 @@ async function acaoTransferir(conv: any, conversaId: string, eu: string, para: s
   const { data: l } = await q.select("id");
   if (!l?.length) return { status: 409, corpo: { error: "conversa_mudou" } };
   await db.from("wa_transferencias").insert({ conversa_id: conversaId, de_vendedor: conv.vendedor_id ?? null, para_vendedor: para, por: eu, obs: obs || null });
+  return { status: 200, corpo: { ok: true } };
+}
+// Reabrir (só gerente): conversa finalizada ou cancelada volta a ficar ativa, já direto com o atendente escolhido.
+async function acaoReabrir(conv: any, conversaId: string, eu: string, para: string, obs: string): Promise<{ status: number; corpo: unknown }> {
+  if (!(await ehGerente(eu))) return { status: 403, corpo: { error: "so_gerente" } };
+  if (conv.status !== "fechada") return { status: 409, corpo: { error: "conversa_nao_esta_fechada" } };
+  if (!para) return { status: 409, corpo: { error: "escolha_um_atendente" } };
+  if (!(await listaAtendentes()).some((a) => a.user_id === para)) return { status: 400, corpo: { error: "atendente_invalido" } };
+  const agora = new Date().toISOString();
+  const upd = {
+    status: "atendendo", vendedor_id: para, ultima_msg_em: agora,
+    cancelada_motivo: null, cancelada_obs: null, cancelada_por: null, cancelada_em: null,
+  };
+  const { data: l } = await db.from("wa_conversas").update(upd).eq("id", conversaId).eq("status", "fechada").select("id");
+  if (!l?.length) return { status: 409, corpo: { error: "conversa_mudou" } };
+  await db.from("wa_transferencias").insert({ conversa_id: conversaId, de_vendedor: conv.vendedor_id ?? null, para_vendedor: para, por: eu, obs: `Conversa reaberta pelo gerente.${obs ? ` ${obs}` : ""}` });
   return { status: 200, corpo: { ok: true } };
 }
 async function acaoCancelar(conv: any, conversaId: string, eu: string, motivo: string, obs: string): Promise<{ status: number; corpo: unknown }> {
@@ -461,6 +478,10 @@ Deno.serve(async (req: Request) => {
   }
   if (acao === "cancelar") {
     const r = await acaoCancelar(conv, conversa_id, eu, txt(corpo.motivo, 120), txt(corpo.obs, 300));
+    return json(r.status, r.corpo);
+  }
+  if (acao === "reabrir") {
+    const r = await acaoReabrir(conv, conversa_id, eu, String(corpo.para ?? ""), txt(corpo.obs, 300));
     return json(r.status, r.corpo);
   }
 
