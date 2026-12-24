@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet">
+<script src="temas.js"></script>
 <style>
 :root{--azul:#1978BC;--azul-escuro:#0E70AA;--gelo:#EAF3FD;--verde:#32753D;--amarelo:#FEDF34;--vermelho:#C62828;--tinta:#141414;--cinza:#4A5560;--borda:#D5E3F1;--campo:#8A99A8;--branco:#fff}
 *{box-sizing:border-box}
@@ -88,9 +89,38 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
   .info .cli-card h3{margin:0 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--cinza)}
   .info .cli-card strong{font-size:16px}.info .cli-card span{color:var(--cinza);font-size:13px}
   .info .cli-card .selo-cli{color:#14663a;justify-self:start}.dica-cli{font-size:12px}
+}
+@media (min-width:1240px){
   .info .ped-corpo{max-height:none}
   .cab .selo-cli{display:none}
 }
+
+/* Temas sazonais (ver temas.js) — só cor de fundo/cabeçalho, nada de função muda */
+html[data-tema] body{background-size:100px 90px}
+html[data-tema="natal"] body{background-image:radial-gradient(circle at 20px 20px,rgba(200,16,46,.07) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(14,90,44,.07) 2px,transparent 2.5px)}
+html[data-tema="natal"] .topo{background:linear-gradient(135deg,#8E0B1F,#0E5A2C)}
+html[data-tema="natal"] .item[aria-current=true]{background:#FDECEB}
+html[data-tema="ano-novo"] body{background-image:radial-gradient(circle at 20px 20px,rgba(212,175,55,.09) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(16,36,61,.08) 2px,transparent 2.5px)}
+html[data-tema="ano-novo"] .topo{background:linear-gradient(135deg,#10243D,#1F3A5F)}
+html[data-tema="ano-novo"] .item[aria-current=true]{background:#FFF8E1}
+html[data-tema="carnaval"] body{background-image:radial-gradient(circle at 20px 20px,rgba(123,44,191,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(255,199,44,.1) 2px,transparent 2.5px)}
+html[data-tema="carnaval"] .topo{background:linear-gradient(135deg,#7B2CBF,#2DBE60)}
+html[data-tema="carnaval"] .item[aria-current=true]{background:#F3E8FF}
+html[data-tema="pascoa"] body{background-image:radial-gradient(circle at 20px 20px,rgba(176,124,198,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(168,216,185,.1) 2px,transparent 2.5px)}
+html[data-tema="pascoa"] .topo{background:linear-gradient(135deg,#B07CC6,#D9A62B)}
+html[data-tema="pascoa"] .item[aria-current=true]{background:#FBF3E0}
+html[data-tema="namorados"] body{background-image:radial-gradient(circle at 20px 20px,rgba(214,51,108,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(122,31,61,.07) 2px,transparent 2.5px)}
+html[data-tema="namorados"] .topo{background:linear-gradient(135deg,#7A1F3D,#D6336C)}
+html[data-tema="namorados"] .item[aria-current=true]{background:#FBE4EC}
+html[data-tema="maes"] body{background-image:radial-gradient(circle at 20px 20px,rgba(224,122,158,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(179,136,201,.08) 2px,transparent 2.5px)}
+html[data-tema="maes"] .topo{background:linear-gradient(135deg,#B388C9,#E07A9E)}
+html[data-tema="maes"] .item[aria-current=true]{background:#FBEFF4}
+html[data-tema="pais"] body{background-image:radial-gradient(circle at 20px 20px,rgba(14,92,115,.08) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(74,85,96,.07) 2px,transparent 2.5px)}
+html[data-tema="pais"] .topo{background:linear-gradient(135deg,#0E5C73,#2E7D8C)}
+html[data-tema="pais"] .item[aria-current=true]{background:#E8F3F5}
+html[data-tema="black-friday"] body{background-image:radial-gradient(circle at 20px 20px,rgba(244,180,0,.12) 2px,transparent 2.5px),radial-gradient(circle at 70px 60px,rgba(0,0,0,.08) 2px,transparent 2.5px)}
+html[data-tema="black-friday"] .topo{background:linear-gradient(135deg,#111,#2B2B2B)}
+html[data-tema="black-friday"] .item[aria-current=true]{background:#FFF4D6}
 @media (max-width:1239px){
   .chat,.info,.info-ped,.info-prod{display:contents}
   .cab{order:1}.pedido{order:2}.msgs{order:3}.aviso{order:4}.prod,.barra-prod{order:5}.sugestao{order:6}.atalhos{order:7}.anexo{order:8}.compor{order:9}
@@ -609,7 +639,7 @@ function desenhar() {
       ${S.transfEstoque.length ? `<div class="aviso-transf">📦 ${S.transfEstoque.length > 1 ? `${S.transfEstoque.length} transferências de estoque pendentes` : "Transferência de estoque pendente"}:
         <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
       ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<span style="flex-shrink:0;display:flex;gap:6px">${r.conversa_id ? `<button type="button" data-recado-abrir="${esc(r.conversa_id)}" data-recado-ok="${r.id}">Ver conversa</button>` : ""}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></span></div>`).join("")}</div>` : ""}
-      <div class="topo"><div><h1>Atendimento</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
+      <div class="topo"><div><h1>Atendimento${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
         <button type="button" id="b-posvenda-ir">📋 Pós-venda</button>
         ${S.gerente ? `<button type="button" id="b-config">⚙ Configurações</button>` : ""}
         <button type="button" id="b-som" aria-pressed="${S.som}">${S.som ? "Som ligado" : "Ligar som"}</button>
