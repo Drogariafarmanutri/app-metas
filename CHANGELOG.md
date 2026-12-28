@@ -9,6 +9,12 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Corrige "Informar carrinho" com quantidade desatualizada** — o botão 🛒 Informar carrinho montava o
+  rascunho da mensagem usando a quantidade original do pedido, e não a quantidade que o atendente acabava
+  de editar na tela (ainda não salva). Resultado: o atendente zerava ou mudava a quantidade de um item e,
+  ao clicar em "Informar carrinho", a mensagem continuava mostrando o item e o total antigos. Agora usa a
+  mesma quantidade (e o mesmo frete) que o botão 💰 Enviar total já usava corretamente.
+
 - **Gerente pode reabrir conversa finalizada ou cancelada** — nas conversas encerradas (aba Equipe),
   o gerente agora vê o botão "↩️ Reabrir e encaminhar": a conversa volta a ficar ativa, já direto com
   o atendente escolhido (que é avisado), com todo o histórico junto. Antes, depois de finalizada ou
