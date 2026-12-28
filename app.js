@@ -1075,6 +1075,54 @@ function gestaoEstoque(g) {
     </section>` : ""}`;
 }
 
+// Gráfico de contas a pagar: hoje + próximos 7 dias (todas as contas ativas; azul = fornecedores, dourado = demais)
+if (typeof document !== "undefined" && !document.getElementById("css-contas-pagar")) {
+  const st = document.createElement("style");
+  st.id = "css-contas-pagar";
+  st.textContent = `
+    .cp-grafico { display:grid; grid-template-columns:repeat(8, minmax(0,1fr)); gap:4px; align-items:end; }
+    .cp-col { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:3px; min-width:0; }
+    .cp-val { font-size:10px; font-weight:700; line-height:1; white-space:nowrap; }
+    .cp-pilha { width:100%; max-width:34px; display:flex; flex-direction:column; justify-content:flex-end; border-radius:6px 6px 2px 2px; overflow:hidden; background:var(--gelo); }
+    .cp-forn { background:var(--azul); }
+    .cp-outras { background:var(--ouro); }
+    .cp-dia { font-size:10px; line-height:1.15; text-align:center; opacity:.75; }
+    .cp-col.hoje .cp-dia { opacity:1; font-weight:800; color:var(--azul); }
+    .cp-legenda { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; }
+    .cp-legenda i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  `;
+  document.head.appendChild(st);
+}
+
+function gestaoContasPagarDias(f) {
+  const dias = f.contas_pagar_dias;
+  if (!dias?.length) return "";
+  const ALTURA = 110;
+  const SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+  const max = Math.max(1, ...dias.map((d) => d.total || 0));
+  const total = dias.reduce((s, d) => s + (d.total || 0), 0);
+  const forn = dias.reduce((s, d) => s + (d.fornecedores || 0), 0);
+  const titulos = dias.reduce((s, d) => s + (d.titulos || 0), 0);
+  const maior = dias.reduce((a, b) => ((b.total || 0) > (a.total || 0) ? b : a));
+  const colunas = dias.map((d, i) => {
+    const h = d.total > 0 ? Math.max(4, Math.round((d.total / max) * ALTURA)) : 0;
+    const dt = new Date(`${d.data}T12:00:00`);
+    return `<div class="cp-col${i === 0 ? " hoje" : ""}" title="${esc(dataCurta(d.data))}: ${brl(d.total, 2)} em ${d.titulos} título(s)">
+      <span class="cp-val">${d.total > 0 ? brlCurto(d.total) : "–"}</span>
+      <div class="cp-pilha" style="height:${h}px"><div class="cp-outras" style="flex:${Math.max(d.outras || 0, 0)}"></div><div class="cp-forn" style="flex:${Math.max(d.fornecedores || 0, 0)}"></div></div>
+      <span class="cp-dia">${i === 0 ? "Hoje" : SEM[dt.getDay()]}<br>${dataCurta(d.data)}</span>
+    </div>`;
+  }).join("");
+  return `
+    <section class="cartao" style="gap:10px">
+      <div class="linha-base"><h2 style="margin:0">Contas a pagar · hoje e próximos 7 dias</h2></div>
+      <span class="valor-g">${brl(total)}</span>
+      <span class="nota" style="font-size:13px">${titulos} título(s) · fornecedores ${brl(forn)} · outras contas ${brl(total - forn)}${maior.total > 0 ? ` · maior dia ${dataCurta(maior.data)} (${brl(maior.total)})` : ""}</span>
+      <div class="cp-grafico" role="img" aria-label="Contas a pagar por dia, de hoje até os próximos 7 dias">${colunas}</div>
+      <div class="cp-legenda"><span><i style="background:var(--azul)"></i>Fornecedores</span><span><i style="background:var(--ouro)"></i>Outras contas</span></div>
+    </section>`;
+}
+
 function gestaoFinanceiro(g) {
   const f = g.financeiro;
   if (!f) return `<section class="cartao"><p style="margin:0;font-weight:600">Os números financeiros aparecem quando o sincronizador tiver acesso às contas a pagar e a receber.</p></section>`;
@@ -1092,6 +1140,7 @@ function gestaoFinanceiro(g) {
       </div>
       <span class="nota" style="font-size:13px">Endividamento 45 dias: <b>${pct(f.indice_endividamento_45d)}</b> do faturamento (${brl(ap["45_dias"])} a pagar ÷ ${brl(f.faturamento_45d)} vendidos). Até 30% é saudável; acima de 50% é alto.</span>
     </section>
+    ${gestaoContasPagarDias(f)}
     <section class="cartao lista-prod">
       <h2>Fluxo de caixa projetado</h2>
       ${["30", "60", "90"].map((n) => { const x = fl[`${n}_dias`] || {}; return `<div class="prod"><div class="prod-nome">Próximos ${n} dias<span class="nota">entra ~${brl(x.entrada_projetada)} · sai ${brl(x.a_pagar_fornecedores)} (fornecedores)</span></div><strong class="${(x.saldo_projetado || 0) >= 0 ? "sobe" : "cai"}">${brl(x.saldo_projetado)}</strong></div>`; }).join("")}
