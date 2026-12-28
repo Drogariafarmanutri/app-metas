@@ -207,6 +207,7 @@ async function carregarDados() {
       gestao: gestor ? (await import("./exemplo-gestao.js")).default : null,
     });
     await carregarPopular();
+    await carregarEscala();
     await fecharCarga();
     return;
   }
@@ -251,6 +252,7 @@ async function carregarDados() {
   estado.ranking = rk || [];
   estado.atualizadoEm = sinc?.atualizado_em || ind?.atualizado_em || null;
   await carregarPopular();
+  await carregarEscala();
   await fecharCarga();
 }
 
@@ -357,7 +359,7 @@ function moldura(aba, titulo, subtitulo, corpo) {
     </header>
     ${vendo ? `<a class="vendo" href="#/equipe">${I.voltar}<span>Vendo <strong>${esc(vendo.nome)}</strong> · voltar para a equipe</span></a>` : ""}
     ${estado.anterior ? `<button type="button" class="faixa-anterior" data-acao="trocar-mes">${I.relogioP}<span>Mês fechado: <b>${esc(nomeMes(d?.mesano) || "mês anterior")}</b> · toque para voltar ao mês atual</span></button>`
-      : aba === "popular" ? "" : `<button type="button" class="link-anterior" data-acao="trocar-mes">Ver resultados do mês anterior</button>`}
+      : aba === "popular" || aba === "escala" ? "" : `<button type="button" class="link-anterior" data-acao="trocar-mes">Ver resultados do mês anterior</button>`}
     <main id="conteudo" tabindex="-1">
       ${avisoSincronizacao()}
       ${corpo}
@@ -373,7 +375,7 @@ function semDados(aba, titulo) {
   const msg = estado.perfil?.gestor && VER == null
     ? "Você não tem meta própria neste mês. Veja os números de todos na aba Equipe."
     : "Ainda não há números neste mês. Assim que houver vendas e meta cadastradas, eles aparecem aqui.";
-  return moldura(aba, titulo, "", `${aba === "mes" ? popAlertaMes() : aba === "indicadores" ? popCartaoIndicadores() : ""}<section class="cartao"><p style="margin:0;font-weight:600">${msg}</p></section>`);
+  return moldura(aba, titulo, "", `${aba === "mes" ? popAlertaMes() + escCartaoMes() : aba === "indicadores" ? popCartaoIndicadores() : ""}<section class="cartao"><p style="margin:0;font-weight:600">${msg}</p></section>`);
 }
 
 // ---------------------------------------------------------------------------
@@ -385,7 +387,7 @@ function telaMes() {
   const primeiroNome = esc(String(perfilAlvo()?.nome || "").split(" ")[0]);
   if (d.sem_meta) {
     return moldura("mes", "Sua meta ainda não foi cadastrada", `Olá, ${primeiroNome}`, `
-      ${popAlertaMes()}
+      ${popAlertaMes()}${escCartaoMes()}
       <section class="cartao"><span class="rotulo">Vendido no mês</span><span class="valor-g">${brl(d.faturamento)}</span></section>`);
   }
   const prox = d.proxima_faixa;
@@ -409,7 +411,7 @@ function telaMes() {
       <span class="nota">${brl(d.faturamento)} vendidos · meta ${brl(d.meta)}</span>
     </section>` : null;
   return moldura("mes", fechado ? (d.supermeta ? "Supermeta batida!" : d.pct_meta >= 1 ? "Meta batida!" : "Mês encerrado") : titulo, `Olá, ${primeiroNome}`, `
-    ${popAlertaMes()}
+    ${popAlertaMes()}${escCartaoMes()}
     <section class="cartao">
       <div class="linha-base"><span class="rotulo">Vendido no mês</span><span class="rotulo">Meta ${brl(d.meta)}</span></div>
       <div style="display:flex;align-items:baseline;gap:8px"><span class="valor-g">${brl(d.faturamento)}</span><span class="valor-p azul" style="font-size:16px">${pct(d.pct_meta)}</span></div>
@@ -1170,6 +1172,17 @@ const nomeCurto = (n) => String(n || "").trim().split(/\s+/).slice(0, 2).join(" 
 const horasTxt = (h) => `${Math.floor(h)}h${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
 
 function gestaoEscala(g) {
+  const sub = ESC.g.sub === "sugerida" ? "sugerida" : "publicada";
+  return `
+    <div class="segmentos pequeno" role="group" aria-label="Escala">
+      <button type="button" data-escg-sub="publicada" aria-pressed="${sub === "publicada"}">Publicada</button>
+      <button type="button" data-escg-sub="sugerida" aria-pressed="${sub === "sugerida"}">Sugerida (simulação)</button>
+    </div>
+    ${ESC.minha.length ? `<a class="botao-sec esc-link-gestao" href="#/escala">${I.calendario} Minha escala</a>` : ""}
+    ${sub === "sugerida" ? gestaoEscalaSugerida(g) : gestaoEscalaPublicada(g)}`;
+}
+
+function gestaoEscalaSugerida(g) {
   const e = g.escala;
   if (!e?.semanas?.length) {
     return `<section class="cartao"><p style="margin:0;font-weight:600">A sugestão de escala aparece depois da próxima sincronização (copie o escala.py novo para a pasta do sincronizador).</p></section>`;
@@ -1611,10 +1624,12 @@ function popCartaoIndicadores() {
 
 // selo vermelho na aba (Meu Mês do colaborador = pendências; Gestão do gestor = revisões aguardando)
 function seloAba(id) {
-  if (!POP.carregado || estado.anterior) return "";
+  if (estado.anterior) return "";
   let n = 0;
-  if (id === "mes" && !estado.perfil?.gestor) n = n0(popEu().pendentes);
-  if (id === "gestao" && estado.perfil?.gestor) n = n0(POP.alertas?.revisao);
+  if (id === "mes" && ESC.carregado) n += ESC.ciencia.length;
+  if (!POP.carregado) return n ? `<span class="selo-aba" aria-label="${n} pendências">${n > 99 ? "99+" : n}</span>` : "";
+  if (id === "mes" && !estado.perfil?.gestor) n += n0(popEu().pendentes);
+  if (id === "gestao" && estado.perfil?.gestor) n += n0(POP.alertas?.revisao);
   return n ? `<span class="selo-aba" aria-label="${n} pendências">${n > 99 ? "99+" : n}</span>` : "";
 }
 
@@ -2098,7 +2113,511 @@ function telaPrimeiroAcesso(erro = "") {
 // ---------------------------------------------------------------------------
 // Navegação
 // ---------------------------------------------------------------------------
-const TELAS = { mes: telaMes, indicadores: telaIndicadores, vender: telaVender, premio: telaPremio, ranking: telaRanking, equipe: telaEquipe, gestao: telaGestao, assistente: telaAssistente, popular: telaPopular };
+// ESCALA PUBLICADA: cada colaborador vê a sua escala, a escala completa das
+// lojas e confirma "Estou ciente". Não há troca entre colaboradores:
+// o gestor importa (CSV), publica, ajusta dias e acompanha a ciência.
+// ---------------------------------------------------------------------------
+const ESC_LOJAS = { 1: "Matriz", 3: "Maracanã", 4: "Interlagos", 6: "UPA" };
+const escNomeLoja = (l) => ESC_LOJAS[l] || (l != null && l !== "" ? `Loja ${l}` : "—");
+const ESC = {
+  carregado: false, falta: false, meses: [], minha: [], ciencia: [], mes: null,
+  vista: "minha", lojaSel: null, mesLoja: null, semana: 0, lojaDados: {}, carregandoLoja: false,
+  msg: null, salvando: false,
+  g: { sub: "publicada", mes: null, rascunho: null, publicado: null, ciencias: null, imp: null, editar: null, carregando: false },
+};
+const escHoje = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const escISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const escMesDe = (iso) => String(iso).slice(0, 7) + "-01";
+const escFimMes = (mes) => { const d = new Date(mes + "T12:00"); return escISO(new Date(d.getFullYear(), d.getMonth() + 1, 0, 12)); };
+const escSomaMes = (mes, n) => { const d = new Date(mes + "T12:00"); return escISO(new Date(d.getFullYear(), d.getMonth() + n, 1, 12)); };
+const escNomeMes = (mes) => { const d = new Date(String(mes).slice(0, 10) + "T12:00"); return `${MESES[d.getMonth()]}/${d.getFullYear()}`; };
+const escDiaSem = (iso) => DIAS_CURTOS[new Date(iso + "T12:00").getDay()];
+const escDM = (iso) => `${String(iso).slice(8, 10)}/${String(iso).slice(5, 7)}`;
+const escH = (t) => (t ? String(t).slice(0, 5) : "");
+const escMin = (t) => { if (!t) return null; const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
+const escHoras = (r) => {
+  if (r.tipo !== "TRABALHO" || !r.entrada || !r.saida) return 0;
+  const alm = r.almoco_ini && r.almoco_fim ? escMin(r.almoco_fim) - escMin(r.almoco_ini) : 0;
+  return (escMin(r.saida) - escMin(r.entrada) - alm) / 60;
+};
+const escFmtH = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; };
+const escFolga = (r) => r.tipo === "FOLGA" || r.tipo === "FOLGA_DOMINGO";
+const escFuncao = (f) => ({ FARMACEUTICO: "farmacêutico(a)", CAIXA: "caixa", ESTAGIARIO: "estagiário(a)", FOLGUISTA: "folguista", BALCONISTA: "balconista" })[String(f || "").toUpperCase()] || String(f || "").toLowerCase();
+const escTurnoTxt = (r) => escFolga(r) ? (r.tipo === "FOLGA_DOMINGO" ? "Folga (domingo)" : "Folga")
+  : `${escNomeLoja(r.loja)} · ${escH(r.entrada)}–${escH(r.saida)}${r.almoco_ini ? ` · almoço ${escH(r.almoco_ini)}–${escH(r.almoco_fim)}` : ""}`;
+const escEu = () => estado.perfil?.codigo;
+
+// ---- acesso ao banco (ou à demonstração) ----------------------------------
+async function escRpc(fn, args = {}) {
+  if (DEMO) return escDemoRpc(fn, args);
+  const r = await sb.rpc(fn, args);
+  if (r.error) {
+    const e = new Error(r.error.message || "Não foi possível concluir.");
+    e.falta = r.status === 404 || r.error.code === "PGRST202" || r.error.code === "42883";
+    throw e;
+  }
+  return r.data;
+}
+
+async function carregarEscala() {
+  try {
+    const hoje = escHoje(), de = escMesDe(hoje), ate = escFimMes(escSomaMes(escMesDe(hoje), 1));
+    const [meses, minha, ciencia] = await Promise.all([
+      escRpc("escala_meses_publicados"), escRpc("escala_periodo", { p_de: de, p_ate: ate, p_loja: null, p_cod: escEu() }),
+      escRpc("escala_ciencia_pendente")]);
+    Object.assign(ESC, { carregado: true, falta: false, meses: meses || [], minha: minha || [], ciencia: ciencia || [] });
+  } catch (ex) {
+    ESC.carregado = false; ESC.falta = !!ex.falta;
+    console.info("Escala indisponível:", ex?.message || ex);
+  }
+}
+
+const escMinhaDo = (iso) => ESC.minha.find((r) => r.data === iso) || null;
+
+// ---- cartão no Meu Mês ------------------------------------------------------
+function escCartaoMes() {
+  if (!ESC.carregado || VER != null || estado.anterior) return "";
+  const hoje = escMinhaDo(escHoje());
+  const cie = ESC.ciencia.length;
+  if (!ESC.minha.length) return "";
+  const destaque = cie;
+  return `
+    <a class="cartao esc-cartao ${destaque ? "destaque" : ""}" href="#/escala">
+      <span class="esc-cartao-ic">${I.calendario}</span>
+      <span class="esc-cartao-txt">
+        <strong>${cie ? `Escala de ${esc(escNomeMes(ESC.ciencia[0].mes))} ${ESC.ciencia[0].ciente_em ? "alterada" : "publicada"}: confirme que viu` : "Minha escala"}</strong>
+        <span>${hoje ? `Hoje: ${esc(escTurnoTxt(hoje))}` : "Sem escala para hoje"}</span>
+      </span>
+      <span aria-hidden="true">${I.seta}</span>
+    </a>`;
+}
+
+// ---- tela #/escala ------------------------------------------------------------
+function telaEscala() {
+  const gestor = !!estado.perfil?.gestor;
+  if (!ESC.carregado) {
+    return moldura("escala", "Escala", "", `<section class="cartao"><p style="margin:0;font-weight:600">${ESC.falta ? "A escala ainda não foi ligada a este app." : "Carregando a escala…"}</p></section>`);
+  }
+  if (ESC.vista === "loja") return escTelaLoja();
+  const meses = [...new Set(ESC.minha.map((r) => escMesDe(r.data)))].sort();
+  const mes = meses.includes(ESC.mes) ? ESC.mes : meses[0] || escMesDe(escHoje());
+  const dias = ESC.minha.filter((r) => escMesDe(r.data) === mes).sort((a, b) => a.data.localeCompare(b.data));
+  const hoje = escHoje();
+  const horas = dias.reduce((s, r) => s + escHoras(r), 0);
+  const folgas = dias.filter(escFolga).length, domFolga = dias.filter((r) => escFolga(r) && new Date(r.data + "T12:00").getDay() === 0).length;
+  const pendCie = ESC.ciencia.find((c) => c.mes === mes) || ESC.ciencia[0];
+  const linha = (r) => {
+    const passado = r.data < hoje, ehHoje = r.data === hoje, dom = new Date(r.data + "T12:00").getDay() === 0;
+    return `
+      <div class="esc-dia ${escFolga(r) ? "folga" : ""} ${passado ? "passado" : ""} ${ehHoje ? "hoje" : ""} ${dom ? "dom" : ""}">
+        <div class="esc-dia-data"><b>${esc(escDiaSem(r.data))}</b><span>${escDM(r.data)}</span></div>
+        <div class="esc-dia-info">
+          ${escFolga(r) ? `<strong>${r.tipo === "FOLGA_DOMINGO" || dom ? "Folga de domingo" : "Folga"}</strong>`
+            : `<strong>${esc(escH(r.entrada))} às ${esc(escH(r.saida))} <span class="nota">· ${esc(escNomeLoja(r.loja))}</span></strong>
+               <span class="nota">${r.almoco_ini ? `Almoço ${esc(escH(r.almoco_ini))}–${esc(escH(r.almoco_fim))} · ` : ""}${escFmtH(escHoras(r))}</span>`}
+          ${r.origem === "gestor" ? `<span class="pill st-rev">ajustado pelo gestor</span>` : r.obs ? `<span class="nota">${esc(r.obs)}</span>` : ""}
+        </div>
+      </div>`;
+  };
+  return moldura("escala", "Minha escala", esc(String(estado.perfil?.nome || "").split(" ")[0]), `
+    ${ESC.msg ? `<div class="esc-msg">${esc(ESC.msg)}</div>` : ""}
+    ${pendCie ? `
+      <section class="cartao esc-ciente">
+        <strong>${pendCie.ciente_em ? "Sua escala foi alterada" : "Escala publicada"}: ${esc(escNomeMes(pendCie.mes))}</strong>
+        <span class="nota">${pendCie.ciente_em ? `Houve mudança em ${hora(pendCie.alterado_em) ? new Date(pendCie.alterado_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""} (ajuste do gestor).` : "Confira os seus dias e horários abaixo."} Ao confirmar, fica registrado que você viu a escala.</span>
+        <button type="button" class="botao esc-bt-ciente" data-esc-ciente="${pendCie.mes}" ${ESC.salvando ? "disabled" : ""}>Estou ciente</button>
+      </section>` : ""}
+    ${meses.length > 1 ? `<div class="segmentos" role="group" aria-label="Mês">${meses.map((m) => `<button type="button" data-esc-mes="${m}" aria-pressed="${m === mes}">${esc(escNomeMes(m))}</button>`).join("")}</div>` : ""}
+    ${dias.length ? `
+      <section class="cartao">
+        <div class="linha-base"><h2>${esc(escNomeMes(mes))}</h2><span class="nota">${escFmtH(horas)} · ${folgas} folga${folgas === 1 ? "" : "s"} · ${domFolga} domingo${domFolga === 1 ? "" : "s"} de folga</span></div>
+        ${(() => { const pass = dias.filter((r) => r.data < hoje).length;
+          const vis = ESC.verPassados ? dias : dias.filter((r) => r.data >= hoje);
+          return `${pass ? `<button type="button" class="link" data-esc-passados>${ESC.verPassados ? "Esconder dias que já passaram" : `Ver ${pass} dia${pass > 1 ? "s" : ""} que já passaram`}</button>` : ""}
+            <div class="esc-lista">${(vis.length ? vis : dias).map(linha).join("")}</div>`; })()}
+      </section>` : `<section class="cartao"><p style="margin:0;font-weight:600">A escala de ${esc(escNomeMes(mes))} ainda não foi publicada.</p></section>`}
+    <button type="button" class="botao-sec" data-esc-ver-loja>Ver escala completa da loja</button>
+    ${gestor ? `<a class="botao-sec esc-link-gestao" href="#/gestao" data-esc-ir-gestao>Gestão da escala (importar, publicar e ciência)</a>` : ""}`);
+}
+
+// ---- escala completa da loja (qualquer colaborador) -----------------------
+function escTelaLoja() {
+  const loja = ESC.lojaSel ?? (escMinhaDo(escHoje())?.loja || ESC.minha.find((r) => r.loja)?.loja || 1);
+  const mes = ESC.mesLoja || ESC.mes || escMesDe(escHoje());
+  const chave = `${loja}|${mes}`;
+  if (!ESC.lojaDados[chave] && !ESC.carregandoLoja) escCarregarLoja(loja, mes);
+  const L = ESC.lojaDados[chave];
+  const mesesPub = [...new Set([...ESC.meses.map((p) => String(p.mes).slice(0, 10)), mes])].sort();
+  return moldura("escala", `Escala · ${esc(escNomeLoja(loja))}`, esc(escNomeMes(mes)), `
+    <button type="button" class="esc-voltar" data-esc-vista="minha">${I.voltar}<span>Voltar para a minha escala</span></button>
+    <div class="pop-chips" role="group" aria-label="Loja">${Object.keys(ESC_LOJAS).map((l) => `<button type="button" data-esc-loja="${l}" aria-pressed="${Number(l) === Number(loja)}">${esc(ESC_LOJAS[l])}</button>`).join("")}</div>
+    ${mesesPub.length > 1 ? `<div class="segmentos" role="group" aria-label="Mês">${mesesPub.map((m) => `<button type="button" data-esc-mes-loja="${m}" aria-pressed="${m === mes}">${esc(escNomeMes(m))}</button>`).join("")}</div>` : ""}
+    ${!L ? `<section class="cartao"><p style="margin:0;font-weight:600">Carregando…</p></section>`
+      : !L.length ? `<section class="cartao"><p style="margin:0;font-weight:600">Escala de ${esc(escNomeMes(mes))} ainda não publicada para esta loja.</p></section>`
+      : escGrade(L, mes, { destacar: escEu() })}`);
+}
+
+// grade por dia, separada por semana (usada pelo colaborador e pelo gestor)
+function escGrade(L, mes, { destacar = null, editar = false } = {}) {
+  setTimeout(() => document.querySelectorAll(".esc-semanas [aria-pressed=true]").forEach((b) => { const c = b.parentElement; c.scrollLeft = b.offsetLeft - (c.clientWidth - b.offsetWidth) / 2; }), 0);
+  const porDia = {};
+  L.forEach((r) => { (porDia[r.data] = porDia[r.data] || []).push(r); });
+  const dias = Object.keys(porDia).sort();
+  const semanas = [];
+  dias.forEach((d) => {
+    const dt = new Date(d + "T12:00"), seg = new Date(dt); seg.setDate(dt.getDate() - ((dt.getDay() + 6) % 7));
+    const k = escISO(seg);
+    let s = semanas.find((x) => x.k === k);
+    if (!s) semanas.push((s = { k, dias: [] }));
+    s.dias.push(d);
+  });
+  const iS = Math.min(ESC.semana, Math.max(semanas.length - 1, 0));
+  const sem = semanas[iS] || { dias: [] };
+  const pessoa = (r) => `<span class="pessoa-escala${String(r.funcao).toUpperCase() === "FARMACEUTICO" ? " farm" : ""}${String(r.funcao).toUpperCase() === "FOLGUISTA" ? " folg" : ""}${r.cod === destacar ? " eu" : ""}" ${editar ? `data-esc-editar="${r.data}|${r.cod}" role="button" tabindex="0"` : ""}>${esc(nomeCurto(r.nome))}${["CAIXA", "ESTAGIARIO"].includes(String(r.funcao).toUpperCase()) ? ` <small>${esc(escFuncao(r.funcao))}</small>` : String(r.funcao).toUpperCase() === "FARMACEUTICO" ? " <small>farm.</small>" : ""}</span>`;
+  return `
+    <div class="segmentos esc-semanas" role="group" aria-label="Semana">${semanas.map((s, i) => `<button type="button" data-esc-semana="${i}" aria-pressed="${i === iS}">${escDM(s.dias[0])}–${escDM(s.dias[s.dias.length - 1])}</button>`).join("")}</div>
+    <section class="cartao">
+      ${sem.dias.map((d) => {
+        const rs = porDia[d];
+        const trab = rs.filter((r) => r.tipo === "TRABALHO").sort((a, b) => String(a.entrada).localeCompare(String(b.entrada)) || String(a.nome).localeCompare(String(b.nome)));
+        const turnos = {};
+        trab.forEach((r) => { const k = `${escH(r.entrada)}–${escH(r.saida)}`; (turnos[k] = turnos[k] || []).push(r); });
+        const folg = rs.filter(escFolga);
+        const semBalcao = trab.length && !trab.some((r) => !["CAIXA", "ESTAGIARIO"].includes(String(r.funcao).toUpperCase()));
+        return `
+          <div class="dia-escala${new Date(d + "T12:00").getDay() === 0 ? " domingo" : ""}${d === escHoje() ? " hoje" : ""}">
+            <div class="dia-escala-topo"><strong>${esc(escDiaSem(d))} ${escDM(d)}</strong>${d === escHoje() ? ' <span class="selo">hoje</span>' : ""}${!trab.length ? ' <span class="rotulo">loja fechada</span>' : ""}${semBalcao && editar ? ' <span class="falta-escala">só caixa: falta balcão</span>' : ""}</div>
+            ${Object.entries(turnos).map(([k, ps]) => `
+              <div class="turno-escala">
+                <div class="turno-escala-rot"><span>${esc(k)}</span>${ps[0].almoco_ini ? `<span class="rotulo">almoço a partir de ${esc(escH(ps[0].almoco_ini))}</span>` : ""}</div>
+                <div class="turno-escala-pessoas">${ps.map(pessoa).join("")}</div>
+              </div>`).join("")}
+            ${folg.length ? `<div class="esc-folgas"><span class="rotulo">Folga:</span> ${folg.map(pessoa).join("")}</div>` : ""}
+          </div>`;
+      }).join("")}
+      <p class="nota" style="margin:0">${destacar ? "Seu nome aparece destacado." : ""}${editar ? " Toque num nome para ajustar o dia." : ""}</p>
+    </section>`;
+}
+
+async function escCarregarLoja(loja, mes) {
+  ESC.carregandoLoja = true;
+  try {
+    ESC.lojaDados[`${loja}|${mes}`] = await escRpc("escala_periodo", { p_de: mes, p_ate: escFimMes(mes), p_loja: Number(loja), p_cod: null }) || [];
+  } catch (ex) { ESC.lojaDados[`${loja}|${mes}`] = []; ESC.msg = ex.message; }
+  finally { ESC.carregandoLoja = false; render(); }
+}
+
+// ---- gestão (Gestão › Escala) ------------------------------------------------
+async function escCarregarGestor(renderizar = true) {
+  const g = ESC.g;
+  g.mes = g.mes || escMesDe(escHoje());
+  g.carregando = true;
+  try {
+    const [rasc, pub, cie] = await Promise.all([
+      escRpc("escala_rascunho_mes", { p_mes: g.mes }),
+      escRpc("escala_periodo", { p_de: g.mes, p_ate: escFimMes(g.mes), p_loja: null, p_cod: null }),
+      escRpc("escala_ciencias", { p_mes: g.mes })]);
+    Object.assign(g, { rascunho: rasc || [], publicado: pub || [], ciencias: cie || [], erro: null });
+  } catch (ex) { g.erro = ex.falta ? "falta" : ex.message; }
+  g.carregando = false;
+  if (renderizar) render();
+}
+
+function gestaoEscalaPublicada(g0) {
+  const g = ESC.g;
+  if (!g.publicado && !g.carregando && !g.erro) { if ((g.mes || escMesDe(escHoje())) === escMesDe(escHoje())) ESC.semana = escSemanaDeHoje(); escCarregarGestor(); }
+  if (g.erro === "falta" || ESC.falta) return `<section class="cartao"><p style="margin:0;font-weight:600">Para publicar a escala no app, aplique antes o arquivo escala_patch.sql no Supabase.</p></section>`;
+  const mes = g.mes || escMesDe(escHoje());
+  const pubInfo = ESC.meses.find((p) => String(p.mes).slice(0, 10) === mes);
+  const lojaG = g.loja ?? 1;
+  const L = (g.publicado || []).filter((r) => Number(r.loja) === Number(lojaG));
+  const cie = g.ciencias || [], cieOk = cie.filter((c) => c.em_dia).length;
+  const imp = g.imp;
+  return `
+    <div class="segmentos" role="group" aria-label="Mês">${[escSomaMes(escMesDe(escHoje()), -1), escMesDe(escHoje()), escSomaMes(escMesDe(escHoje()), 1)].map((m) => `<button type="button" data-escg-mes="${m}" aria-pressed="${m === mes}">${esc(escNomeMes(m))}</button>`).join("")}</div>
+    ${ESC.msg ? `<div class="esc-msg">${esc(ESC.msg)}</div>` : ""}
+    <section class="cartao">
+      <div class="linha-base"><h2>${esc(escNomeMes(mes))}</h2>${pubInfo ? `<span class="pill st-ok">Publicada · versão ${pubInfo.versao}</span>` : `<span class="pill st-neutro">Não publicada</span>`}</div>
+      ${pubInfo ? `<p class="nota" style="margin:0">Publicada em ${new Date(pubInfo.publicado_em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} por ${esc(pubInfo.publicado_por || "gestor")}.</p>` : ""}
+      ${g.rascunho?.length && !imp ? `<p class="nota" style="margin:0">Há ${g.rascunho.length} linhas importadas aguardando publicação.</p>` : ""}
+      <label class="esc-arquivo"><input type="file" id="esc-arquivo" accept=".csv,text/csv"><span>${I.calendario} Importar escala (CSV)</span></label>
+      <p class="nota" style="margin:0">Colunas: data; codigo_automatiza; nome; funcao; loja; tipo (TRABALHO, FOLGA, FOLGA_DOMINGO); entrada; almoco_inicio; almoco_fim; saida; observacao.</p>
+    </section>
+    ${imp ? escPreviaImportacao(imp, mes) : ""}
+    ${cie.length ? `
+      <section class="cartao">
+        <div class="linha-base"><h2>Estou ciente</h2><span class="nota">${cieOk} de ${cie.length} confirmaram a versão atual</span></div>
+        ${cie.some((c) => !c.em_dia) ? `<span class="rotulo">Faltam confirmar</span><div class="turno-escala-pessoas">${cie.filter((c) => !c.em_dia).map((c) => `<span class="pessoa-escala esc-pend">${esc(nomeCurto(c.nome))}${c.ciente_em ? " <small>escala mudou</small>" : ""}</span>`).join("")}</div>` : `<strong>Todos confirmaram.</strong>`}
+        ${cie.some((c) => c.em_dia) ? `<span class="rotulo">Já confirmaram</span><div class="turno-escala-pessoas">${cie.filter((c) => c.em_dia).map((c) => `<span class="pessoa-escala esc-okc" title="${esc(new Date(c.ciente_em).toLocaleString("pt-BR"))}">${esc(nomeCurto(c.nome))} <small>${new Date(c.ciente_em).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}</small></span>`).join("")}</div>` : ""}
+      </section>` : ""}
+    ${(g.publicado || []).length ? `
+      <div class="pop-chips" role="group" aria-label="Loja">${Object.keys(ESC_LOJAS).map((l) => `<button type="button" data-escg-loja="${l}" aria-pressed="${Number(l) === Number(lojaG)}">${esc(ESC_LOJAS[l])}</button>`).join("")}</div>
+      ${L.length ? escGrade(L, mes, { editar: true }) : `<section class="cartao"><p style="margin:0">Nada publicado para esta loja.</p></section>`}` : ""}
+    ${g.editar ? escFormEditar(g.editar) : ""}`;
+}
+
+function escFormEditar(r) {
+  const op = (v, rot) => `<option value="${v}" ${r.tipo === v ? "selected" : ""}>${rot}</option>`;
+  return `
+    <div class="pop-fundo" role="presentation" data-escg-fechar>
+      <section class="pop-dialogo" role="dialog" aria-modal="true" aria-labelledby="esc-ed-tit">
+        <span class="pop-sobre">AJUSTAR ESCALA</span>
+        <strong id="esc-ed-tit">${esc(r.nome)} · ${esc(escDiaSem(r.data))} ${escDM(r.data)}</strong>
+        <label class="pop-sel">Dia<select id="esc-ed-tipo">${op("TRABALHO", "Trabalho")}${op("FOLGA", "Folga")}${op("FOLGA_DOMINGO", "Folga de domingo")}</select></label>
+        <label class="pop-sel">Loja<select id="esc-ed-loja">${Object.keys(ESC_LOJAS).map((l) => `<option value="${l}" ${Number(l) === Number(r.loja) ? "selected" : ""}>${esc(ESC_LOJAS[l])}</option>`).join("")}</select></label>
+        <div class="esc-horas">
+          <label class="pop-sel">Entrada<input type="time" id="esc-ed-ent" value="${esc(escH(r.entrada))}"></label>
+          <label class="pop-sel">Almoço<input type="time" id="esc-ed-ai" value="${esc(escH(r.almoco_ini))}"></label>
+          <label class="pop-sel">Volta<input type="time" id="esc-ed-af" value="${esc(escH(r.almoco_fim))}"></label>
+          <label class="pop-sel">Saída<input type="time" id="esc-ed-sai" value="${esc(escH(r.saida))}"></label>
+        </div>
+        <label class="pop-label">Observação<textarea id="esc-ed-obs" rows="2" maxlength="200">${esc(r.obs || "")}</textarea></label>
+        <p class="nota" style="margin:0">O colaborador vai ver a mudança e precisará confirmar “Estou ciente” de novo.</p>
+        <div class="pop-botoes" style="justify-content:flex-end">
+          <button type="button" class="pop-bt-depois" data-escg-fechar>Cancelar</button>
+          <button type="button" class="botao" style="height:44px;font-size:15px;padding:0 20px" data-escg-salvar-dia ${ESC.salvando ? "disabled" : ""}>Salvar</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+// ---- importação do CSV ----------------------------------------------------
+function escLerCsv(texto) {
+  const linhas = texto.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim());
+  if (linhas.length < 2) return { erro: "Arquivo vazio." };
+  const sep = (linhas[0].match(/;/g) || []).length >= (linhas[0].match(/,/g) || []).length ? ";" : ",";
+  const partir = (l) => { const out = []; let cur = "", q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === sep && !q) { out.push(cur); cur = ""; } else cur += ch; } out.push(cur); return out.map((x) => x.trim()); };
+  const norm = (s) => semAcento(s).replace(/[^a-z0-9]/g, "");
+  const cab = partir(linhas[0]).map(norm);
+  const idx = (...nomes) => cab.findIndex((c) => nomes.includes(c));
+  const col = { data: idx("data", "dia"), cod: idx("codigoautomatiza", "codigo", "cod"), nome: idx("nome", "colaborador"), funcao: idx("funcao", "cargo"),
+    loja: idx("loja", "filial"), tipo: idx("tipo"), entrada: idx("entrada"), ai: idx("almocoinicio", "almocoini", "inicioalmoco"),
+    af: idx("almocofim", "fimalmoco", "voltaalmoco"), saida: idx("saida"), obs: idx("observacao", "obs") };
+  const faltam = ["data", "cod", "tipo"].filter((k) => col[k] < 0);
+  if (faltam.length) return { erro: `Faltam as colunas: ${faltam.join(", ")}.` };
+  const hora = (v) => { const m = String(v || "").match(/^(\d{1,2})[:h](\d{2})/); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : ""; };
+  const dataISO = (v) => { const s = String(v || ""); let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : ""; };
+  const tipoN = (v) => { const t = semAcento(v).toUpperCase().replace(/\s+/g, "_"); return t.startsWith("FOLGA_DOM") || t === "FD" ? "FOLGA_DOMINGO" : t.startsWith("FOLGA") || t === "F" ? "FOLGA" : t.startsWith("TRAB") || t === "T" ? "TRABALHO" : t; };
+  const regs = linhas.slice(1).map((l, i) => {
+    const c = partir(l), v = (k) => (col[k] >= 0 ? c[col[k]] : "");
+    return { _linha: i + 2, data: dataISO(v("data")), cod: Number(String(v("cod")).replace(/\D/g, "")) || null, nome: v("nome"), funcao: semAcento(v("funcao")).toUpperCase(),
+      loja: Number(String(v("loja")).replace(/\D/g, "")) || null, tipo: tipoN(v("tipo")), entrada: hora(v("entrada")), almoco_ini: hora(v("ai")), almoco_fim: hora(v("af")), saida: hora(v("saida")), obs: v("obs") };
+  });
+  return { regs };
+}
+
+function escValidar(regs, mes) {
+  const grupos = new Map(), avisos = [], fim = escFimMes(mes);
+  const erro = (r, msg) => { const k = `${r.nome || (r.cod ? "cód. " + r.cod : "sem nome")}: ${msg}`; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(r._linha); };
+  const vistos = new Set();
+  regs.forEach((r) => {
+    if (!r.data) erro(r, "data inválida");
+    else if (r.data < mes || r.data > fim) erro(r, `data fora de ${escNomeMes(mes)}`);
+    if (!r.cod) erro(r, "falta o código do Automatiza");
+    if (!["TRABALHO", "FOLGA", "FOLGA_DOMINGO"].includes(r.tipo)) erro(r, `tipo “${r.tipo}” inválido`);
+    if (r.tipo === "TRABALHO" && (!r.entrada || !r.saida || !r.loja)) erro(r, "dia de trabalho sem loja, entrada ou saída");
+    if (r.tipo === "TRABALHO" && r.entrada && r.saida && escMin(r.saida) <= escMin(r.entrada)) erro(r, "saída antes da entrada");
+    const k = `${r.data}|${r.cod}`;
+    if (vistos.has(k)) erro(r, "aparece duas vezes no mesmo dia");
+    vistos.add(k);
+  });
+  const linhasTxt = (ls) => ls.length > 6 ? `linhas ${ls.slice(0, 5).join(", ")}… (${ls.length} no total)` : `linha${ls.length > 1 ? "s" : ""} ${ls.join(", ")}`;
+  const erros = [...grupos.entries()].map(([k, ls]) => `${k} (${linhasTxt(ls)}).`);
+  // horas por semana e domingos de folga
+  const sem = {};
+  regs.forEach((r) => {
+    if (!r.data) return;
+    const d = new Date(r.data + "T12:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const k = `${r.cod}|${escISO(d)}`;
+    sem[k] = sem[k] || { nome: r.nome || r.cod, ini: escISO(d), h: 0 };
+    sem[k].h += escHoras(r);
+  });
+  Object.values(sem).forEach((s) => {
+    if (s.h > 44.01) erros.push(`${s.nome}: ${escFmtH(s.h)} na semana de ${escDM(s.ini)} (acima de 44 horas).`);
+    else if (s.h > 42.01) avisos.push(`${s.nome}: ${escFmtH(s.h)} na semana de ${escDM(s.ini)} (acima de 42 horas).`);
+  });
+  const pessoas = [...new Set(regs.map((r) => r.cod))];
+  pessoas.forEach((c) => {
+    const rs = regs.filter((r) => r.cod === c), domingos = rs.filter((r) => r.data && new Date(r.data + "T12:00").getDay() === 0);
+    if (domingos.length && !domingos.some(escFolga)) avisos.push(`${rs[0].nome || c}: nenhum domingo de folga no mês.`);
+  });
+  // turno só com caixa
+  const porDiaLoja = {};
+  regs.filter((r) => r.tipo === "TRABALHO").forEach((r) => { const k = `${r.data}|${r.loja}`; (porDiaLoja[k] = porDiaLoja[k] || []).push(r); });
+  Object.entries(porDiaLoja).forEach(([k, rs]) => {
+    if (!rs.some((r) => !["CAIXA", "ESTAGIARIO"].includes(r.funcao))) { const [d, l] = k.split("|"); avisos.push(`${escNomeLoja(Number(l))} ${escDM(d)}: só caixa/estagiário escalado.`); }
+  });
+  return { erros, avisos, pessoas: pessoas.length };
+}
+
+function escPreviaImportacao(imp, mes) {
+  if (imp.erro) return `<section class="cartao esc-erro"><strong>Não foi possível ler o arquivo</strong><span>${esc(imp.erro)}</span></section>`;
+  const v = imp.val;
+  const lojaP = imp.loja ?? 1;
+  const L = imp.regs.filter((r) => Number(r.loja) === Number(lojaP));
+  return `
+    <section class="cartao ${v.erros.length ? "esc-erro" : "esc-ok"}">
+      <h2>Prévia da importação: ${esc(imp.nomeArquivo)}</h2>
+      <span class="nota">${imp.regs.length} linhas · ${v.pessoas} colaboradores · ${esc(escNomeMes(mes))}</span>
+      ${v.erros.length ? `<strong>${v.erros.length} erro${v.erros.length > 1 ? "s" : ""} (corrija o arquivo e importe de novo):</strong><ul class="lista-alertas">${v.erros.slice(0, 15).map((e) => `<li>${esc(e)}</li>`).join("")}${v.erros.length > 15 ? `<li>… e mais ${v.erros.length - 15}</li>` : ""}</ul>` : ""}
+      ${v.avisos.length ? `<strong>${v.avisos.length} aviso${v.avisos.length > 1 ? "s" : ""} (pode publicar mesmo assim):</strong><ul class="lista-alertas">${v.avisos.slice(0, 12).map((e) => `<li>${esc(e)}</li>`).join("")}${v.avisos.length > 12 ? `<li>… e mais ${v.avisos.length - 12}</li>` : ""}</ul>` : ""}
+      ${!v.erros.length && !v.avisos.length ? `<strong>Tudo certo: nenhum problema encontrado.</strong>` : ""}
+      <div class="esc-botoes">
+        <button type="button" class="botao-sec" data-escg-descartar>Descartar</button>
+        <button type="button" class="botao" data-escg-publicar ${v.erros.length || ESC.salvando ? "disabled" : ""}>Publicar</button>
+      </div>
+      <p class="nota" style="margin:0">Ao publicar, ${ESC.meses.some((p) => String(p.mes).slice(0, 10) === mes) ? "a escala atual do mês é substituída e " : ""}cada colaborador precisará confirmar “Estou ciente”.</p>
+    </section>
+    <div class="pop-chips" role="group" aria-label="Loja">${Object.keys(ESC_LOJAS).map((l) => `<button type="button" data-escg-imp-loja="${l}" aria-pressed="${Number(l) === Number(lojaP)}">${esc(ESC_LOJAS[l])}</button>`).join("")}</div>
+    ${L.length ? escGrade(L, mes) : ""}`;
+}
+
+// ---- cliques e campos ------------------------------------------------------
+async function escSalvar(acao, ok) {
+  ESC.salvando = true; ESC.msg = null; render();
+  try { await acao(); ESC.msg = ok; await carregarEscala(); }
+  catch (ex) { ESC.msg = ex.message || "Não foi possível concluir."; }
+  finally { ESC.salvando = false; render(); }
+}
+
+async function clicarEscala(e) {
+  const alvo = (s) => e.target.closest(s);
+  const manter = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  let x;
+  if (alvo("[data-esc-passados]")) { ESC.verPassados = !ESC.verPassados; manter(); return true; }
+  if ((x = alvo("[data-esc-mes]"))) { ESC.mes = x.dataset.escMes; manter(); return true; }
+  if (alvo("[data-esc-ver-loja]")) { ESC.vista = "loja"; ESC.semana = escSemanaDeHoje(); ESC.mesLoja = ESC.mes; render(); return true; }
+  if ((x = alvo("[data-esc-vista]"))) { ESC.vista = x.dataset.escVista; ESC.msg = null; render(); window.scrollTo(0, 0); return true; }
+  if ((x = alvo("[data-esc-loja]"))) { ESC.lojaSel = Number(x.dataset.escLoja); manter(); return true; }
+  if ((x = alvo("[data-esc-mes-loja]"))) { ESC.mesLoja = x.dataset.escMesLoja; ESC.semana = 0; manter(); return true; }
+  if ((x = alvo("[data-esc-semana]"))) { ESC.semana = Number(x.dataset.escSemana); manter(); return true; }
+  if ((x = alvo("[data-esc-ciente]"))) { const m = x.dataset.escCiente; escSalvar(() => escRpc("escala_ciente", { p_mes: m }), "Pronto: ficou registrado que você viu a escala."); return true; }
+  if (alvo("[data-esc-ir-gestao]")) { estado.gestaoAba = "escala"; ESC.g.sub = "publicada"; return false; }
+  // gestor
+  if ((x = alvo("[data-escg-sub]"))) { ESC.g.sub = x.dataset.escgSub; manter(); return true; }
+  if ((x = alvo("[data-escg-mes]"))) { ESC.g.mes = x.dataset.escgMes; ESC.g.publicado = null; ESC.g.imp = null; ESC.semana = 0; escCarregarGestor(); manter(); return true; }
+  if ((x = alvo("[data-escg-loja]"))) { ESC.g.loja = Number(x.dataset.escgLoja); manter(); return true; }
+  if ((x = alvo("[data-escg-imp-loja]"))) { ESC.g.imp.loja = Number(x.dataset.escgImpLoja); manter(); return true; }
+  if (alvo("[data-escg-descartar]")) { ESC.g.imp = null; manter(); return true; }
+  if (alvo("[data-escg-publicar]")) {
+    const g = ESC.g, regs = g.imp.regs.map(({ _linha, ...r }) => r);
+    await escSalvar(async () => { await escRpc("escala_importar", { p_mes: g.mes, p_linhas: regs }); await escRpc("escala_publicar", { p_mes: g.mes }); },
+      `Escala de ${escNomeMes(g.mes)} publicada. Cada colaborador vai ver e confirmar.`);
+    if (!ESC.msg?.startsWith("Escala de")) return true;
+    g.imp = null; await escCarregarGestor(); return true;
+  }
+  if ((x = alvo("[data-esc-editar]")) && estado.perfil?.gestor) {
+    const [d, c] = x.dataset.escEditar.split("|");
+    const r = (ESC.g.publicado || []).find((y) => y.data === d && String(y.cod) === c);
+    if (r) { ESC.g.editar = { ...r }; manter(); }
+    return true;
+  }
+  if (alvo("[data-escg-fechar]") && !alvo(".pop-dialogo")) { ESC.g.editar = null; manter(); return true; }
+  if (alvo("button[data-escg-fechar]")) { ESC.g.editar = null; manter(); return true; }
+  if (alvo("[data-escg-salvar-dia]")) {
+    const r = ESC.g.editar, v = (id) => document.getElementById(id)?.value || null;
+    const args = { p_data: r.data, p_cod: r.cod, p_tipo: v("esc-ed-tipo"), p_loja: Number(v("esc-ed-loja")), p_entrada: v("esc-ed-ent"),
+      p_almoco_ini: v("esc-ed-ai"), p_almoco_fim: v("esc-ed-af"), p_saida: v("esc-ed-sai"), p_obs: v("esc-ed-obs") };
+    await escSalvar(() => escRpc("escala_editar_dia", args), `Dia ${escDM(r.data)} de ${nomeCurto(r.nome)} ajustado.`);
+    if (ESC.msg?.startsWith("Dia ")) { ESC.g.editar = null; await escCarregarGestor(); }
+    return true;
+  }
+  return false;
+}
+const escSemanaDeHoje = () => { const d = new Date(); return Math.max(0, Math.floor((d.getDate() - 1 + ((new Date(d.getFullYear(), d.getMonth(), 1).getDay() + 6) % 7)) / 7)); };
+
+function mudarEscala(e) {
+  const id = e.target.id;
+  if (id === "esc-arquivo" && e.target.files?.[0]) {
+    const f = e.target.files[0];
+    f.text().then((txt) => {
+      const r = escLerCsv(txt);
+      ESC.g.imp = r.erro ? { erro: r.erro, nomeArquivo: f.name } : { regs: r.regs, val: escValidar(r.regs, ESC.g.mes || escMesDe(escHoje())), nomeArquivo: f.name, loja: 1 };
+      ESC.semana = 0; render();
+    });
+    return true;
+  }
+  return false;
+}
+
+// ---- demonstração ----------------------------------------------------------
+let ESC_DEMO = null;
+function escDemoBase() {
+  if (ESC_DEMO) return ESC_DEMO;
+  const mes = escMesDe(escHoje()), prox = escSomaMes(mes, 1);
+  const meuCod = EXEMPLO.perfil.codigo;
+  const equipe = [
+    { cod: meuCod, nome: "VENDEDOR EXEMPLO", funcao: "BALCONISTA", loja: 1, ent: "07:30", ai: "12:00", af: "13:00", sai: "16:50", folgas: [1, 3] },
+    { cod: 11, nome: "VELSON", funcao: "BALCONISTA", loja: 1, ent: "13:30", ai: "17:00", af: "18:00", sai: "22:00", folgas: [2, 4] },
+    { cod: 12, nome: "ISAAC", funcao: "FOLGUISTA", loja: 1, ent: "13:30", ai: "17:00", af: "18:00", sai: "22:00", folgas: [5, 6] },
+    { cod: 13, nome: "THAYNA", funcao: "CAIXA", loja: 1, ent: "07:30", ai: "11:30", af: "12:30", sai: "16:50", folgas: [0, 3] },
+    { cod: 14, nome: "JANE", funcao: "CAIXA", loja: 1, ent: "13:30", ai: "18:00", af: "19:00", sai: "22:00", folgas: [0, 4] },
+    { cod: 20, nome: "SAMANTHA", funcao: "FARMACEUTICO", loja: 3, ent: "07:30", ai: "12:00", af: "13:00", sai: "16:54", folgas: [0, 6] },
+    { cod: 21, nome: "MARCELO", funcao: "BALCONISTA", loja: 3, ent: "12:36", ai: "16:00", af: "17:00", sai: "22:00", folgas: [1, 2] },
+    { cod: 30, nome: "JAINA", funcao: "FARMACEUTICO", loja: 4, ent: "07:30", ai: "12:00", af: "13:00", sai: "16:54", folgas: [0, 3] },
+    { cod: 31, nome: "KELE", funcao: "BALCONISTA", loja: 4, ent: "12:36", ai: "16:00", af: "17:00", sai: "22:00", folgas: [0, 5] },
+    { cod: 40, nome: "MARCOS", funcao: "FARMACEUTICO", loja: 6, ent: "07:30", ai: "12:00", af: "13:00", sai: "16:54", folgas: [2, 6] },
+    { cod: 41, nome: "MAGNA", funcao: "BALCONISTA", loja: 6, ent: "13:06", ai: "17:00", af: "18:00", sai: "22:30", folgas: [1, 4] },
+  ];
+  const dias = [];
+  for (const m of [mes, prox]) {
+    const fim = escFimMes(m);
+    for (let d = new Date(m + "T12:00"); escISO(d) <= fim; d.setDate(d.getDate() + 1)) {
+      const iso = escISO(d), dow = d.getDay(), semana = Math.floor((d.getDate() - 1) / 7);
+      equipe.forEach((p, i) => {
+        // folgas fixas na semana + rodízio de domingo (um domingo sim, outro não)
+        const folgaDom = dow === 0 && (semana + i) % 2 === 0;
+        const folga = p.folgas.includes(dow) || folgaDom;
+        dias.push({ data: iso, cod: p.cod, nome: p.nome, funcao: p.funcao, loja: p.loja, tipo: folga ? (dow === 0 ? "FOLGA_DOMINGO" : "FOLGA") : "TRABALHO",
+          entrada: folga ? null : p.ent + ":00", almoco_ini: folga ? null : p.ai + ":00", almoco_fim: folga ? null : p.af + ":00", saida: folga ? null : p.sai + ":00",
+          obs: null, origem: "publicacao", atualizado_em: new Date(Date.now() - 86400000).toISOString() });
+      });
+    }
+  }
+  ESC_DEMO = {
+    dias, rascunho: [], meses: [{ mes, versao: 1, publicado_em: new Date(Date.now() - 86400000).toISOString(), publicado_por: "GESTOR EXEMPLO" }],
+    ciencia: new URLSearchParams(location.search).has("gestor") ? [] : [],
+    cienciaLog: { 12: new Date().toISOString(), 20: new Date().toISOString(), 31: new Date().toISOString() },
+  };
+  return ESC_DEMO;
+}
+function escDemoRpc(fn, a) {
+  const B = escDemoBase(), eu = escEu();
+  const doDia = (d, c) => B.dias.find((r) => r.data === d && r.cod === c);
+  switch (fn) {
+    case "escala_meses_publicados": return B.meses;
+    case "escala_periodo": return B.dias.filter((r) => r.data >= a.p_de && r.data <= a.p_ate && (a.p_loja == null || r.loja === a.p_loja) && (a.p_cod == null || r.cod === a.p_cod));
+    case "escala_ciencia_pendente": {
+      const meses = [...new Set(B.dias.filter((r) => r.cod === eu).map((r) => escMesDe(r.data)))].filter((m) => B.meses.some((p) => p.mes === m));
+      return meses.map((m) => ({ mes: m, alterado_em: Math.max(...B.dias.filter((r) => r.cod === eu && escMesDe(r.data) === m).map((r) => +new Date(r.atualizado_em))), ciente_em: B.cienciaLog[`${eu}|${m}`] || null }))
+        .filter((c) => !c.ciente_em || +new Date(c.ciente_em) < c.alterado_em).map((c) => ({ ...c, alterado_em: new Date(c.alterado_em).toISOString() }));
+    }
+    case "escala_ciente": B.cienciaLog[`${eu}|${a.p_mes}`] = new Date().toISOString(); return null;
+    case "escala_rascunho_mes": return B.rascunho.filter((r) => escMesDe(r.data) === a.p_mes);
+    case "escala_importar": B.rascunho = a.p_linhas.map((r) => ({ ...r })); return B.rascunho.length;
+    case "escala_publicar": {
+      B.dias = B.dias.filter((r) => escMesDe(r.data) !== a.p_mes).concat(B.rascunho.map((r) => ({ ...r, entrada: r.entrada || null, saida: r.saida || null, almoco_ini: r.almoco_ini || null, almoco_fim: r.almoco_fim || null, origem: "publicacao", atualizado_em: new Date().toISOString() })));
+      B.rascunho = [];
+      const p = B.meses.find((x) => x.mes === a.p_mes);
+      if (p) { p.versao++; p.publicado_em = new Date().toISOString(); } else B.meses.push({ mes: a.p_mes, versao: 1, publicado_em: new Date().toISOString(), publicado_por: "GESTOR EXEMPLO" });
+      return 1;
+    }
+    case "escala_ciencias": {
+      const pessoas = [...new Map(B.dias.filter((r) => escMesDe(r.data) === a.p_mes).map((r) => [r.cod, r.nome])).entries()];
+      return pessoas.map(([cod, nome]) => { const em = B.cienciaLog[cod] || B.cienciaLog[`${cod}|${a.p_mes}`] || null; return { cod, nome, ciente_em: em, em_dia: !!em }; })
+        .sort((x, y) => Number(x.em_dia) - Number(y.em_dia) || x.nome.localeCompare(y.nome));
+    }
+    case "escala_editar_dia": {
+      const r = doDia(a.p_data, a.p_cod);
+      Object.assign(r, { tipo: a.p_tipo, loja: a.p_loja, entrada: a.p_entrada, almoco_ini: a.p_almoco_ini, almoco_fim: a.p_almoco_fim, saida: a.p_saida, obs: a.p_obs, origem: "gestor", atualizado_em: new Date().toISOString() });
+      return null;
+    }
+    default: return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+const TELAS = { mes: telaMes, indicadores: telaIndicadores, vender: telaVender, premio: telaPremio, ranking: telaRanking, equipe: telaEquipe, gestao: telaGestao, assistente: telaAssistente, popular: telaPopular, escala: telaEscala };
 const SO_GESTOR = new Set(["equipe", "gestao", "assistente"]);
 
 function rotaAtual() {
@@ -2208,6 +2727,7 @@ app.addEventListener("click", async (e) => {
   }
   if (e.target.closest("[data-acao=trocar-mes]")) { trocarMes(); return; }
   if (clicarPopular(e)) return;
+  if (await clicarEscala(e)) return;
   const calCtl = e.target.closest("[data-cal-mes], [data-cal-loja], [data-cal-dia]");
   if (calCtl) {
     if (calCtl.dataset.calMes) { estado.calMes = calCtl.dataset.calMes; estado.calDia = null; }
@@ -2257,6 +2777,7 @@ app.addEventListener("input", (e) => {
   }, 250);
 });
 app.addEventListener("change", (e) => {
+  if (mudarEscala(e)) return;
   if (e.target.id === "pop-vend") {
     const v = e.target.value;
     location.hash = v ? `#/popular?vendedor=${encodeURIComponent(v)}` : "#/popular";
