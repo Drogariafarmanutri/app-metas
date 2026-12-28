@@ -935,9 +935,11 @@ function preencherEndereco(pid, { rua, bairro, cep }) {
 // Texto com os itens, o frete (se já escolhido) e o total do pedido atual, para o atendente enviar ao cliente.
 function textoCarrinho() {
   const p = pedidoAberto(); if (!p) return "";
-  const itens = (p.itens || []).filter((i) => Number(i.q) > 0);
-  const linhas = itens.map((i) => `• ${i.q}x ${i.t} — ${brl(i.p * i.q)}`).join("\n");
-  const frete = p.frete != null && p.frete !== "" ? Number(p.frete) : null;
+  const itens = (p.itens || []).filter((i) => qtd(p, i) > 0);
+  const linhas = itens.map((i) => `• ${qtd(p, i)}x ${i.t} — ${brl(i.p * qtd(p, i))}`).join("\n");
+  const entrega = String(val(p, "entrega", true)) !== "false" && String(val(p, "entrega", true)) !== "0";
+  const freteVal = val(p, "frete", "");
+  const frete = entrega && freteVal !== "" && freteVal != null ? Number(freteVal) : null;
   return (`🛒 *Seu pedido até agora*\n${linhas}\n` + (frete != null ? `Entrega: ${brl(frete)}\n` : "") + `\n*Total: ${brl(totalPedido(p))}*`).replace(/\u00a0/g, " ");
 }
 // Só o valor total (sem listar os itens), para o atendente enviar rapidinho ao cliente.
