@@ -32,12 +32,20 @@ function igual(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return d === 0;
 }
-const resp = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json" } });
+// CORS: permite chamar esta função a partir de uma aba logada em farmanutri.botvendas.com — usado quando a
+// migração é feita "na mão" (sessão do navegador), em vez do robô autônomo no SV-MATRIZ (que não usa navegador).
+const CORS = {
+  "Access-Control-Allow-Origin": "https://farmanutri.botvendas.com",
+  "Access-Control-Allow-Headers": "content-type, x-sync-token",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const resp = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "content-type": "application/json" } });
 
 type MsgIn = { bv_id: string; direcao: "entrada" | "saida"; origem?: "cliente" | "bot" | "vendedor"; texto?: string; criado_em: string };
 type ContatoIn = { telefone: string; nome?: string; automatiza_codigo?: number | null; mensagens?: MsgIn[] };
 
 Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return resp(405, { erro: "metodo" });
   if (!TOKEN || !igual(req.headers.get("x-sync-token") ?? "", TOKEN)) return resp(401, { erro: "token" });
 
