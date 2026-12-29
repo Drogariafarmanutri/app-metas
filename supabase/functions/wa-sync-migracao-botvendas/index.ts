@@ -1,7 +1,9 @@
 // Recebe, do robô de migração (R:\migrar_clientes_botvendas.py no SV-MATRIZ), lotes de clientes/conversas/mensagens
 // puxados do BotVendas e grava em wa_contatos / wa_conversas / wa_mensagens (e, quando possível, wa_clientes),
 // a fim de aproveitar o cadastro e o histórico de conversas do BotVendas no BOTFARMANUTRI.
-// Segredo: SYNC_TOKEN (o mesmo das outras sincronizações), enviado no cabeçalho x-sync-token.
+// Segredo: SYNC_TOKEN (o mesmo das outras sincronizações), enviado no cabeçalho x-sync-token — ou, quando a
+// chamada vem de um <form> no navegador (sem header customizado, por causa do CSP do BotVendas), em dois campos
+// de um corpo application/x-www-form-urlencoded: token=<SYNC_TOKEN> e payload=<json do corpo abaixo>.
 //
 // Corpo esperado:
 // {
@@ -47,10 +49,19 @@ type ContatoIn = { telefone: string; nome?: string; automatiza_codigo?: number |
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return resp(405, { erro: "metodo" });
-  if (!TOKEN || !igual(req.headers.get("x-sync-token") ?? "", TOKEN)) return resp(401, { erro: "token" });
 
+  const tipo = req.headers.get("content-type") ?? "";
   let corpo: { numero_id?: string; contatos?: ContatoIn[] };
-  try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
+
+  if (tipo.includes("application/x-www-form-urlencoded")) {
+    // Veio de um <form> (navegador, sem conseguir setar x-sync-token por causa do CSP do BotVendas).
+    const form = new URLSearchParams(await req.text());
+    if (!TOKEN || !igual(form.get("token") ?? "", TOKEN)) return resp(401, { erro: "token" });
+    try { corpo = JSON.parse(form.get("payload") ?? "{}"); } catch { return resp(400, { erro: "json" }); }
+  } else {
+    if (!TOKEN || !igual(req.headers.get("x-sync-token") ?? "", TOKEN)) return resp(401, { erro: "token" });
+    try { corpo = await req.json(); } catch { return resp(400, { erro: "json" }); }
+  }
 
   const numeroId = (corpo.numero_id ?? "").trim();
   const contatos = Array.isArray(corpo.contatos) ? corpo.contatos : [];
