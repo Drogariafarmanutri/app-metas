@@ -64,8 +64,15 @@ class SessaoBotVendas:
         self.email = email
         self.password = password
 
+    CABECALHOS = {
+        "Accept": "text/html,application/json",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/120.0.0.0 Safari/537.36",
+        "Accept-Language": "pt-BR,pt;q=0.9",
+    }
+
     def _get(self, path):
-        req = urllib.request.Request(self.base + path, headers={"Accept": "text/html,application/json"})
+        req = urllib.request.Request(self.base + path, headers=self.CABECALHOS)
         with self.opener.open(req, timeout=30) as r:
             return r.read().decode("utf-8", "replace"), r.status
 
@@ -85,7 +92,8 @@ class SessaoBotVendas:
         corpo = urllib.parse.urlencode(campos).encode("utf-8")
         req = urllib.request.Request(
             acao if acao.startswith("http") else self.base + acao, data=corpo, method="POST",
-            headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "text/html"},
+            headers={**self.CABECALHOS, "Content-Type": "application/x-www-form-urlencoded",
+                     "Referer": self.base + "/login"},
         )
         with self.opener.open(req, timeout=30) as r:
             final_url = r.geturl()
@@ -99,7 +107,7 @@ class SessaoBotVendas:
     def api(self, path, tentativas=4):
         for i in range(1, tentativas + 1):
             try:
-                req = urllib.request.Request(self.base + path, headers={"Accept": "application/json"})
+                req = urllib.request.Request(self.base + path, headers=self.CABECALHOS)
                 with self.opener.open(req, timeout=30) as r:
                     return json.loads(r.read().decode("utf-8", "replace"))
             except urllib.error.HTTPError as e:
