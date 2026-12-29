@@ -121,14 +121,23 @@ class SessaoBotVendas:
         try:
             with self.opener.open(req, timeout=30) as r:
                 final_url = r.geturl()
+                pagina_final = r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
             corpo_erro = e.read().decode("utf-8", "replace")[:1500]
-            log(f"login falhou (HTTP {e.code}); campos enviados: {list(campos.keys())}; início da resposta: {corpo_erro!r}")
+            log(f"login falhou (HTTP {e.code}); form action={acao!r}; campos enviados: {list(campos.keys())}; "
+                f"início da resposta: {corpo_erro!r}")
             raise
         if "/login" in final_url:
+            # procura uma mensagem de erro visível na página (ex.: "credenciais inválidas", erro de validação)
+            texto = re.sub(r'<[^>]+>', ' ', pagina_final)
+            texto = re.sub(r'\s+', ' ', texto).strip()
+            pista = texto[:400]
+            log(f"login voltou pra /login; form action={acao!r}; campo email usado={campo_email or 'email'}; "
+                f"campo senha usado={campo_senha or 'password'}; campos enviados: {list(campos.keys())}; "
+                f"início da página de volta: {pista!r}")
             raise RuntimeError(
-                "login não confirmado (voltou pra /login) — confira email/senha em config_migracao_botvendas.ini; "
-                "se o BotVendas mudou os nomes dos campos do formulário, me avise pra eu ajustar o script"
+                "login não confirmado (voltou pra /login) — veja o log (migrar_clientes_botvendas.log) pros detalhes; "
+                "confira email/senha em config_migracao_botvendas.ini, ou me mande o log pra eu ajustar o script"
             )
         log(f"login ok ({self.email})")
 
