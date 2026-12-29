@@ -9,6 +9,12 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Migração de clientes e conversas do BotVendas** — novo robô (`robos/migracao_botvendas`) que
+  puxa o cadastro e o histórico de mensagens do BotVendas e grava em `wa_contatos`/`wa_conversas`/
+  `wa_mensagens` (função `wa-sync-migracao-botvendas`), casando pelo telefone. Roda aos poucos, com
+  checkpoint, e continua sincronizando até o BotVendas ser desligado de vez. Só migra cadastro e
+  mensagens por enquanto; pedidos e o código do Automatiza (`wa_clientes`) ficam para depois.
+
 - **Corrige "Informar carrinho" com quantidade desatualizada** — o botão 🛒 Informar carrinho montava o
   rascunho da mensagem usando a quantidade original do pedido, e não a quantidade que o atendente acabava
   de editar na tela (ainda não salva). Resultado: o atendente zerava ou mudava a quantidade de um item e,
