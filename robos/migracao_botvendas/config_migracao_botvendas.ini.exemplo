@@ -1,0 +1,17 @@
+; Copie para config_migracao_botvendas.ini (no mesmo lugar) e preencha. NÃO envie o config_migracao_botvendas.ini para o GitHub.
+[botvendas]
+; login do BotVendas usado só por este robô (pode ser o mesmo de sempre, ou um login dedicado)
+email = SEU_LOGIN_BOTVENDAS
+password = SUA_SENHA_BOTVENDAS
+base_url = https://farmanutri.botvendas.com
+
+[supabase]
+url = https://pfhkysaprroqgfbzrgsr.supabase.co
+; o mesmo valor do segredo SYNC_TOKEN cadastrado nas Edge Functions da Supabase
+sync_token = COLE_AQUI
+
+[migracao]
+; número (phone_number_id da Meta) que vai "ser dono" das conversas migradas no BOTFARMANUTRI
+numero_id = COLE_AQUI
+; quantos clientes buscar por rodada (recomeça de onde parou, pelo checkpoint)
+clientes_por_rodada = 300

@@ -9,6 +9,12 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Migração de clientes e conversas do BotVendas** — novo robô (`robos/migracao_botvendas`) que
+  puxa o cadastro e o histórico de mensagens do BotVendas e grava em `wa_contatos`/`wa_conversas`/
+  `wa_mensagens` (função `wa-sync-migracao-botvendas`), casando pelo telefone. Roda aos poucos, com
+  checkpoint, e continua sincronizando até o BotVendas ser desligado de vez. Só migra cadastro e
+  mensagens por enquanto; pedidos e o código do Automatiza (`wa_clientes`) ficam para depois.
+
 - **Gerente pode reabrir conversa finalizada ou cancelada** — nas conversas encerradas (aba Equipe),
   o gerente agora vê o botão "↩️ Reabrir e encaminhar": a conversa volta a ficar ativa, já direto com
   o atendente escolhido (que é avisado), com todo o histórico junto. Antes, depois de finalizada ou
