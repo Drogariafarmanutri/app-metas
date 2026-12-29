@@ -76,31 +76,68 @@ class SessaoBotVendas:
         with self.opener.open(req, timeout=30) as r:
             return r.read().decode("utf-8", "replace"), r.status
 
+    @staticmethod
+    def _atributos_input(tag_html):
+        """Extrai name/value/type de uma tag <input ...>, em qualquer ordem dos atributos."""
+        nome = re.search(r'\bname=["\']([^"\']+)["\']', tag_html)
+        valor = re.search(r'\bvalue=["\']([^"\']*)["\']', tag_html)
+        tipo = re.search(r'\btype=["\']([^"\']*)["\']', tag_html)
+        return (nome.group(1) if nome else None, valor.group(1) if valor else "", (tipo.group(1) if tipo else "text").lower())
+
     def login(self):
         html, _ = self._get("/login")
-        campos = dict(re.findall(r'<input[^>]*name=["\']([^"\']+)["\'][^>]*value=["\']([^"\']*)["\']', html))
-        # alguns campos hidden vêm sem value= explícito antes do name=; tenta achar o token de outro jeito também
-        if "_token" not in campos:
-            m = re.search(r'name=["\']_token["\'][^>]*value=["\']([^"\']+)["\']', html)
-            if m:
-                campos["_token"] = m.group(1)
-        acao = (re.search(r'<form[^>]*method=["\']post["\'][^>]*action=["\']([^"\']+)["\']', html, re.I) or [None, "/login"])[1]
-        acao = acao or "/login"
-        # nomes mais comuns pros campos de login/senha em apps Laravel
-        campos.setdefault("email", self.email)
-        campos.setdefault("password", self.password)
+        # pega só o <form>...</form> que tem um campo de senha (ignora busca/newsletter/outros forms da página)
+        forms = re.findall(r'<form\b[^>]*>.*?</form>', html, re.I | re.S)
+        form_html = next((f for f in forms if re.search(r'type=["\']password["\']', f, re.I)), None)
+        if not form_html:
+            raise RuntimeError("não encontrei o formulário de login (nenhum <form> com campo de senha) na página /login")
+
+        abre = re.search(r'<form\b[^>]*>', form_html, re.I).group(0)
+        m_acao = re.search(r'\baction=["\']([^"\']+)["\']', abre, re.I)
+        acao = m_acao.group(1) if m_acao else "/login"
+
+        campos, campo_email, campo_senha = {}, None, None
+        for tag in re.findall(r'<input\b[^>]*/?>', form_html, re.I):
+            nome, valor, tipo = self._atributos_input(tag)
+            if not nome or tipo in ("submit", "button"):
+                continue
+            campos[nome] = valor
+            if tipo == "password":
+                campo_senha = nome
+            elif tipo == "checkbox":
+                campos.pop(nome, None)  # ex.: "lembrar-me" desmarcado — não envia
+            elif campo_email is None and tipo in ("text", "email") and re.search(r'email|login|usuario|user', nome, re.I):
+                campo_email = nome
+
+        campos[campo_email or "email"] = self.email
+        campos[campo_senha or "password"] = self.password
+
         corpo = urllib.parse.urlencode(campos).encode("utf-8")
         req = urllib.request.Request(
             acao if acao.startswith("http") else self.base + acao, data=corpo, method="POST",
             headers={**self.CABECALHOS, "Content-Type": "application/x-www-form-urlencoded",
                      "Referer": self.base + "/login"},
         )
-        with self.opener.open(req, timeout=30) as r:
-            final_url = r.geturl()
+        try:
+            with self.opener.open(req, timeout=30) as r:
+                final_url = r.geturl()
+                pagina_final = r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            corpo_erro = e.read().decode("utf-8", "replace")[:1500]
+            log(f"login falhou (HTTP {e.code}); form action={acao!r}; campos enviados: {list(campos.keys())}; "
+                f"início da resposta: {corpo_erro!r}")
+            raise
         if "/login" in final_url:
+            # procura uma mensagem de erro visível na página (ex.: "credenciais inválidas", erro de validação)
+            texto = re.sub(r'<[^>]+>', ' ', pagina_final)
+            texto = re.sub(r'\s+', ' ', texto).strip()
+            pista = texto[:400]
+            log(f"login voltou pra /login; form action={acao!r}; campo email usado={campo_email or 'email'}; "
+                f"campo senha usado={campo_senha or 'password'}; campos enviados: {list(campos.keys())}; "
+                f"início da página de volta: {pista!r}")
             raise RuntimeError(
-                "login não confirmado (voltou pra /login) — confira email/senha em config_migracao_botvendas.ini; "
-                "se o BotVendas mudou os nomes dos campos do formulário, me avise pra eu ajustar o script"
+                "login não confirmado (voltou pra /login) — veja o log (migrar_clientes_botvendas.log) pros detalhes; "
+                "confira email/senha em config_migracao_botvendas.ini, ou me mande o log pra eu ajustar o script"
             )
         log(f"login ok ({self.email})")
 
