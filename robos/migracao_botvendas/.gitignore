@@ -1,0 +1,4 @@
+config_migracao_botvendas.ini
+*.log
+checkpoint_migracao.json
+__pycache__/
