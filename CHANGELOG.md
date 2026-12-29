@@ -15,6 +15,11 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
   checkpoint, e continua sincronizando até o BotVendas ser desligado de vez. Só migra cadastro e
   mensagens por enquanto; pedidos e o código do Automatiza (`wa_clientes`) ficam para depois.
 
+- **App de metas · Gestão › Caixa: gráfico de contas a pagar (hoje e próximos 7 dias)** — novo gráfico de colunas
+  com o total a pagar em cada um dos 8 dias (hoje + 7), separando fornecedores (azul) das demais contas (dourado),
+  com o total do período, a quantidade de títulos e o maior dia. Os dados vêm do sincronizador
+  (`financeiro.contas_pagar_dias`, em `gestao.py`), a partir das contas a pagar ativas do Automatiza.
+
 - **Corrige "Informar carrinho" com quantidade desatualizada** — o botão 🛒 Informar carrinho montava o
   rascunho da mensagem usando a quantidade original do pedido, e não a quantidade que o atendente acabava
   de editar na tela (ainda não salva). Resultado: o atendente zerava ou mudava a quantidade de um item e,

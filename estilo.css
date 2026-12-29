@@ -344,3 +344,50 @@ nav.abas a { font-size: 11.5px; }
 .pop-ret-txt { font-size: 14px; line-height: 19px; font-weight: 600; }
 
 .topo-atendimento { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: 9999px; border: 1px solid rgba(255,255,255,.7); color: var(--branco); font-size: 13px; font-weight: 700; text-decoration: none; }
+
+/* --- escala publicada (minha escala, trocas, ciência) --------------------- */
+.esc-cartao { flex-direction: row; align-items: center; gap: 12px; text-decoration: none; color: var(--tinta); }
+.esc-cartao.destaque { box-shadow: inset 0 0 0 2px var(--amarelo); }
+.esc-cartao-ic { width: 40px; height: 40px; border-radius: 12px; background: var(--gelo); color: var(--azul); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.esc-cartao-txt { flex: 1; display: flex; flex-direction: column; min-width: 0; font-size: 14px; font-weight: 600; line-height: 18px; }
+.esc-cartao-txt strong { font-size: 15px; }
+.esc-msg { background: var(--branco); border-left: 4px solid var(--verde); border-radius: 12px; padding: 10px 14px; font-weight: 700; font-size: 14px; }
+.esc-msg.erro { border-left-color: var(--erro); color: var(--erro); }
+.esc-ciente { box-shadow: inset 0 0 0 2px var(--amarelo); }
+.esc-ciente strong { font-size: 16px; }
+.esc-bt-ciente { height: 46px; font-size: 16px; }
+.esc-botoes { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+.esc-lista { display: flex; flex-direction: column; }
+.esc-dia { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--gelo); }
+.esc-lista .esc-dia:first-child { border-top: 0; }
+.esc-dia-data { width: 44px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; line-height: 16px; font-size: 12px; color: var(--cinza); }
+.esc-dia-data b { font-size: 14px; color: var(--tinta); }
+.esc-dia-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 18px; }
+.esc-dia-info .pill { align-self: flex-start; }
+.esc-dia.folga .esc-dia-info strong { color: var(--verde); }
+.esc-dia.folga { background: #F1F8F2; margin: 0 -8px; padding: 9px 8px; border-radius: 10px; border-top-color: transparent; }
+.esc-dia.dom .esc-dia-data b { color: var(--erro); }
+.esc-dia.hoje { background: #FFF9D6; margin: 0 -8px; padding: 9px 8px; border-radius: 10px; }
+.esc-dia.passado { opacity: .5; }
+.esc-voltar { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--azul-escuro); font: inherit; font-size: 14px; font-weight: 700; padding: 0 4px; cursor: pointer; align-self: flex-start; }
+.esc-link-gestao { display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; text-align: center; padding: 0 14px; }
+.esc-semanas { display: flex; overflow-x: auto; scrollbar-width: none; }
+.esc-semanas::-webkit-scrollbar { display: none; }
+.esc-semanas button { flex: 0 0 auto; padding: 0 14px; }
+.pessoa-escala.eu { background: var(--azul); color: var(--branco); }
+.pessoa-escala.eu small { color: #DCEBFA; }
+.pessoa-escala[data-esc-editar] { cursor: pointer; }
+.dia-escala.domingo .dia-escala-topo strong { color: var(--erro); }
+.dia-escala.hoje { background: #FFF9D6; border-radius: 10px; padding: 10px; margin: 0 -6px; }
+.esc-folgas { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.esc-folgas .pessoa-escala { background: #F1F8F2; color: var(--verde); }
+.esc-arquivo { display: flex; }
+.esc-arquivo input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.esc-arquivo span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 9999px; background: var(--azul); color: var(--branco); font-weight: 800; font-size: 15px; cursor: pointer; }
+.esc-arquivo input:focus-visible + span { outline: 3px solid var(--amarelo); }
+.esc-erro { box-shadow: inset 0 0 0 2px var(--erro); }
+.esc-ok { box-shadow: inset 0 0 0 2px var(--verde); }
+.esc-horas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.esc-horas input { min-height: 44px; border: 1px solid var(--borda); border-radius: 10px; padding: 0 4px; font: inherit; font-size: 14px; min-width: 0; }
+.pessoa-escala.esc-pend { background: #FFF5C2; }
+.pessoa-escala.esc-okc { background: #E2F1E4; color: var(--verde); }
