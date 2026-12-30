@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
   // Só as contas da lista abaixo, só o gerente. Não mexe em nenhum outro app inscrito (a desinscrição vale só para o app do token).
   const corpo = await req.json().catch(() => ({}));
   if (corpo?.acao === "inscrever" || corpo?.acao === "desinscrever") {
-    const PERMITIDAS = ["983663573907347"];
+    const PERMITIDAS = ["983663573907347", "725113817169160"];
     const waba = String(corpo.waba ?? "");
     if (!PERMITIDAS.includes(waba)) return json(400, { error: "conta_nao_permitida" });
     if (!WA_TOKEN) return json(500, { error: "sem_token" });
