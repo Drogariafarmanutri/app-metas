@@ -9,6 +9,11 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **wa-diagnostico: libera a WABA 725113817169160 (3216-2700) para inscrever/desinscrever app** —
+  ação emergencial: ao remover o acesso total da Iqnus para iniciar a migração do número
+  3216-2700, ele ficou Offline (nenhum app inscrito recebendo webhook). Essa mudança permite usar
+  o `wa-diagnostico` (ação `inscrever`) para religar o BOTFARMANUTRI nesse número.
+
 - **Migração de clientes e conversas do BotVendas** — novo robô (`robos/migracao_botvendas`) que
   puxa o cadastro e o histórico de mensagens do BotVendas e grava em `wa_contatos`/`wa_conversas`/
   `wa_mensagens` (função `wa-sync-migracao-botvendas`), casando pelo telefone. Roda aos poucos, com
