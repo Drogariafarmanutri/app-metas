@@ -1,0 +1,39 @@
+# Produção do BOTFARMANUTRI — só as Edge Functions.
+# Todo push na branch "main" que mexer em supabase/functions/** publica o código das funções
+# no projeto de PRODUÇÃO (farmanutri-metas). Não aplica migrações nem mexe em segredos — isso
+# continua manual, de propósito, porque envolve mais risco. Antes deste workflow, um merge no
+# main não publicava nada sozinho: alguém precisava repetir manualmente no painel do Supabase.
+name: Deploy produção (Edge Functions)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/**"
+  workflow_dispatch:
+
+concurrency:
+  group: producao-functions-deploy
+  cancel-in-progress: false
+
+env:
+  PROD_REF: pfhkysaprroqgfbzrgsr
+  SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trava de segurança
+        run: |
+          test -n "$SUPABASE_ACCESS_TOKEN" || { echo "Falta o segredo SUPABASE_ACCESS_TOKEN no GitHub"; exit 1; }
+          test "$(git rev-parse --abbrev-ref HEAD)" = "main" || { echo "Isto só pode rodar a partir da branch main"; exit 1; }
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Publicar funções em produção
+        run: supabase functions deploy --project-ref "$PROD_REF" --use-api --yes
