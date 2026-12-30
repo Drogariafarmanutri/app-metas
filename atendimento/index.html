@@ -1148,12 +1148,16 @@ async function conferirPix() {
   try { await chamar({ conversa_id: S.aberta, pedido_id: p.id, acao: "pedido_pix_verificar", dados: {} }); await carregarPedidos(); } catch (e) { console.error(e); return; }
   if ((S.pedidos || []).map((x) => x.status + x.pix_status).join() !== antes) { toast("Pix atualizado."); desenhar(); }
 }
+// Transferências e recados mudam pouco: basta conferir de minuto em minuto (e logo após uma ação do atendente).
 async function atualizar(forcar) {
   if (document.hidden && !forcar) { await carregarLista(); return; } // aba em segundo plano: só confere a lista para tocar o aviso
   const okl = await carregarLista();
-  await carregarTransHoje();
-  await carregarTransferenciasEstoque();
-  await carregarRecados();
+  if (forcar || Date.now() - (S.secundarios || 0) >= 55000) {
+    S.secundarios = Date.now();
+    await carregarTransHoje();
+    await carregarTransferenciasEstoque();
+    await carregarRecados();
+  }
   if (S.gerente && S.aba === "equipe") await carregarEncerradas();
   await carregarMsgs();
   await carregarPedidos();
@@ -1532,9 +1536,9 @@ async function iniciar() {
   desenhar();
   assinarTempoReal();
   clearInterval(timer); clearInterval(presencaTimer);
-  // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 30 s).
+  // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 60 s).
   S.tick = 0;
-  timer = setInterval(() => { conferirPix(); if (Date.now() - (S.pixLista || 0) > 8000) { S.pixLista = Date.now(); carregarPixPagos(); } if (S.rt && ++S.tick % 6) return; atualizar(false); }, 5000);
+  timer = setInterval(() => { conferirPix(); if (Date.now() - (S.pixLista || 0) > (S.rt ? 58000 : 8000)) { S.pixLista = Date.now(); carregarPixPagos(); } if (S.rt && ++S.tick % 12) return; atualizar(false); }, 5000);
   // Avisa que este atendente está com o painel aberto agora (usado no redirecionamento de conversa por demora).
   const bater = () => chamar({ acao: "presenca" }).catch(() => {});
   bater();
@@ -1544,11 +1548,17 @@ async function iniciar() {
 let canal = null, rtTimer = null;
 function assinarTempoReal() {
   if (canal) sb.removeChannel(canal);
-  const pedir = () => { clearTimeout(rtTimer); rtTimer = setTimeout(() => atualizar(false), 250); };
+  clearTimeout(rtTimer); rtTimer = null;
+  // A primeira mudança recarrega na hora; uma rajada de mudanças vira no máximo uma recarga a cada 3 s.
+  let ultima = 0;
+  const pedir = () => {
+    if (rtTimer) return;
+    rtTimer = setTimeout(() => { rtTimer = null; ultima = Date.now(); atualizar(false); }, Math.max(250, ultima + 3000 - Date.now()));
+  };
   canal = sb.channel("atendimento")
     .on("postgres_changes", { event: "*", schema: "public", table: "wa_mensagens" }, pedir)
     .on("postgres_changes", { event: "*", schema: "public", table: "wa_conversas" }, pedir)
-    .on("postgres_changes", { event: "*", schema: "public", table: "wa_pedidos" }, pedir)
+    .on("postgres_changes", { event: "*", schema: "public", table: "wa_pedidos" }, () => { pedir(); S.pixLista = Date.now(); carregarPixPagos(); })
     .subscribe((st) => { S.rt = st === "SUBSCRIBED"; if (S.rt) atualizar(false); });
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.eu) { if (S.aberta) S.naoLidas.delete(S.aberta); atualizarTitulo(); atualizar(true); } });

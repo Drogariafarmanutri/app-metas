@@ -9,6 +9,12 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Menos logs no Supabase** — a monitoria por IA passa a buscar numa única consulta só o que falta
+  avaliar (antes ficava presa nas 60 conversas mais antigas), dando nota a atendimentos dos últimos 7 dias,
+  os mais recentes primeiro, sem o histórico importado do BotVendas. A tela do atendente recarrega no máximo
+  a cada 3 s quando há muitas mudanças; transferências e recados são conferidos a cada minuto, aproximadamente.
+  Mensagem nova e Pix pago continuam avisando na hora.
+
 - **wa-diagnostico: libera a WABA 725113817169160 (3216-2700) para inscrever/desinscrever app** —
   ação emergencial: ao remover o acesso total da Iqnus para iniciar a migração do número
   3216-2700, ele ficou Offline (nenhum app inscrito recebendo webhook). Essa mudança permite usar
