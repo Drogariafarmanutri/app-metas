@@ -4,6 +4,7 @@
 // Segredo necessário (o mesmo do assistente de IA do atendente): ANTHROPIC_API_KEY. Opcional: IA_MODELO.
 const MODELO_PADRAO = "claude-haiku-5-5"; // nota de qualidade não precisa do modelo mais caro
 const JANELA_PARADA_MS = 30 * 60 * 1000; // considera "terminada" se não tem vendedor mandando mensagem há 30 min
+const JANELA_DIAS_MS = 7 * 24 * 60 * 60 * 1000; // só dá nota a atendimentos da última semana
 
 export async function avaliarAtendimentoIA(db: any, chave: string, modelo: string = MODELO_PADRAO, chamar: typeof fetch = fetch, agora = Date.now()): Promise<{ avaliadas: number; puladas: number; motivo?: string }> {
   const { data: cfg } = await db.from("wa_config").select("chave,valor").in("chave", ["monitoria_ia_ativa", "monitoria_ia_criterios"]);
@@ -13,28 +14,25 @@ export async function avaliarAtendimentoIA(db: any, chave: string, modelo: strin
   const criterios = c.monitoria_ia_criterios || "Educação, clareza e rapidez no atendimento.";
   const limite = new Date(agora - JANELA_PARADA_MS).toISOString();
 
-  // Candidatas: conversas com pelo menos uma mensagem de vendedor, sem avaliação ainda, e sem mensagem recente
-  // (encerrada por tempo) — evita avaliar uma conversa que ainda está em andamento.
-  const { data: convs } = await db.from("wa_conversas")
-    .select("id,vendedor_id,ultima_msg_em")
-    .in("status", ["fechada", "fila", "atendendo"])
-    .lt("ultima_msg_em", limite)
-    .order("ultima_msg_em", { ascending: true })
-    .limit(60);
+  // Candidatas: o banco já devolve só as que têm atendente, estão paradas, ainda sem nota e dos últimos 7 dias.
+  const { data: convs, error: erroPendentes } = await db.rpc("wa_monitoria_pendentes", {
+    p_parada: limite, p_desde: new Date(agora - JANELA_DIAS_MS).toISOString(), p_limite: 15, // não gasta a cota toda numa execução só
+  });
+  if (erroPendentes) { console.error("monitoria_ia pendentes", String(erroPendentes.message ?? erroPendentes)); return { avaliadas: 0, puladas: 0, motivo: "erro_consulta" }; }
   let avaliadas = 0, puladas = 0;
   for (const conv of (convs ?? [])) {
-    const { data: jaTem } = await db.from("wa_avaliacoes_ia").select("id").eq("conversa_id", conv.id).maybeSingle();
-    if (jaTem) continue;
-    const { data: msgs } = await db.from("wa_mensagens").select("direcao,origem,tipo,texto,vendedor_id,criado_em").eq("conversa_id", conv.id).order("criado_em", { ascending: true }).limit(80);
-    const temVendedor = (msgs ?? []).some((m: any) => m.origem === "vendedor");
+    // As 80 mais recentes, em ordem de conversa, sem o histórico importado do BotVendas.
+    const { data: recentes } = await db.from("wa_mensagens").select("wa_id,direcao,origem,tipo,texto,vendedor_id,criado_em").eq("conversa_id", conv.id).order("criado_em", { ascending: false }).limit(80);
+    const msgs = (recentes ?? []).filter((m: any) => !String(m.wa_id ?? "").startsWith("bv:")).reverse();
+    const temVendedor = msgs.some((m: any) => m.origem === "vendedor");
     if (!temVendedor) continue; // só avalia atendimento humano, não o robô sozinho
-    const transcricao = (msgs ?? []).map((m: any) => {
+    const transcricao = msgs.map((m: any) => {
       const quem = m.direcao === "entrada" ? "Cliente" : m.origem === "vendedor" ? "Atendente" : "Robô";
       const t = (m.texto ?? "").trim() || (m.tipo !== "text" ? `[${m.tipo}]` : "");
       return t ? `${quem}: ${t.slice(0, 500)}` : "";
     }).filter(Boolean).join("\n").slice(0, 6000);
     if (!transcricao) continue;
-    const vendedorId = (msgs ?? []).find((m: any) => m.origem === "vendedor")?.vendedor_id ?? conv.vendedor_id ?? null;
+    const vendedorId = msgs.find((m: any) => m.origem === "vendedor")?.vendedor_id ?? conv.vendedor_id ?? null;
 
     const sistema = `Você avalia a qualidade do atendimento humano (farmacêutico/vendedor) numa conversa de WhatsApp de uma farmácia de Montes Claros/MG.
 Critérios definidos pelo gerente: ${criterios}
@@ -63,7 +61,6 @@ Responda SOMENTE com um JSON válido, sem nada antes ou depois: {"nota": <inteir
     const { error } = await db.from("wa_avaliacoes_ia").insert({ conversa_id: conv.id, vendedor_id: vendedorId, nota, comentario });
     if (error) { console.error("monitoria_ia insert", String(error)); puladas++; continue; }
     avaliadas++;
-    if (avaliadas >= 15) break; // não gasta a cota toda numa execução só
   }
   return { avaliadas, puladas };
 }
