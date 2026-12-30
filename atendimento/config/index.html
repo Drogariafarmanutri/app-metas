@@ -253,6 +253,35 @@ function desenhar() {
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
     <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
+// Só para rótulo amigável na tela; o agrupamento real usa o phone_number_id de cada conversa/mensagem.
+const MAPA_NUMEROS = { "644765092054426": "+55 38 3212-4433", "665029300027668": "+55 38 3223-1139", "545175952018961": "+55 38 3216-2700" };
+async function carregarEstatNumeros() {
+  const dias = S.numDias || 7, agora = new Date();
+  const desde = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (dias - 1)).toISOString();
+  S.numEstat = null; S.numEstatErro = ""; desenhar();
+  try {
+    const [cv, mg] = await Promise.all([
+      sb.from("wa_conversas").select("numero_id").gte("criado_em", desde),
+      sb.from("wa_mensagens").select("wa_conversas!inner(numero_id)").eq("direcao", "entrada").eq("origem", "cliente").gte("criado_em", desde),
+    ]);
+    if (cv.error) throw cv.error;
+    if (mg.error) throw mg.error;
+    const porConversa = {}, porMsg = {};
+    for (const r of cv.data || []) porConversa[r.numero_id] = (porConversa[r.numero_id] || 0) + 1;
+    for (const r of mg.data || []) { const id = r.wa_conversas?.numero_id; if (id) porMsg[id] = (porMsg[id] || 0) + 1; }
+    const ids = new Set([...Object.keys(porConversa), ...Object.keys(porMsg)]);
+    S.numEstat = [...ids].map((id) => ({ id, rotulo: MAPA_NUMEROS[id] || id, conversas: porConversa[id] || 0, mensagens: porMsg[id] || 0 })).sort((a, b) => b.mensagens - a.mensagens);
+  } catch (e) { S.numEstatErro = "Não consegui carregar: " + e.message; }
+  const el = document.getElementById("num-estat"); if (el) el.innerHTML = htmlEstatNumeros(); else desenhar();
+}
+function htmlEstatNumeros() {
+  if (S.numEstatErro) return `<p class="erro">${esc(S.numEstatErro)}</p>`;
+  if (!S.numEstat) return `<p class="dica">Carregando…</p>`;
+  if (!S.numEstat.length) return `<p class="dica">Nenhuma conversa no período.</p>`;
+  return `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--cinza)"><th>Número</th><th style="text-align:right">Conversas</th><th style="text-align:right">Mensagens de clientes</th></tr></thead><tbody>
+    ${S.numEstat.map((x) => `<tr style="border-top:1px solid var(--borda)"><td>${esc(x.rotulo)}</td><td style="text-align:right">${x.conversas.toLocaleString("pt-BR")}</td><td style="text-align:right">${x.mensagens.toLocaleString("pt-BR")}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
 function htmlMeta() {
   return `<div class="cartao"><h2>Conexão com a Meta (só leitura)</h2>
     <p class="dica">Mostra quais contas e números do WhatsApp o token do robô enxerga e quais apps recebem as mensagens de cada conta. Não envia nem altera nada. O token não aparece.</p>
@@ -260,6 +289,10 @@ function htmlMeta() {
     <div class="linha" style="margin-top:10px"><button class="sec" type="button" data-meta-acao="inscrever">Inscrever o app na conta do 3212-4433</button> <button class="sec" type="button" data-meta-acao="desinscrever">Desinscrever o app</button></div>
     <p class="dica">Inscrever faz as mensagens do 3212-4433 também chegarem ao BOTFARMANUTRI. Com o número em modo espelho, o robô só conta (não responde). Desinscrever desfaz, sem tocar no BotVendas.</p>
     <pre id="r-meta" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>
+    <div class="cartao"><h2>Atendimentos por número</h2>
+    <p class="dica">Quantas conversas e mensagens de clientes cada número do WhatsApp recebeu no período.</p>
+    <div class="linha">${[[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]].map(([d, n]) => `<button type="button" class="${(S.numDias || 7) === d ? "primario" : "sec"}" data-numdias="${d}">${n}</button>`).join("")}</div>
+    <div id="num-estat">${htmlEstatNumeros()}</div></div>
     <div class="cartao"><h2>Catálogo do WhatsApp</h2>
     <p class="dica">Mostra ao cliente o botão "📒 Ver catálogo" no menu, com os produtos sem receita (perfumaria, suplementos, higiene) que tiverem foto própria cadastrada e preço. Medicamento nunca entra, por causa da restrição da Meta. A busca por nome do produto continua funcionando do jeito de sempre — o catálogo é só mais uma opção.</p>
     <label>ID do catálogo (Commerce Manager)<input type="text" id="i-catalogo" value="${esc(S.catalogoId)}" placeholder="ex.: 1234567890123456"></label>
@@ -727,9 +760,10 @@ document.addEventListener("click", async (ev) => {
   try {
     if (b.dataset.ir === "voltar") return (location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
-    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); return; }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); if (S.aba === "met") carregarEstatNumeros(); return; }
     if (b.dataset.atualizarAgora) { carregarAgora(); return carregarListaPainel(); }
     if (b.dataset.pdias) { S.pdias = Number(b.dataset.pdias); desenhar(); return carregarPainel(); }
+    if (b.dataset.numdias) { S.numDias = Number(b.dataset.numdias); desenhar(); return carregarEstatNumeros(); }
     if (b.dataset.salvar) {
       const chave = b.dataset.salvar, texto = document.querySelector(`[data-txt="${CSS.escape(chave)}"]`).value.trim();
       if (!texto) return toast("Escreva o texto ou use “Voltar ao padrão”.");
