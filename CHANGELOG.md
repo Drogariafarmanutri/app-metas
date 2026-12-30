@@ -9,6 +9,11 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Configurações › Conexão Meta: estatística de atendimentos por número** — novo cartão mostrando,
+  por período (hoje/7/30 dias), quantas conversas e mensagens de clientes cada número do WhatsApp
+  recebeu (agrupado pelo `phone_number_id` em `wa_conversas`/`wa_mensagens`). Útil agora que a
+  Farmanutri tem mais de um número ativo no BOTFARMANUTRI (3223-1139, 3216-2700 e 3212-4433).
+
 - **Menos logs no Supabase** — a monitoria por IA passa a buscar numa única consulta só o que falta
   avaliar (antes ficava presa nas 60 conversas mais antigas), dando nota a atendimentos dos últimos 7 dias,
   os mais recentes primeiro, sem o histórico importado do BotVendas. A tela do atendente recarrega no máximo
