@@ -31,3 +31,8 @@ verify_jwt = false
 
 [functions.sicoob-diagnostico]
 verify_jwt = false
+
+# Migração de clientes/conversas do BotVendas: a proteção é o segredo SYNC_TOKEN (cabeçalho x-sync-token, ou
+# token+payload no corpo quando vem de um <form> no navegador), não o JWT do Supabase.
+[functions.wa-sync-migracao-botvendas]
+verify_jwt = false
