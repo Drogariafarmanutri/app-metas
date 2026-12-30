@@ -9,6 +9,14 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **wa-diagnostico: ações `migrar` e `custos` + libera WABA 1146803436929516/1401945934741205** —
+  leva pro repositório as mudanças feitas direto em produção durante a migração emergencial do
+  número 3216-2700 (que ficou Offline ao remover o acesso da Iqnus): a ação `migrar` completa o
+  registro de um número no nosso Cloud API via `/register` com o PIN que o gerente digita (nunca
+  passa por aqui); as duas WABAs foram liberadas para inscrever/desinscrever app. Também adiciona
+  uma ação `custos`, só de leitura, que traz a resposta crua da Meta sobre o custo das conversas no
+  mês — ainda não validada/resumida para virar número no painel.
+
 - **Configurações › Conexão Meta: estatística de atendimentos por número** — novo cartão mostrando,
   por período (hoje/7/30 dias), quantas conversas e mensagens de clientes cada número do WhatsApp
   recebeu (agrupado pelo `phone_number_id` em `wa_conversas`/`wa_mensagens`). Útil agora que a

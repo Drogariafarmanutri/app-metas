@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
   // Só as contas da lista abaixo, só o gerente. Não mexe em nenhum outro app inscrito (a desinscrição vale só para o app do token).
   const corpo = await req.json().catch(() => ({}));
   if (corpo?.acao === "inscrever" || corpo?.acao === "desinscrever") {
-    const PERMITIDAS = ["983663573907347", "725113817169160"];
+    const PERMITIDAS = ["983663573907347", "725113817169160", "1401945934741205", "1146803436929516"];
     const waba = String(corpo.waba ?? "");
     if (!PERMITIDAS.includes(waba)) return json(400, { error: "conta_nao_permitida" });
     if (!WA_TOKEN) return json(500, { error: "sem_token" });
@@ -51,6 +51,42 @@ Deno.serve(async (req: Request) => {
     const apps = await graph(`/${waba}/subscribed_apps`);
     return json(200, { acao: corpo.acao, ok: r.ok && j?.success === true, resposta: r.ok ? j : { erro: j?.error?.message ?? `http_${r.status}` },
       apps_inscritos: (apps?.data ?? []).map((a: any) => ({ id: a?.whatsapp_business_api_data?.id ?? null, nome: a?.whatsapp_business_api_data?.name ?? null })) });
+  }
+
+  // Migração oficial de um número já registrado em outra conta/app para o nosso Cloud API (POST /{phone_number_id}/register),
+  // usando o PIN de verificação em duas etapas que o próprio gerente digita (nunca passa por aqui gravado em lugar nenhum).
+  if (corpo?.acao === "migrar") {
+    const PERMITIDAS = ["1146803436929516"];
+    const waba = String(corpo.waba ?? "");
+    if (!PERMITIDAS.includes(waba)) return json(400, { error: "conta_nao_permitida" });
+    const pid = String(corpo.phone_number_id ?? "");
+    const pin = String(corpo.pin ?? "");
+    if (!pid || !pin) return json(400, { error: "faltando_dados" });
+    if (!WA_TOKEN) return json(500, { error: "sem_token" });
+    const rr = await fetch(`${G}/${pid}/register`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+    });
+    const jj = await rr.json().catch(() => ({}));
+    return json(200, { acao: "migrar", ok: rr.ok && jj?.success === true, resposta: rr.ok ? jj : { erro: jj?.error?.message ?? `http_${rr.status}` } });
+  }
+
+  // Custo acumulado no mês (cobrança da Meta por conversa), só de leitura. Resposta CRUA da Meta por enquanto —
+  // ainda não resumida/validada para virar número no painel (ver changelog).
+  if (corpo?.acao === "custos") {
+    if (!WA_TOKEN) return json(500, { error: "sem_token" });
+    const wabas = Array.isArray(corpo.wabas) && corpo.wabas.length ? corpo.wabas.map(String) : CONTAS_CONHECIDAS;
+    const agora = new Date();
+    const inicioMesBRT = Math.floor(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1, 3, 0, 0) / 1000); // 00:00 em America/Sao_Paulo (UTC-3)
+    const fim = Math.floor(Date.now() / 1000);
+    const resultados = [];
+    for (const waba of wabas) {
+      const campo = `conversation_analytics.start(${inicioMesBRT}).end(${fim}).granularity(MONTHLY).dimensions(["PHONE","CONVERSATION_CATEGORY"]).metric_types(["COST","CONVERSATION"])`;
+      const r = await graph(`/${waba}?fields=${encodeURIComponent(campo)}`);
+      resultados.push({ waba, dados: r });
+    }
+    return json(200, { desde: new Date(inicioMesBRT * 1000).toISOString(), ate: new Date(fim * 1000).toISOString(), resultados });
   }
 
   if (!WA_TOKEN) return json(200, { token: { definido: false }, aviso: "Este ambiente não tem o segredo WA_TOKEN." });
