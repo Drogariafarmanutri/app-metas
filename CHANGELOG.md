@@ -14,8 +14,10 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
   número 3216-2700 (que ficou Offline ao remover o acesso da Iqnus): a ação `migrar` completa o
   registro de um número no nosso Cloud API via `/register` com o PIN que o gerente digita (nunca
   passa por aqui); as duas WABAs foram liberadas para inscrever/desinscrever app. Também adiciona
-  uma ação `custos`, só de leitura, que traz a resposta crua da Meta sobre o custo das conversas no
-  mês — ainda não validada/resumida para virar número no painel.
+  uma ação `custos`, só de leitura, que soma o custo cobrado pela Meta no mês (campo
+  `pricing_analytics` da Graph API — a Meta substituiu a cobrança por conversa pela cobrança por
+  mensagem; o campo antigo `conversation_analytics` não existe mais), com um cartão novo em
+  Configurações › Conexão Meta mostrando o total em dólar e o detalhe por conta/tipo de mensagem.
 
 - **Configurações › Conexão Meta: estatística de atendimentos por número** — novo cartão mostrando,
   por período (hoje/7/30 dias), quantas conversas e mensagens de clientes cada número do WhatsApp

@@ -255,6 +255,8 @@ function desenhar() {
 }
 // Só para rótulo amigável na tela; o agrupamento real usa o phone_number_id de cada conversa/mensagem.
 const MAPA_NUMEROS = { "644765092054426": "+55 38 3212-4433", "665029300027668": "+55 38 3223-1139", "545175952018961": "+55 38 3216-2700" };
+// Só para rótulo amigável na tela; o id de cada conta (WABA) é o que a Meta cobra separadamente.
+const MAPA_NUMEROS_CONTA = { "1146803436929516": "Conta principal (BOTFARMANUTRI)", "983663573907347": "Conta BotVendas/Iqnus" };
 async function carregarEstatNumeros() {
   const dias = S.numDias || 7, agora = new Date();
   const desde = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - (dias - 1)).toISOString();
@@ -293,6 +295,10 @@ function htmlMeta() {
     <p class="dica">Quantas conversas e mensagens de clientes cada número do WhatsApp recebeu no período.</p>
     <div class="linha">${[[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]].map(([d, n]) => `<button type="button" class="${(S.numDias || 7) === d ? "primario" : "sec"}" data-numdias="${d}">${n}</button>`).join("")}</div>
     <div id="num-estat">${htmlEstatNumeros()}</div></div>
+    <div class="cartao"><h2>Custo acumulado no mês</h2>
+    <p class="dica">Cobrança da Meta por mensagem, somada desde o dia 1º deste mês (horário de Brasília) até agora, em todas as contas do WhatsApp.</p>
+    <div class="linha"><button class="primario" type="button" id="b-custos">Consultar custo do mês</button></div>
+    <div id="r-custos"></div></div>
     <div class="cartao"><h2>Catálogo do WhatsApp</h2>
     <p class="dica">Mostra ao cliente o botão "📒 Ver catálogo" no menu, com os produtos sem receita (perfumaria, suplementos, higiene) que tiverem foto própria cadastrada e preço. Medicamento nunca entra, por causa da restrição da Meta. A busca por nome do produto continua funcionando do jeito de sempre — o catálogo é só mais uma opção.</p>
     <label>ID do catálogo (Commerce Manager)<input type="text" id="i-catalogo" value="${esc(S.catalogoId)}" placeholder="ex.: 1234567890123456"></label>
@@ -1078,6 +1084,26 @@ document.addEventListener("click", async (ev) => {
     const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-diagnostico`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: ba ? JSON.stringify({ acao: ba.dataset.metaAcao, waba: "983663573907347" }) : "{}" });
     saida.textContent = r.ok ? JSON.stringify(await r.json(), null, 2) : `Não consegui consultar (código ${r.status}).`;
   } catch (e) { saida.textContent = "Não consegui consultar. Tente de novo."; }
+  b.disabled = false;
+});
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("#b-custos"); if (!b) return;
+  const saida = document.getElementById("r-custos"); b.disabled = true; saida.innerHTML = `<p class="dica">Consultando…</p>`;
+  try {
+    const { data } = await sb.auth.getSession();
+    const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-diagnostico`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: JSON.stringify({ acao: "custos" }) });
+    if (!r.ok) { saida.innerHTML = `<p class="erro">Não consegui consultar (código ${r.status}).</p>`; b.disabled = false; return; }
+    const j = await r.json();
+    const fmt = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "USD" });
+    const linhasConta = (j.resultados || []).filter((x) => x.custo || (x.por_tipo && x.por_tipo.length)).map((x) => {
+      const rotulo = MAPA_NUMEROS_CONTA[x.waba] || x.waba;
+      const tipos = (x.por_tipo || []).map((t) => `${esc(t.tipo)}: ${t.volume.toLocaleString("pt-BR")} msgs, ${fmt(t.custo)}`).join(" · ");
+      return `<tr style="border-top:1px solid var(--borda)"><td>${esc(rotulo)}</td><td style="text-align:right">${fmt(x.custo)}</td><td style="font-size:12px;color:var(--cinza)">${tipos || "—"}</td></tr>`;
+    }).join("");
+    saida.innerHTML = `<p style="font-size:22px;font-weight:600;margin:4px 0">${fmt(j.custo_total || 0)}</p>
+      <p class="dica">Custo acumulado é em dólar (USD), como a Meta cobra. Desde ${new Date(j.desde).toLocaleDateString("pt-BR")}.</p>
+      ${linhasConta ? `<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--cinza)"><th>Conta</th><th style="text-align:right">Custo</th><th>Detalhe</th></tr></thead><tbody>${linhasConta}</tbody></table></div>` : `<p class="dica">Nenhum custo registrado no período.</p>`}`;
+  } catch (e) { saida.innerHTML = `<p class="erro">Não consegui consultar. Tente de novo.</p>`; }
   b.disabled = false;
 });
 document.addEventListener("click", async (ev) => {
