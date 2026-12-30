@@ -221,7 +221,7 @@ let LOTES = [], fLote = "";
 let SAN = {}, SEM_SAN = false;   // duplicidades marcadas como sanadas pelo gestor (só o painel web usa)
 let CANC = {}, DEV = [], ENDC = {}, SEM_CANC = false, SEM_DEV = false, SEM_END = false;
 let VMAN = {}, VEND_ATIVOS = [], SEM_VMAN = false;   // vendedor identificado manualmente pelo gestor (vendas no usuário genérico)   // cancelamentos, devoluções, endereços corrigidos
-let aba = "atend", fC = {mes: "", desc: "", loja: "", vend: ""}, fE = {ver: "pend", loja: "", q: ""};
+let aba = "atend", fC = {mes: "", desc: "", loja: "", vend: ""}, fE = {ver: "pend", loja: "", q: "", mes: "", vend: ""};
 let D = [], sess = null, kpi = "pend", sortK = "dias_em_aberto", sortD = -1, mostrar = LIMITE, infoLote = null;
 
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -240,7 +240,23 @@ const ehPendente = c => c.status !== CANC_ST && ((PEND.has(c.status) && c.situac
 const lojaDe = c => c.loja || (c.filial != null ? "Filial " + c.filial : "");
 const mesAtual = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`; };
 const nomeMes = m => { if (!m) return ""; const [a, b] = String(m).split("-"); return ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"][+b - 1] + "/" + a; };
-const ehEndereco = c => /endereco/.test(so(`${c.obs_ia || ""} ${c.divergencia || ""}`));
+// endereço: só entra o que se resolve no cadastro do cliente (receita sem endereço não entra)
+const limpaEnd = s => String(s || "").replace(/^\s*Endere[cç]o:\s*/i, "").replace(/[\s,]+$/, "").trim();
+function endInfo(c) {
+  const t = `${c.obs_ia || ""} || ${c.divergencia || ""}`;
+  const rc = (t.match(/lido na receita: '(.*?)'\)/i) || [])[1];
+  let m;
+  if ((m = t.match(/sem endere[cç]o do paciente \(impresso: '(.*?)'\)/i)))
+    return {tipo: "Cupom sem endereço", ordem: 1, cupom: limpaEnd(m[1]) || "em branco", receita: limpaEnd(rc === "vazio" ? "" : rc)};
+  if ((m = t.match(/Endere[cç]o do cupom \('(.*?)'\) diferente do endere[cç]o da receita \('(.*?)'\)/i)))
+    return {tipo: "Diferente da receita", ordem: 2, cupom: limpaEnd(m[1]), receita: limpaEnd(m[2])};
+  if ((m = t.match(/cupom vinculado [eé] o da farm[aá]cia \('(.*?)'\)/i)))
+    return {tipo: "Endereço da farmácia", ordem: 1, cupom: limpaEnd(m[1]), receita: limpaEnd(rc)};
+  // auditorias antigas, em texto livre: mantém o texto para não perder pendência
+  const outros = t.split(/\s*\|+\s*/).filter(p => /endereco/.test(so(p)) && !/^\s*(\[R1\]|End\.Cupom Vinculado|Endereco:|Releitura)/i.test(p));
+  return outros.length ? {tipo: "Ver observação", ordem: 3, cupom: "", receita: "", texto: outros.join(" | ")} : null;
+}
+const ehEndereco = c => !!endInfo(c);
 
 // ------------------------------------------------------------------ acesso ao banco
 async function api(caminho, {metodo = "GET", corpo} = {}) {
@@ -670,44 +686,72 @@ function renderEnd() {
   const V = $("vEnd");
   if (SEM_END && !DEMO) { V.innerHTML = `<div class="card sub">Para usar a lista de endereços, aplique antes o arquivo popular_patch_cancelamento_enderecos.sql no Supabase.</div>`; return; }
   const todos = D.filter(ehEndereco);
+  const mesDe = c => String(c.data || "").slice(0, 7), vendDe = c => c.vendedor || "(sem vendedor)";
+  const nomeCurto = m => m.slice(5, 7) + "/" + m.slice(0, 4);
   const q = so(fE.q.trim()), qd = q.replace(/\D/g, "");
-  const base = todos.filter(c => (!fE.loja || lojaDe(c) === fE.loja) && (!q || so(c.cliente).includes(q) || String(c.coo ?? "").includes(q) || (qd.length >= 3 && String(c.cpf ?? "").includes(qd))));
+  const daLoja = todos.filter(c => !fE.loja || lojaDe(c) === fE.loja);
+  const doMes = daLoja.filter(c => !fE.mes || mesDe(c) === fE.mes);
+  const base = doMes.filter(c => (!fE.vend || vendDe(c) === fE.vend) && (!q || so(c.cliente).includes(q) || String(c.coo ?? "").includes(q) || (qd.length >= 3 && String(c.cpf ?? "").includes(qd))));
   const pend = base.filter(c => !c.end_corr), corr = base.filter(c => c.end_corr);
-  const R = (fE.ver === "corr" ? corr : pend).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  const R = (fE.ver === "corr" ? corr : pend).sort((a, b) => endInfo(a).ordem - endInfo(b).ordem || String(b.data).localeCompare(String(a.data)));
   const lojas = [...new Set(todos.map(lojaDe))].sort();
-  const texto = c => [c.obs_ia, c.divergencia].filter(t => t && /endereco/.test(so(t))).join(" | ") || c.obs_ia || "";
+  const meses = [...new Set(todos.map(mesDe))].filter(Boolean).sort().reverse();
+
+  // ranking: conta tudo o que foi apontado (corrigido ou não), como histórico
+  const por = {};
+  doMes.forEach(c => { const o = por[vendDe(c)] = por[vendDe(c)] || {t: 0, p: 0}; o.t++; if (!c.end_corr) o.p++; });
+  const rank = Object.entries(por).sort((a, b) => b[1].t - a[1].t || b[1].p - a[1].p);
+  const maior = rank.length ? rank[0][1].t : 1;
+  // evolução: erros por vendedor nos últimos 6 meses (mês da venda)
+  const cols = [...new Set(daLoja.map(mesDe))].filter(Boolean).sort().slice(-6);
+  const evo = {};
+  daLoja.filter(c => cols.includes(mesDe(c))).forEach(c => { const o = evo[vendDe(c)] = evo[vendDe(c)] || {}; o[mesDe(c)] = (o[mesDe(c)] || 0) + 1; });
+  const soma = o => cols.reduce((s, m) => s + (o[m] || 0), 0);
+
+  const obs = c => { const i = endInfo(c); return i.texto || i.tipo; };
+  const receitaTxt = c => endInfo(c).receita || (endInfo(c).texto ? "" : "não informado");
   V.innerHTML = `
-    <div class="sub" style="margin:6px 0">Atendimentos em que a auditoria apontou problema de endereço (receita × cupom fiscal). Corrija o endereço no cadastro do cliente no Automatiza, conforme a receita.</div>
+    <div class="sub" style="margin:6px 0">Problemas de endereço no cadastro do cliente (receita × cupom fiscal). Confirme o endereço com o cliente, corrija no Automatiza e marque como corrigido: sai dos pendentes e continua no histórico e no ranking.</div>
     <div class="kpis">
       <button type="button" class="k${fE.ver === "pend" ? " on" : ""}" data-ver="pend" style="border-left-color:var(--bad);--sel:var(--bad)"><b>${pend.length}</b><span>Pendentes</span></button>
-      <button type="button" class="k${fE.ver === "corr" ? " on" : ""}" data-ver="corr" style="border-left-color:var(--ok);--sel:var(--ok)"><b>${corr.length}</b><span>Corrigidos</span></button>
+      <button type="button" class="k${fE.ver === "corr" ? " on" : ""}" data-ver="corr" style="border-left-color:var(--ok);--sel:var(--ok)"><b>${corr.length}</b><span>Corrigidos (histórico)</span></button>
     </div>
     <div class="bar">
+      <label class="campo">Mês da venda<select id="eMes">${opts(meses.map(m => [m, nomeCurto(m)]), fE.mes, "Todos")}</select></label>
       <label class="campo">Loja<select id="eLoja">${opts(lojas.map(l => [l, l]), fE.loja, "Todas")}</select></label>
       <label class="campo" style="flex:1;min-width:220px">Buscar cliente / CPF / cupom<input id="eQ" type="search" value="${esc(fE.q)}"></label>
       <div style="display:flex;gap:8px;align-self:flex-end"><button id="enExp">⬇ Exportar Excel</button><button id="enImp">🖨 Imprimir lista</button></div>
     </div>
-    <div class="tw"><table><thead><tr><th>Data</th><th>Cupom</th><th>Cliente / CPF</th><th>Loja</th><th>Vendedor</th><th>Apontado pela auditoria</th><th></th></tr></thead><tbody>
+    <div class="card"><h2>Erros de endereço por vendedor <span class="sub">${fE.vend ? `Filtrando: <b>${esc(fE.vend)}</b> <button id="eLimpa">✕ limpar</button>` : "Clique no nome para filtrar."}</span></h2>
+      ${rank.map(([v, o], i) => `<div class="row"><span class="n" data-ev="${esc(v)}" title="${esc(v)}">${i + 1}º ${esc(v)}</span><div class="stk"><i style="width:${o.p / maior * 100}%;background:var(--bad)"></i><i style="width:${(o.t - o.p) / maior * 100}%;background:var(--ok)"></i></div><span class="t">${o.p} pend. de ${o.t}</span></div>`).join("") || '<span class="sub">Sem dados</span>'}</div>
+    <div class="card"><h2>Evolução por mês <span class="sub">(total de erros, corrigidos ou não)</span></h2>
+      <div class="tw"><table><thead><tr><th>Vendedor</th>${cols.map(m => `<th>${nomeCurto(m)}</th>`).join("")}<th>Total</th></tr></thead><tbody>
+      ${Object.entries(evo).sort((a, b) => soma(b[1]) - soma(a[1])).map(([v, o]) => `<tr><td>${esc(v)}</td>${cols.map(m => `<td>${o[m] || 0}</td>`).join("")}<td><b>${soma(o)}</b></td></tr>`).join("")}
+      </tbody></table></div></div>
+    <div class="tw"><table><thead><tr><th>Data</th><th>Cupom</th><th>Cliente / CPF</th><th>Vendedor</th><th>Problema</th><th>Endereço na receita</th><th>Endereço no cupom</th><th></th></tr></thead><tbody>
     ${R.map(c => `<tr data-c="${esc(c.chave)}"><td class="nw">${fd(c.data)}</td><td class="nw">${esc(c.coo)}</td><td>${esc(c.cliente)}<br><span class="sub sel">${esc(c.cpf || "")}</span></td>
-      <td>${esc(lojaDe(c))}</td><td>${esc(c.vendedor || "")}</td><td>${esc(texto(c))}</td>
+      <td>${esc(c.vendedor || "")}<br><span class="sub">${esc(lojaDe(c))}</span></td><td>${esc(obs(c))}</td><td>${esc(receitaTxt(c))}</td><td>${esc(endInfo(c).cupom)}</td>
       <td class="nw">${c.end_corr ? `<span class="sub">✔ ${esc(c.end_corr.corrigido_por || "")} · ${fd(String(c.end_corr.em || "").slice(0, 10))}</span><br><button data-des="${esc(c.chave)}">Desfazer</button>`
         : `<button class="ok" data-cor="${esc(c.chave)}">✔ Corrigido</button>`}</td></tr>`).join("")
-      || `<tr><td colspan="7" class="vazio">${fE.ver === "corr" ? "Nenhum endereço marcado como corrigido." : "Nenhuma divergência de endereço pendente. 👏"}</td></tr>`}
-    </tbody></table></div>
-    <div class="sub" style="margin-top:8px">Por enquanto entram os atendimentos em que o texto da auditoria fala de endereço. Na próxima etapa, as auditorias novas trarão o endereço da receita e o do cupom lado a lado.</div>`;
+      || `<tr><td colspan="8" class="vazio">${fE.ver === "corr" ? "Nenhum endereço marcado como corrigido." : "Nenhuma divergência de endereço pendente. 👏"}</td></tr>`}
+    </tbody></table></div>`;
+  $("eMes").onchange = () => { fE.mes = $("eMes").value; renderEnd(); };
+  V.querySelectorAll("[data-ev]").forEach(e => e.onclick = () => { fE.vend = fE.vend === e.dataset.ev ? "" : e.dataset.ev; renderEnd(); });
+  if ($("eLimpa")) $("eLimpa").onclick = () => { fE.vend = ""; renderEnd(); };
   V.querySelectorAll(".k[data-ver]").forEach(b => b.onclick = () => { fE.ver = b.dataset.ver; renderEnd(); });
   $("eLoja").onchange = () => { fE.loja = $("eLoja").value; renderEnd(); };
   $("eQ").oninput = () => { fE.q = $("eQ").value; clearTimeout(renderEnd.t); renderEnd.t = setTimeout(() => { renderEnd(); const i = $("eQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250); };
   V.querySelectorAll("button[data-cor]").forEach(b => b.onclick = ev => { ev.stopPropagation(); b.disabled = true; marcarEndereco(D.find(x => x.chave === b.dataset.cor), true); });
   V.querySelectorAll("button[data-des]").forEach(b => b.onclick = ev => { ev.stopPropagation(); b.disabled = true; marcarEndereco(D.find(x => x.chave === b.dataset.des), false); });
   V.querySelectorAll("tr[data-c]").forEach(tr => tr.onclick = () => abrir(tr.dataset.c));
+  const sit = c => c.end_corr ? "Corrigido" : "Pendente";
   $("enExp").onclick = () => baixarCsv(`enderecos_popular_${fE.ver === "corr" ? "corrigidos" : "pendentes"}_${new Date().toISOString().slice(0, 10)}.csv`,
-    ["Data", "Cupom", "Cliente", "CPF", "Loja", "Vendedor", "Apontado pela auditoria", "Situação", "Corrigido por", "Corrigido em"],
-    R.map(c => [fd(c.data), c.coo, c.cliente, c.cpf ? `="${c.cpf}"` : "", lojaDe(c), c.vendedor, texto(c), c.end_corr ? "Corrigido" : "Pendente", c.end_corr?.corrigido_por || "", c.end_corr ? fdh(c.end_corr.em) : ""]));
-  $("enImp").onclick = () => imprimirHtml(`<h2>Farmanutri · Endereços a corrigir (receita × cupom fiscal)</h2>
-    <div>${R.length} atendimento(s) ${fE.ver === "corr" ? "corrigidos" : "pendentes"}${fE.loja ? " · " + esc(fE.loja) : ""} · impresso em ${new Date().toLocaleString("pt-BR")}</div>
-    <table><thead><tr><th>Data</th><th>Cupom</th><th>Cliente</th><th>CPF</th><th>Loja</th><th>Apontado pela auditoria</th><th>Corrigido (✔)</th></tr></thead><tbody>
-    ${R.map(c => `<tr><td>${fd(c.data)}</td><td>${esc(c.coo)}</td><td>${esc(c.cliente)}</td><td>${esc(c.cpf || "")}</td><td>${esc(lojaDe(c))}</td><td>${esc(texto(c))}</td><td style="width:70px"></td></tr>`).join("")}</tbody></table>`);
+    ["Data", "Cupom", "Cliente", "CPF", "Loja", "Vendedor", "Problema", "Endereço na receita", "Endereço no cupom", "Situação", "Corrigido por", "Corrigido em"],
+    R.map(c => [fd(c.data), c.coo, c.cliente, c.cpf ? `="${c.cpf}"` : "", lojaDe(c), c.vendedor, obs(c), receitaTxt(c), endInfo(c).cupom, sit(c), c.end_corr?.corrigido_por || "", c.end_corr ? fdh(c.end_corr.em) : ""]));
+  $("enImp").onclick = () => imprimirHtml(`<h2>Farmanutri · Endereços ${fE.ver === "corr" ? "corrigidos" : "a corrigir"}</h2>
+    <div>${R.length} atendimento(s)${fE.loja ? " · " + esc(fE.loja) : ""} · impresso em ${new Date().toLocaleString("pt-BR")}</div>
+    <table><thead><tr><th>Data</th><th>Cupom</th><th>Cliente</th><th>Vendedor</th><th>Problema</th><th>Endereço na receita</th><th>Endereço no cupom</th></tr></thead><tbody>
+    ${R.map(c => `<tr><td>${fd(c.data)}</td><td>${esc(c.coo)}</td><td>${esc(c.cliente)}</td><td>${esc(c.vendedor)}</td><td>${esc(obs(c))}</td><td>${esc(receitaTxt(c))}</td><td>${esc(endInfo(c).cupom)}</td></tr>`).join("")}</tbody></table>`);
 }
 
 // lista de lotes importados (todas as colunas que o banco liberar; se não, só número e data)
