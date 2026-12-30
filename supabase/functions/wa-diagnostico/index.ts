@@ -72,21 +72,27 @@ Deno.serve(async (req: Request) => {
     return json(200, { acao: "migrar", ok: rr.ok && jj?.success === true, resposta: rr.ok ? jj : { erro: jj?.error?.message ?? `http_${rr.status}` } });
   }
 
-  // Custo acumulado no mês (cobrança da Meta por conversa), só de leitura. Resposta CRUA da Meta por enquanto —
-  // ainda não resumida/validada para virar número no painel (ver changelog).
+  // Custo acumulado no mês (cobrança da Meta, modelo por mensagem — campo "pricing_analytics" da Graph API,
+  // que substituiu o antigo "conversation_analytics" quando a Meta mudou a cobrança de por-conversa para por-mensagem).
+  // Soma o campo "cost" de todos os pricing_type (ex.: REGULAR pago, FREE_CUSTOMER_SERVICE/FREE_ENTRY_POINT gratuitos) no período.
   if (corpo?.acao === "custos") {
     if (!WA_TOKEN) return json(500, { error: "sem_token" });
     const wabas = Array.isArray(corpo.wabas) && corpo.wabas.length ? corpo.wabas.map(String) : CONTAS_CONHECIDAS;
     const agora = new Date();
     const inicioMesBRT = Math.floor(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth(), 1, 3, 0, 0) / 1000); // 00:00 em America/Sao_Paulo (UTC-3)
     const fim = Math.floor(Date.now() / 1000);
+    const campo = `pricing_analytics.start(${inicioMesBRT}).end(${fim}).granularity(MONTHLY).dimensions(["PRICING_TYPE"])`;
     const resultados = [];
+    let custoTotal = 0;
     for (const waba of wabas) {
-      const campo = `conversation_analytics.start(${inicioMesBRT}).end(${fim}).granularity(MONTHLY).dimensions(["PHONE","CONVERSATION_CATEGORY"]).metric_types(["COST","CONVERSATION"])`;
       const r = await graph(`/${waba}?fields=${encodeURIComponent(campo)}`);
-      resultados.push({ waba, dados: r });
+      const pontos = r?.pricing_analytics?.data?.[0]?.data_points ?? [];
+      const porTipo = pontos.map((p: any) => ({ tipo: p.pricing_type, volume: p.volume, custo: p.cost }));
+      const custoConta = pontos.reduce((soma: number, p: any) => soma + (Number(p.cost) || 0), 0);
+      custoTotal += custoConta;
+      resultados.push({ waba, erro: r?.erro ?? null, custo: custoConta, por_tipo: porTipo });
     }
-    return json(200, { desde: new Date(inicioMesBRT * 1000).toISOString(), ate: new Date(fim * 1000).toISOString(), resultados });
+    return json(200, { desde: new Date(inicioMesBRT * 1000).toISOString(), ate: new Date(fim * 1000).toISOString(), custo_total: Math.round(custoTotal * 100) / 100, resultados });
   }
 
   if (!WA_TOKEN) return json(200, { token: { definido: false }, aviso: "Este ambiente não tem o segredo WA_TOKEN." });
