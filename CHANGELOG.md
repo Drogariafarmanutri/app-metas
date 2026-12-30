@@ -9,6 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Deploy automático das Edge Functions em produção** — até agora, liberar uma PR pelo painel
+  `/atendimento/liberar/` só atualizava o código no GitHub (branch `main`); alguém ainda precisava
+  publicar manualmente no painel do Supabase para a mudança valer de verdade. Agora um workflow do
+  GitHub Actions publica automaticamente as Edge Functions em produção sempre que `main` muda em
+  `supabase/functions/`. Não mexe em migrações nem em segredos — isso continua manual, por ser mais
+  arriscado.
+
 - **wa-diagnostico: ações `migrar` e `custos` + libera WABA 1146803436929516/1401945934741205** —
   leva pro repositório as mudanças feitas direto em produção durante a migração emergencial do
   número 3216-2700 (que ficou Offline ao remover o acesso da Iqnus): a ação `migrar` completa o
