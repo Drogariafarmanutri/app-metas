@@ -25,6 +25,10 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
   `pricing_analytics` da Graph API — a Meta substituiu a cobrança por conversa pela cobrança por
   mensagem; o campo antigo `conversation_analytics` não existe mais), com um cartão novo em
   Configurações › Conexão Meta mostrando o total em dólar e o detalhe por conta/tipo de mensagem.
+  Correção: a Meta só calcula esse custo por ciclos de ~30 dias já fechados — pedir o "mês corrente
+  em andamento" fazia ela responder com erro. A ação agora busca os últimos 90 dias e mostra sempre
+  o último ciclo fechado (a tela foi ajustada de "custo acumulado no mês" para "custo do último
+  período fechado", com as datas de início/fim desse ciclo).
 
 - **Configurações › Conexão Meta: estatística de atendimentos por número** — novo cartão mostrando,
   por período (hoje/7/30 dias), quantas conversas e mensagens de clientes cada número do WhatsApp
