@@ -36,3 +36,7 @@ verify_jwt = false
 # token+payload no corpo quando vem de um <form> no navegador), não o JWT do Supabase.
 [functions.wa-sync-migracao-botvendas]
 verify_jwt = false
+
+# Página de atendimento do cliente: sem login; a proteção é o link secreto (token) que ele recebeu no WhatsApp, conferido na função.
+[functions.wa-pagina]
+verify_jwt = false

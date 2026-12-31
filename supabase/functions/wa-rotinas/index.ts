@@ -1,5 +1,6 @@
 // Rotinas agendadas (pg_cron, a cada minuto): pedido de avaliação depois da entrega, recuperação de conversas e ajuda a quem parou no menu. Exige JWT do Supabase (o cron manda a chave anon).
 import "../_shared/simulacao.ts";
+import { reenviarNaoVistas } from "../_shared/pagina.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pedirAvaliacoes } from "./avaliacao.ts";
 import { recuperarConversas } from "./recuperar.ts";
@@ -14,6 +15,7 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 Deno.serve(async () => {
   const WA_TOKEN = Deno.env.get("WA_TOKEN") ?? "";
   const resultado: Record<string, unknown> = {};
+  try { resultado.pagina = await reenviarNaoVistas(WA_TOKEN); } catch (e) { console.error("pagina", String(e)); resultado.pagina = { erro: String(e) }; }
   try { const { confirmarPix } = await import("../_shared/pixpedido.ts"); resultado.pix = await confirmarPix(db, WA_TOKEN); } catch (e) { console.error("pix", String(e)); resultado.pix = { erro: String(e) }; }
   try { resultado.avaliacao = await pedirAvaliacoes(db, WA_TOKEN); } catch (e) { console.error("avaliacao", String(e)); resultado.avaliacao = { erro: String(e) }; }
   try { resultado.recuperacao = await recuperarConversas(db, WA_TOKEN); } catch (e) { console.error("recuperacao", String(e)); resultado.recuperacao = { erro: String(e) }; }

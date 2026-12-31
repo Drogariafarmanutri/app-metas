@@ -26,6 +26,14 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
   o resto do atendimento (conversas, mensagens, dados de clientes) e ele não aparece na lista de transferência.
   **Antes de liberar:** aplicar em produção as migrações `20270117` e `20270118` (migração não vai sozinha).
 
+- **Atendimento pela página do site ("chatweb")** — nasce **desligado**. Quem pede atendente recebe, no mesmo aviso de
+  sempre, um botão opcional "Abrir atendimento" para continuar a conversa numa página da Farmanutri; essas mensagens
+  não são cobradas pela Meta. Em Configurações › "🌐 Atendimento pela página": liga/desliga, escolha dos **números de
+  WhatsApp**, parcela de clientes, telefones de teste, texto do convite e acompanhamento. Se o cliente fechar a página
+  ou escrever no WhatsApp, o atendimento segue por lá; mensagem não vista em cerca de 1 minuto é reenviada pelo WhatsApp.
+  O vendedor vê o selo "🌐 na página". Botões ("Quero este"), fotos e Pix copia e cola funcionam na página.
+  **Antes de ligar:** aplicar a migração `20270120` e publicar a página no repositório do site.
+
 - **Rota de entrega no Google Maps** — inspirado numa funcionalidade do BotVendas. No pedido com entrega,
   na tela do atendente, um botão "Abrir rota no Maps" leva direto ao endereço do cliente (sem precisar de
   chave de API: usa o link público do Maps). Além disso, nova tela `/atendimento/logistica/` (só gerente,

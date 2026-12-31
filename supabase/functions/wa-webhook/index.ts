@@ -1,6 +1,7 @@
 // Webhook do WhatsApp Cloud API (Meta). Recebe mensagens/status e grava no Supabase.
 // Segredos: WA_VERIFY_TOKEN (você inventa, usa na tela da Meta), WA_APP_SECRET (chave secreta do app).
 import "../_shared/simulacao.ts";
+import { conviteEnviado, conviteFalhou, prepararConvite, voltarAoWhatsApp } from "../_shared/pagina.ts";
 import { registrarNota } from "./avaliacao.ts";
 import { transcrever } from "./transcricao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -28,6 +29,7 @@ const TEXTOS_PADRAO: Record<string, string> = {
   prazo_entrega: "Nosso prazo de entrega é de 50 a 60 minutos. Para a taxa do seu endereço, digite 5.",
   lojas: "Atendemos das {abre} às {fecha}.",
   transfere: "Estou te transferindo para a equipe responsável.",
+  pagina_convite: "Você pode esperar por aqui mesmo. 💚 Se preferir, toque no botão abaixo para conversar com a mesma equipe pela página da Farmanutri.",
   fora_horario: "Estamos fora do horário ({abre} às {fecha}). Respondemos assim que abrirmos.",
   invalida: "Não entendi. Digite 1 para consultar preço ou 2 para falar com um atendente.",
   preco_pergunta: "Qual produto você procura?\nDigite ou mande um *áudio* com o *nome* (ex.: dipirona 1g), ou digite o *código de barras*.\n\nPara voltar ao início digite *menu*; para falar com uma pessoa, *atendente*.",
@@ -648,11 +650,33 @@ function opcaoDoMenu(texto: string | null): string | null {
   return null;
 }
 
+// Um único envio: o aviso de sempre + botão "Abrir atendimento". Devolve false se este cliente não recebe o convite ou se a Meta recusar.
+async function convidarParaPagina(conversaId: number, numeroId: string, telefone: string, aviso: string, convite: string): Promise<boolean> {
+  if (!WA_TOKEN) return false;
+  const para = numeroParaEnvio(telefone), texto = `${aviso}\n\n${convite}`;
+  const c = await prepararConvite({ conversaId, numeroId, telefone, para, texto });
+  if (!c) return false;
+  const r = await fetch(`https://graph.facebook.com/v21.0/${numeroId}/messages`, {
+    method: "POST", headers: { Authorization: `Bearer ${WA_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "interactive", interactive: c.interactive }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("convite da página recusado", r.status, JSON.stringify(j).slice(0, 300)); await conviteFalhou(c.sessaoId); return false; }
+  await db.from("wa_mensagens").insert({ conversa_id: conversaId, wa_id: j.messages?.[0]?.id ?? null, direcao: "saida", origem: "bot", tipo: "text", texto: texto + "\n\n▫ Botão: Abrir atendimento (página da Farmanutri)", status_envio: "sent" });
+  await conviteEnviado(c.sessaoId);
+  await db.from("wa_conversas").update({ ultima_msg_em: new Date().toISOString() }).eq("id", conversaId);
+  return true;
+}
+
 async function encaminhar(conversaId: number, numeroId: string, telefone: string, textos: Record<string, string>, vars: Record<string, string>) {
   await db.from("wa_conversas").update({ status: "fila", setor: "televendas", etapa: "encaminhada" }).eq("id", conversaId);
   let msg = preencher(textos.transfere, vars);
-  if (!dentroDoHorario(textos.abre, textos.fecha)) msg += "\n\n" + preencher(textos.fora_horario, vars);
-  await enviarTexto(conversaId, numeroId, telefone, msg);
+  const aberto = dentroDoHorario(textos.abre, textos.fecha);
+  if (!aberto) msg += "\n\n" + preencher(textos.fora_horario, vars);
+  // Com o atendimento pela página ligado para este número, o mesmo aviso leva o convite (opcional). Fora do horário não convida.
+  let convidou = false;
+  if (aberto) { try { convidou = await convidarParaPagina(conversaId, numeroId, telefone, msg, preencher(textos.pagina_convite, vars)); } catch (e) { console.error("pagina: convite", String(e)); } }
+  if (!convidou) await enviarTexto(conversaId, numeroId, telefone, msg);
   try { await enviarHabituais(conversaId, numeroId, telefone, textos); } catch (e) { console.error("habituais", String(e)); }
 }
 
@@ -1150,6 +1174,7 @@ const EXT: Record<string, string> = {
 };
 async function baixarMidia(m: any): Promise<Record<string, string | null>> {
   const info = m[m.type];
+  if (String(m.id).startsWith("web.") && info?.pagina_path) return { midia_path: info.pagina_path, midia_mime: info.mime_type, midia_nome: null }; // foto mandada pela página: já está guardada
   if (!info?.id || !WA_TOKEN) { console.error("midia sem id/token", m.type); return {}; }
   try {
     const meta = await fetch(`https://graph.facebook.com/v21.0/${info.id}`, { headers: { Authorization: `Bearer ${WA_TOKEN}` } });
@@ -1213,6 +1238,8 @@ async function guardarMensagem(numeroId: string, nome: string | null, m: any) {
   // automático: a conversa era remanejada mesmo com o atendente tendo respondido por último).
   if (!nova?.length) return;
   await db.from("wa_conversas").update({ ultima_msg_em: agora, ultima_msg_cliente_em: agora }).eq("id", conversa.id);
+  // Escreveu pelo WhatsApp (e não pela página): a conversa segue por lá.
+  if (!String(m.id).startsWith("web.")) { try { await voltarAoWhatsApp(conversa.id); } catch (e) { console.error("pagina: voltar", String(e)); } }
   try {
     // Áudio já transcrito: o robô trata como se o cliente tivesse digitado (a mensagem guardada continua sendo o áudio).
     const mt = m.type === "audio" && m.transcricao ? { ...m, type: "text", text: { body: m.transcricao } } : m;

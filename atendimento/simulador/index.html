@@ -86,6 +86,11 @@ function bolha(m) {
     a.textContent = "📋 O bot enviou o formulário de pedido do WhatsApp (o formulário em si não é simulado aqui; escreva as respostas).";
     d.appendChild(a);
   }
+  if (iv && iv.link && /^https:/.test(iv.link.url)) {
+    const box = document.createElement("div"); box.className = "op";
+    const a = document.createElement("a"); a.href = iv.link.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "↗ " + iv.link.titulo; a.style.cssText = "display:block;padding:8px;font-weight:700";
+    box.appendChild(a); d.appendChild(box);
+  }
   if (iv && (iv.botoes || iv.linhas)) {
     const box = document.createElement("div"); box.className = "op";
     const lista = !!iv.linhas;
