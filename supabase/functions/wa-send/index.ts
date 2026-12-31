@@ -66,11 +66,19 @@ async function ehGerente(eu: string): Promise<boolean> {
   const { data: g } = await db.from("vendedores").select("gestor, bloqueado").eq("user_id", eu).maybeSingle();
   return g?.gestor === true && !g.bloqueado;
 }
+// Cargo ENTREGADOR (atividade 1 do Automatiza, enviada pelo sincronizador do app de metas): só usa o painel de logística.
+// Se a coluna ainda não existir no banco, a consulta volta vazia e ninguém é tratado como entregador.
+async function soEntregador(eu: string): Promise<boolean> {
+  const { data: v } = await db.from("vendedores").select("gestor, entregador").eq("user_id", eu).maybeSingle();
+  return v?.entregador === true && v?.gestor !== true;
+}
 const ONLINE_JANELA_MS = 3 * 60 * 1000; // mesma janela de "online" usada na reatribuição automática
 async function listaAtendentes(): Promise<{ user_id: string; codigo: number | null; nome: string; online: boolean }[]> {
   const { data } = await db.from("vendedores").select("user_id, codigo, nome, ativo, bloqueado, visto_em").not("user_id", "is", null).limit(500);
+  const { data: ent } = await db.from("vendedores").select("user_id, gestor").eq("entregador", true).not("user_id", "is", null); // entregador não atende
+  const entregadores = new Set((ent ?? []).filter((v: any) => v.gestor !== true).map((v: any) => v.user_id));
   const agora = Date.now();
-  return (data ?? []).filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id)
+  return (data ?? []).filter((v: any) => v.ativo !== false && !v.bloqueado && v.user_id && !entregadores.has(v.user_id))
     .map((v: any) => ({ user_id: v.user_id, codigo: v.codigo ?? null, nome: String(v.nome ?? ""), online: !!v.visto_em && agora - Date.parse(v.visto_em) <= ONLINE_JANELA_MS }))
     .sort((a, b) => (Number(b.online) - Number(a.online)) || a.nome.localeCompare(b.nome, "pt-BR"));
 }
@@ -357,6 +365,8 @@ Deno.serve(async (req: Request) => {
   if (!u?.user) return json(401, { error: "login_necessario" });
 
   const corpo = await req.json().catch(() => ({}));
+  // O entregador só pode concluir entrega; todo o resto do atendimento é recusado aqui, não só escondido na tela.
+  if (corpo.acao !== "pedido_entregar" && await soEntregador(u.user.id)) return json(403, { error: "sem_permissao" });
   if (typeof corpo.acao === "string" && corpo.acao.startsWith("atalho_")) {
     const r = await acaoAtalho(corpo, u.user.id);
     return json(r.status, r.corpo);
@@ -474,7 +484,9 @@ Deno.serve(async (req: Request) => {
     if (!ped || ped.status !== "enviado" || !ped.entrega) return json(404, { error: "pedido_nao_encontrado" });
     if (ped.fase === "entregue") return json(200, { ok: true, ja_entregue: true });
     if (ped.fase === "cancelado") return json(409, { error: "pedido_cancelado" });
-    const { data: l } = await db.from("wa_pedidos").update({ fase: "entregue", entregue_por: u.user.id, entregue_em: new Date().toISOString() }).eq("id", pedidoId).eq("status", "enviado").select("id");
+    // Só depois do cupom: antes disso o robô ainda precisa marcar "faturado" (aviso de saída ao cliente e fim do atendimento).
+    if (ped.fase !== "faturado") return json(409, { error: "ainda_em_separacao" });
+    const { data: l } = await db.from("wa_pedidos").update({ fase: "entregue", entregue_por: u.user.id, entregue_em: new Date().toISOString() }).eq("id", pedidoId).eq("status", "enviado").eq("fase", "faturado").select("id");
     return l?.length ? json(200, { ok: true }) : json(409, { error: "pedido_mudou" });
   }
 

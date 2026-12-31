@@ -145,7 +145,7 @@ function desenhar() {
       return `<div class="parada"><strong>${esc(p.nome || "Cliente")}${p.automatiza_codigo ? ` <small style="font-weight:400;color:var(--cinza)">(cupom nº ${esc(p.automatiza_codigo)})</small>` : ""}</strong>
         <span>${esc(end || "Endereço incompleto")}${p.complemento ? ` · ${esc(p.complemento)}` : ""}${p.referencia ? ` · ref.: ${esc(p.referencia)}` : ""}</span>
         <span>${faseRot}${p.telefone ? ` · ${esc(p.telefone)}` : ""}</span>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${end ? `<a href="${esc(linkMaps1(end))}" target="_blank" rel="noopener">📍 Abrir esta parada no Maps</a>` : ""}<button type="button" class="rota-link sec" style="padding:4px 10px;font-size:13px" data-entregar="${p.id}">✅ Marcar entrega concluída</button></div></div>`;
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${end ? `<a href="${esc(linkMaps1(end))}" target="_blank" rel="noopener">📍 Abrir esta parada no Maps</a>` : ""}${p.fase === "faturado" ? `<button type="button" class="rota-link sec" style="padding:4px 10px;font-size:13px" data-entregar="${p.id}">✅ Marcar entrega concluída</button>` : ""}</div></div>`;
     }).join("");
     return `<div class="regiao"><h2>${esc(bairro)} <small>${lista.length} entrega${lista.length > 1 ? "s" : ""}</small></h2>
       ${paradas}
@@ -181,7 +181,9 @@ async function iniciar() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
-  const { data: v } = await sb.from("vendedores").select("gestor, entregador, bloqueado").eq("user_id", S.eu).maybeSingle();
+  let { data: v, error } = await sb.from("vendedores").select("gestor, entregador, bloqueado").eq("user_id", S.eu).maybeSingle();
+  // Banco ainda sem a coluna "entregador": o gerente continua entrando normalmente.
+  if (error) ({ data: v } = await sb.from("vendedores").select("gestor, bloqueado").eq("user_id", S.eu).maybeSingle());
   if (v?.bloqueado || !(v?.gestor === true || v?.entregador === true)) { S.eu = null; return telaBloqueio(); }
   S.gerente = v.gestor === true;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
