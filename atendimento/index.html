@@ -404,9 +404,11 @@ function telaLogin(erro = "") {
 
 // ---------------------------------------------------------------- dados
 async function carregarLista() {
-  const { data, error } = await sb.from("wa_conversas")
-    .select("id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,wa_contatos(nome,telefone)")
+  const ler = (canal) => sb.from("wa_conversas")
+    .select(`id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,${canal ? "canal," : ""}wa_contatos(nome,telefone)`)
     .in("status", ["bot", "fila", "atendendo"]).order("ultima_msg_em", { ascending: false }).limit(200);
+  let { data, error } = await ler(!S.semCanal);
+  if (error?.code === "42703" && !S.semCanal) { S.semCanal = true; ({ data, error } = await ler(false)); } // banco ainda sem a coluna "canal"
   if (error) { console.error(error); return false; }
   S.conversas = data || [];
   const fila = S.conversas.filter((c) => c.status === "fila").length;
@@ -858,10 +860,11 @@ function itemHTML(c) {
   const sep = c.status === "fila" && c.setor === "separacao" ? `<span class="etq">separação</span>` : "";
   const quem = c.status === "bot" ? `<span class="etq">robô</span>` : c.status === "atendendo" ? `<span class="etq">👤 ${esc(nomeAtendente(c.vendedor_id))}${minhas(c) ? " (você)" : ""}</span>` : c.status === "fechada" ? (c.cancelada_em ? `<span class="etq canc">cancelada</span>` : `<span class="etq">finalizada</span>`) + (c.vendedor_id ? `<span class="etq">${esc(nomeAtendente(c.vendedor_id))}</span>` : "") : "";
   const escreveu = clienteEscreveuNaSep(c) ? `<span class="etq nova">💬 cliente escreveu</span>` : "";
+  const pagina = c.canal === "pagina" ? `<span class="etq" title="O cliente está com a página da Farmanutri aberta">🌐 na página</span>` : "";
   const nova = S.naoLidas.has(c.id) ? `<span class="etq nova">● mensagem nova</span>` : "";
   return `<button class="item" data-id="${c.id}" ${c.id === S.aberta ? 'aria-current="true"' : ""}>
     <div class="l1"><span>${esc(nomeDe(c))}</span><span>${ha(c.ultima_msg_em)}</span></div>
-    <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${nova}${escreveu}${espera}${sep}${quem}</div></button>`;
+    <div class="l2">${esc(fone(c.wa_contatos?.telefone))}${nova}${escreveu}${pagina}${espera}${sep}${quem}</div></button>`;
 }
 function painelHTML() {
   const c = atual();
@@ -916,7 +919,7 @@ function painelHTML() {
   }).join("");
   return `<div class="chat">
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
-      <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${c.status === "atendendo" && c.vendedor_id ? `<span class="selo-atd">👤 Atendendo: ${esc(nomeAtendente(c.vendedor_id))}${dono ? " (você)" : ""}</span>` : ""}${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${ocultar ? "" : `<button class="sec" id="b-buscar-aqui" title="Procurar uma palavra nas conversas deste cliente">🔍 Procurar</button>`}${botoes}</div>
+      <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${c.status === "atendendo" && c.vendedor_id ? `<span class="selo-atd">👤 Atendendo: ${esc(nomeAtendente(c.vendedor_id))}${dono ? " (você)" : ""}</span>` : ""}${c.canal === "pagina" ? `<span class="selo-atd" title="Suas mensagens aparecem na página dele. Se ele sair, vão pelo WhatsApp automaticamente.">🌐 Falando pela página da Farmanutri</span>` : ""}${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${ocultar ? "" : `<button class="sec" id="b-buscar-aqui" title="Procurar uma palavra nas conversas deste cliente">🔍 Procurar</button>`}${botoes}</div>
     ${S.achada && !ocultar ? `<div class="barra-achada"><span>Mostrando a mensagem encontrada na pesquisa</span><button type="button" id="b-ir-fim">Ir para as mais recentes ↓</button></div>` : ""}
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso ${!dono && (S.gerente || S.transHoje.has(c.id)) ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
@@ -1294,7 +1297,7 @@ async function atualizar(forcar) {
   await carregarIndicacoes();
   const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs,#d-texto");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em]), S.indicacoes.map((x) => x.id)]);
+  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em, c.canal]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em]), S.indicacoes.map((x) => x.id)]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 

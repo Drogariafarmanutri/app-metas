@@ -227,7 +227,7 @@ async function carregar() {
   S.vip = { entraram: vi.count || 0, recusaram: vr.count || 0 };
   S.abertas = ab.data || [];
   S.aval = av.data || [];
-  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_") || x.chave.startsWith("habituais_") || x.chave.startsWith("flow_")).map((x) => [x.chave, x.valor]));
+  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_") || x.chave.startsWith("habituais_") || x.chave.startsWith("flow_") || x.chave.startsWith("pagina_")).map((x) => [x.chave, x.valor]));
   S.faixas = (fx.data || []);
   S.jogos = jg.data || [];
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
@@ -248,11 +248,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
+  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["pag", "🌐 Atendimento pela página"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="logistica">🚚 Logística</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
+    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "pag" ? htmlPagina() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
 // Só para rótulo amigável na tela; o agrupamento real usa o phone_number_id de cada conversa/mensagem.
 const MAPA_NUMEROS = { "644765092054426": "+55 38 3212-4433", "665029300027668": "+55 38 3223-1139", "545175952018961": "+55 38 3216-2700" };
@@ -364,6 +364,43 @@ function htmlAval() {
       ${n ? `<p class="dica">${cont.map(([k, q]) => `${k}⭐: ${q}`).join(" · ")}</p>` : ""}</div>
     <div class="cartao"><h2>Para tratar (${pend.length})</h2>
       ${pend.length ? pend.map((x) => `<div class="linha"><span>${"⭐".repeat(x.nota)} · pedido #${x.pedido_id} · …${esc(String(x.telefone || "").slice(-4))} · ${fmt(x.criado_em)}</span><button class="sec" type="button" data-trat="${x.id}">Marcar como tratada</button></div>`).join("") : '<p class="dica">Nenhuma nota baixa pendente.</p>'}</div>`;
+}
+// ---- atendimento pela página do site (convite opcional ao cliente que está na fila)
+const PAGINA_CONVITE = "Você pode esperar por aqui mesmo. 💚 Se preferir, toque no botão abaixo para conversar com a mesma equipe pela página da Farmanutri.";
+async function carregarPagina() {
+  const dias = S.pagDias || 7;
+  const { data, error } = await sb.rpc("wa_pagina_resumo", { p_dias: dias });
+  S.pagErro = error ? (error.code === "PGRST202" ? "sql" : "rede") : ""; S.pagNum = error ? null : data;
+  if (error) console.error("pagina", error);
+  const alvo = document.getElementById("pg-resumo"); if (alvo) alvo.innerHTML = htmlPaginaResumo(); // só este quadro: não apaga o que o gerente está preenchendo
+}
+function htmlPaginaResumo() {
+  const n = S.pagNum, dias = S.pagDias || 7;
+  if (S.pagErro === "sql") return `<p class="erro">Falta aplicar a atualização do banco (migração 20270120). Sem ela, ninguém recebe o convite.</p>`;
+  if (S.pagErro) return `<p class="erro">Não consegui carregar os números. Atualize a página.</p>`;
+  if (!n) return `<p class="dica">Carregando…</p>`;
+  const pct = (a, b) => (b ? ` (${Math.round((100 * a) / b)}%)` : "");
+  return `<div class="linha">${[7, 30].map((d) => `<button type="button" class="${d === dias ? "primario" : "sec"}" data-pagdias="${d}">${d} dias</button>`).join("")}</div>
+    <p>Receberam o convite: <b>${n.convites}</b><br>Abriram a página: <b>${n.abriram}</b>${pct(n.abriram, n.convites)}<br>Escreveram por ela: <b>${n.escreveram}</b><br>Abriram e voltaram para o WhatsApp: <b>${n.voltaram}</b>${pct(n.voltaram, n.abriram)}<br>Mensagens da equipe entregues sem custo da Meta: <b>${n.mensagens}</b><br>Com a página aberta agora: <b>${n.agora}</b></p>
+    <p class="dica">Se muita gente abrir e voltar para o WhatsApp, é sinal de que não está agradando: diminua a parcela ou desligue.</p>`;
+}
+function htmlPagina() {
+  const c = S.cfg || {}, marcados = new Set(String(c.pagina_numeros || "").split(",").filter(Boolean));
+  const nums = { ...(AMBIENTE_TESTE ? { SIMULADOR: "Simulador (testes)" } : {}), ...MAPA_NUMEROS };
+  for (const id of marcados) nums[id] ??= id;
+  return `<div class="cartao"><h2>Atendimento pela página do site</h2>
+      <p class="dica">Quando o cliente pede para falar com atendente, o aviso de sempre ganha um botão "Abrir atendimento". Quem toca continua a conversa numa página da Farmanutri, com a mesma equipe, e essas mensagens não são cobradas pela Meta. <b>É opcional:</b> quem não tocar, ou voltar a escrever no WhatsApp, é atendido por lá normalmente. Fora do horário de atendimento, o convite não aparece.</p>
+      <label class="linha" style="font-weight:600"><input type="checkbox" id="pg-ativa" ${c.pagina_ativa === "sim" ? "checked" : ""}> Ligar o atendimento pela página</label>
+      <p style="font-weight:600;margin-bottom:4px">Em quais números de WhatsApp</p>
+      ${Object.entries(nums).map(([id, r]) => `<label class="linha"><input type="checkbox" data-pg-num="${esc(id)}" ${marcados.has(id) ? "checked" : ""}> ${esc(r)}</label>`).join("")}
+      <label>De cada 100 clientes, quantos recebem o convite<input type="text" id="pg-pct" inputmode="numeric" maxlength="3" value="${esc(c.pagina_percentual ?? "10")}"></label>
+      <p class="dica">Comece com poucos (10, por exemplo) e aumente se der certo. Com 0, só os telefones de teste recebem.</p>
+      <label>Telefones de teste, que sempre recebem (com DDD, separados por vírgula)<input type="text" id="pg-testes" value="${esc(c.pagina_testadores || "")}" placeholder="38 98888-7777"></label>
+      <label>Texto do convite<textarea id="pg-texto" rows="3" maxlength="500">${esc(S.textos.pagina_convite || PAGINA_CONVITE)}</textarea></label>
+      <p class="erro" id="e-pag" role="alert"></p>
+      <div class="linha"><button class="primario" type="button" id="b-pag">Salvar</button></div>
+      <p class="dica">Ao desligar, quem estiver com a página aberta é avisado de que o atendimento continua no WhatsApp.</p></div>
+    <div class="cartao"><h2>Como está indo</h2><div id="pg-resumo">${htmlPaginaResumo()}</div></div>`;
 }
 function htmlRec() {
   const cfg = S.cfg || {}, lim = Number(cfg.recuperacao_alerta_min || 15) * 60000;
@@ -772,7 +809,7 @@ document.addEventListener("click", async (ev) => {
     if (b.dataset.ir === "voltar") return (location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../");
     if (b.dataset.ir === "logistica") return (location.href = AMBIENTE_TESTE ? "../logistica/?ambiente=teste" : "../logistica/");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
-    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); if (S.aba === "met") carregarEstatNumeros(); return; }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "pag") carregarPagina(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); if (S.aba === "met") carregarEstatNumeros(); return; }
     if (b.dataset.atualizarAgora) { carregarAgora(); return carregarListaPainel(); }
     if (b.dataset.pdias) { S.pdias = Number(b.dataset.pdias); desenhar(); return carregarPainel(); }
     if (b.dataset.numdias) { S.numDias = Number(b.dataset.numdias); desenhar(); return carregarEstatNumeros(); }
@@ -979,6 +1016,22 @@ document.addEventListener("click", async (ev) => {
       const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
       if (error) throw error;
       Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Redirecionamento salvo."); return desenhar();
+    }
+    if (b.dataset.pagdias) { S.pagDias = Number(b.dataset.pagdias); return carregarPagina(); }
+    if (b.id === "b-pag") {
+      const e = document.getElementById("e-pag"), ativa = document.getElementById("pg-ativa").checked, pctTxt = document.getElementById("pg-pct").value.trim(), pct = /^\d+$/.test(pctTxt) ? Number(pctTxt) : NaN;
+      const numeros = [...document.querySelectorAll("[data-pg-num]:checked")].map((x) => x.dataset.pgNum);
+      const testes = document.getElementById("pg-testes").value.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean), texto = document.getElementById("pg-texto").value.trim();
+      if (ativa && !numeros.length) { e.textContent = "Marque pelo menos um número de WhatsApp."; return; }
+      if (!Number.isInteger(pct) || pct < 0 || pct > 100) { e.textContent = "A parcela de clientes deve ser um número inteiro de 0 a 100."; return; }
+      if (testes.some((x) => x.replace(/\D/g, "").length < 10)) { e.textContent = "Escreva os telefones de teste com DDD."; return; }
+      if (texto.length < 10 || texto.length > 500) { e.textContent = "O texto do convite deve ter de 10 a 500 letras."; return; }
+      e.textContent = ""; b.disabled = true;
+      const linhas = [["pagina_ativa", ativa ? "sim" : "nao"], ["pagina_numeros", numeros.join(",")], ["pagina_percentual", String(pct)], ["pagina_testadores", testes.join(",")]];
+      const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
+      if (error) throw error;
+      if (texto !== (S.textos.pagina_convite || PAGINA_CONVITE)) await salvarTexto("pagina_convite", texto);
+      Object.assign(S.cfg, Object.fromEntries(linhas)); toast(ativa ? "Atendimento pela página ligado." : "Atendimento pela página desligado."); return desenhar();
     }
     if (b.id === "b-aval") {
       const e = document.getElementById("e-aval"), v = (id) => document.getElementById(id).value.trim();

@@ -17,6 +17,7 @@
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
 //   Entrega concluída (painel de logística; cargo entregador ou gerente, não precisa ser o atendente): { acao: "pedido_entregar", pedido_id }
 import "../_shared/simulacao.ts";
+import "../_shared/pagina.ts"; // com a página do cliente aberta, o envio vai para ela
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
 import { sugerirResposta, analisarReceita } from "./ia.ts";
