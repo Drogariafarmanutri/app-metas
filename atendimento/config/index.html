@@ -232,6 +232,7 @@ async function carregar() {
   S.jogos = jg.data || [];
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
   S.catalogoId = (c.data || []).find((x) => x.chave === "meta_catalog_id")?.valor ?? "";
+  S.agruparSeg = Number((c.data || []).find((x) => x.chave === "agrupar_mensagens_segundos")?.valor ?? "0") || 0;
   S.cupons = cp.data || [];
   S.motivos = mo.data || [];
   if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
@@ -304,6 +305,10 @@ function htmlMeta() {
     <label>ID do catálogo (Commerce Manager)<input type="text" id="i-catalogo" value="${esc(S.catalogoId)}" placeholder="ex.: 1234567890123456"></label>
     <div class="linha"><button class="primario" type="button" id="b-catalogo-salvar">Salvar ID</button> <button class="sec" type="button" id="b-catalogo-sync">Sincronizar catálogo agora</button></div>
     <pre id="r-catalogo" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>
+    <div class="cartao"><h2>Agrupar mensagens do atendente</h2>
+    <p class="dica">Quando o atendente manda várias mensagens de texto seguidas (sem o cliente responder entre elas), o BOTFARMANUTRI espera alguns segundos e junta tudo numa mensagem só antes de enviar pro WhatsApp, reduzindo o custo cobrado pela Meta por mensagem. Só junta texto puro — foto, produto e atalho de encarte continuam saindo na hora. Deixe 0 para desativar.</p>
+    <label>Janela de espera (segundos)<input type="number" id="i-agrupar" min="0" max="20" step="1" value="${esc(String(S.agruparSeg))}"></label>
+    <div class="linha"><button class="primario" type="button" id="b-agrupar-salvar">Salvar</button></div></div>
     <div class="cartao"><h2>Pix Sicoob (só teste)</h2>
     <p class="dica">Confere se os segredos do Sicoob estão cadastrados, se este ambiente aceita o certificado e se o Sicoob entrega um token. Não cria cobrança. Nada secreto aparece.</p>
     <div class="linha"><button class="primario" type="button" id="b-sicoob">Testar o Sicoob</button></div>
@@ -1115,6 +1120,19 @@ document.addEventListener("click", async (ev) => {
     const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/sicoob-diagnostico`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: "{}" });
     saida.textContent = r.ok ? JSON.stringify(await r.json(), null, 2) : `Não consegui testar (código ${r.status}).`;
   } catch (e) { saida.textContent = "Não consegui testar. Tente de novo."; }
+  b.disabled = false;
+});
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest && ev.target.closest("#b-agrupar-salvar"); if (!b) return;
+  const valor = Math.max(0, Math.min(20, Math.round(Number(document.getElementById("i-agrupar").value) || 0)));
+  b.disabled = true;
+  try {
+    const { error } = await sb.from("wa_config").upsert({ chave: "agrupar_mensagens_segundos", valor: String(valor), atualizado_em: new Date().toISOString(), atualizado_por: S.eu }, { onConflict: "chave" });
+    if (error) throw error;
+    S.agruparSeg = valor; toast(valor > 0 ? `Mensagens serão agrupadas por ${valor} s.` : "Agrupamento desativado.");
+  } catch (e) {
+    console.error(e); toast(e?.code === "42501" || /row-level security/i.test(e?.message || "") ? "Sem permissão: só o gerente pode alterar." : "Não consegui salvar.");
+  }
   b.disabled = false;
 });
 document.addEventListener("click", async (ev) => {

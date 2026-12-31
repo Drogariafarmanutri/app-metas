@@ -9,6 +9,15 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Agrupar mensagens do atendente** — inspirado numa funcionalidade do BotVendas. Quando o atendente manda
+  várias mensagens de texto puro seguidas (sem o cliente responder entre elas), o app espera alguns segundos
+  (janela configurável em `/atendimento/config/`, 0 = desativado) e junta tudo numa mensagem só antes de
+  enviar pro WhatsApp — reduz o custo cobrado pela Meta por mensagem. Só junta texto puro: foto avulsa,
+  produto com botão "Quero este" e atalho de encarte continuam saindo na hora, e se um deles for enviado
+  com um texto ainda esperando a janela, o texto sai primeiro (mantém a ordem certa). Também sai na hora se
+  o atendente transferir, cancelar, devolver ou finalizar a conversa com texto pendente. Ao fechar a aba com
+  texto ainda esperando, o app tenta mandar mesmo assim (melhor esforço, sem travar o fechamento).
+
 - **Deploy automático das Edge Functions em produção** — até agora, liberar uma PR pelo painel
   `/atendimento/liberar/` só atualizava o código no GitHub (branch `main`); alguém ainda precisava
   publicar manualmente no painel do Supabase para a mudança valer de verdade. Agora um workflow do
