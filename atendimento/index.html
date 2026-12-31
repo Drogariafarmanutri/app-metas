@@ -955,7 +955,9 @@ function enderecoParaMaps(p) {
   const partes = [`${rua}, ${numero}`, val(p, "bairro", ""), val(p, "cidade", "") || "Montes Claros", val(p, "uf", "") || "MG", val(p, "cep", "")].filter(Boolean);
   return partes.join(", ");
 }
-const linkMaps = (endereco) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(endereco)}`;
+// Toda entrega sai da Matriz: a rota e os quilômetros são sempre contados de lá, não de onde está quem abre o link.
+const SAIDA_ENTREGAS = "Avenida das Américas, 170, Doutor João Alves, Montes Claros, MG";
+const linkMaps = (endereco) => `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(SAIDA_ENTREGAS)}&destination=${encodeURIComponent(endereco)}&travelmode=driving`;
 function pedidoHTML(c) {
   if (!S.pedidos.length) return "";
   const dono = minhas(c);
