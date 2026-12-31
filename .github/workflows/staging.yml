@@ -32,7 +32,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.8.0 # fixa: com "latest" o GitHub às vezes recusa a consulta (rate limit) e a publicação falha
 
       - name: Ligar ao projeto de testes
         run: supabase link --project-ref "$STAGING_REF" --password "$SUPABASE_DB_PASSWORD"
