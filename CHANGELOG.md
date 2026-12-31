@@ -27,6 +27,8 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
   por bairro, com um link "Rota com N paradas" por bairro (até 9 paradas por link, limite do Maps) e um
   filtro entre "Prontos pra sair" (cupom já faturado) e "Todos" (inclui ainda aguardando separação). Acesso
   pelo botão "🚚 Logística" no topo de Configurações.
+  **Ajuste:** toda rota agora sai da Matriz (Av. das Américas, 170), então os quilômetros são sempre contados de
+  lá; e bairro com mais de 10 entregas vira mais de uma rota, em vez de deixar paradas de fora.
 
 - **Agrupar mensagens do atendente** — inspirado numa funcionalidade do BotVendas. Quando o atendente manda
   várias mensagens de texto puro seguidas (sem o cliente responder entre elas), o app espera alguns segundos
