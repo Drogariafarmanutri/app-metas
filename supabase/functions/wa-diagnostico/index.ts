@@ -77,7 +77,8 @@ Deno.serve(async (req: Request) => {
   // IMPORTANTE: a Meta só calcula esse custo em ciclos de ~30 dias já fechados — não dá pra pedir "o mês corrente
   // em andamento" (ela responde com erro "Invalid parameter" se o início pedido cair em cima ou depois do ponto até
   // onde ela já fechou as contas). Por isso pedimos uma janela bem maior (90 dias) e ficamos só com o ciclo mais
-  // recente que ela devolver — que é sempre o último já fechado.  // Soma o campo "cost" de todos os pricing_type (ex.: REGULAR pago, FREE_CUSTOMER_SERVICE/FREE_ENTRY_POINT gratuitos) no período.
+  // recente que ela devolver — que é sempre o último já fechado.
+  // Soma o campo "cost" de todos os pricing_type (ex.: REGULAR pago, FREE_CUSTOMER_SERVICE/FREE_ENTRY_POINT gratuitos) no período.
   if (corpo?.acao === "custos") {
     if (!WA_TOKEN) return json(500, { error: "sem_token" });
     const wabas = Array.isArray(corpo.wabas) && corpo.wabas.length ? corpo.wabas.map(String) : CONTAS_CONHECIDAS;
@@ -96,12 +97,14 @@ Deno.serve(async (req: Request) => {
       if (ultimoCiclo) {
         desde = new Date(ultimoCiclo.start * 1000).toISOString();
         ate = new Date(ultimoCiclo.end * 1000).toISOString();
-      }      const porTipo = pontos.map((p: any) => ({ tipo: p.pricing_type, volume: p.volume, custo: p.cost }));
+      }
+      const porTipo = pontos.map((p: any) => ({ tipo: p.pricing_type, volume: p.volume, custo: p.cost }));
       const custoConta = pontos.reduce((soma: number, p: any) => soma + (Number(p.cost) || 0), 0);
       custoTotal += custoConta;
       resultados.push({ waba, erro: r?.erro ?? null, custo: custoConta, por_tipo: porTipo });
     }
-    return json(200, { desde, ate, custo_total: Math.round(custoTotal * 100) / 100, resultados });  }
+    return json(200, { desde, ate, custo_total: Math.round(custoTotal * 100) / 100, resultados });
+  }
 
   if (!WA_TOKEN) return json(200, { token: { definido: false }, aviso: "Este ambiente não tem o segredo WA_TOKEN." });
 
