@@ -9,6 +9,10 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Correção: "Agrupar mensagens" voltou a funcionar** — o código da tela do atendente tinha sido apagado sem querer
+  na liberação da rota de entrega (#187); a opção aparecia em Configurações, mas não agrupava nada. Além disso, se o
+  envio agrupado falhar, o texto volta para a caixa do atendente em vez de se perder.
+
 - **Pesquisa de conversas e mensagens** — campo de busca acima da lista: acha por nome, telefone ou palavra dita
   na conversa (cliente ou atendente), sem diferenciar acentos, e abre a conversa já na mensagem encontrada. Dentro
   da conversa, "🔍 Procurar" busca só naquele cliente. Gerente acha tudo, inclusive o histórico do BotVendas; o
