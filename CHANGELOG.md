@@ -9,6 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Alarme para o vendedor + avisos de mensagem que não falham** — quando uma conversa é encaminhada, a tela do vendedor
+  toca um alarme de cerca de 8 s com uma faixa vermelha "Atenda agora" (repete até 3 vezes, a cada 30 s, até ele abrir).
+  O gerente ganhou o botão "🔔 Chamar vendedor" na conversa, e é avisado se o vendedor está com a tela fechada.
+  Correções no aviso de mensagem nova: agora toca também com a conversa aberta quando o vendedor está em outro
+  programa; som mais forte; se o navegador bloquear o som, aparece um botão para liberar; com a aba escondida, a
+  conferência de segurança não atrasa mais; e quem já tinha mais de 50 recados volta a receber os novos.
+
 - **Correção: "Agrupar mensagens" voltou a funcionar** — o código da tela do atendente tinha sido apagado sem querer
   na liberação da rota de entrega (#187); a opção aparecia em Configurações, mas não agrupava nada. Além disso, se o
   envio agrupado falhar, o texto volta para a caixa do atendente em vez de se perder.
