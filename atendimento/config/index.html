@@ -295,9 +295,9 @@ function htmlMeta() {
     <p class="dica">Quantas conversas e mensagens de clientes cada número do WhatsApp recebeu no período.</p>
     <div class="linha">${[[1, "Hoje"], [7, "7 dias"], [30, "30 dias"]].map(([d, n]) => `<button type="button" class="${(S.numDias || 7) === d ? "primario" : "sec"}" data-numdias="${d}">${n}</button>`).join("")}</div>
     <div id="num-estat">${htmlEstatNumeros()}</div></div>
-    <div class="cartao"><h2>Custo acumulado no mês</h2>
-    <p class="dica">Cobrança da Meta por mensagem, somada desde o dia 1º deste mês (horário de Brasília) até agora, em todas as contas do WhatsApp.</p>
-    <div class="linha"><button class="primario" type="button" id="b-custos">Consultar custo do mês</button></div>
+    <div class="cartao"><h2>Custo do último período fechado</h2>
+    <p class="dica">Cobrança da Meta por mensagem, no último ciclo de cerca de 30 dias já fechado por ela, em todas as contas do WhatsApp. A Meta só libera esse valor depois que o ciclo termina — não dá pra ver o custo do período que ainda está em andamento.</p>
+    <div class="linha"><button class="primario" type="button" id="b-custos">Consultar último custo fechado</button></div>
     <div id="r-custos"></div></div>
     <div class="cartao"><h2>Catálogo do WhatsApp</h2>
     <p class="dica">Mostra ao cliente o botão "📒 Ver catálogo" no menu, com os produtos sem receita (perfumaria, suplementos, higiene) que tiverem foto própria cadastrada e preço. Medicamento nunca entra, por causa da restrição da Meta. A busca por nome do produto continua funcionando do jeito de sempre — o catálogo é só mais uma opção.</p>
@@ -1100,8 +1100,9 @@ document.addEventListener("click", async (ev) => {
       const tipos = (x.por_tipo || []).map((t) => `${esc(t.tipo)}: ${t.volume.toLocaleString("pt-BR")} msgs, ${fmt(t.custo)}`).join(" · ");
       return `<tr style="border-top:1px solid var(--borda)"><td>${esc(rotulo)}</td><td style="text-align:right">${fmt(x.custo)}</td><td style="font-size:12px;color:var(--cinza)">${tipos || "—"}</td></tr>`;
     }).join("");
+    const periodo = j.desde && j.ate ? `De ${new Date(j.desde).toLocaleDateString("pt-BR")} a ${new Date(j.ate).toLocaleDateString("pt-BR")}.` : "A Meta ainda não fechou nenhum ciclo para consultar.";
     saida.innerHTML = `<p style="font-size:22px;font-weight:600;margin:4px 0">${fmt(j.custo_total || 0)}</p>
-      <p class="dica">Custo acumulado é em dólar (USD), como a Meta cobra. Desde ${new Date(j.desde).toLocaleDateString("pt-BR")}.</p>
+      <p class="dica">Valor em dólar (USD), como a Meta cobra. ${periodo}</p>
       ${linhasConta ? `<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="text-align:left;color:var(--cinza)"><th>Conta</th><th style="text-align:right">Custo</th><th>Detalhe</th></tr></thead><tbody>${linhasConta}</tbody></table></div>` : `<p class="dica">Nenhum custo registrado no período.</p>`}`;
   } catch (e) { saida.innerHTML = `<p class="erro">Não consegui consultar. Tente de novo.</p>`; }
   b.disabled = false;
