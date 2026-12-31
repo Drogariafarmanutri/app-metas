@@ -33,7 +33,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.8.0 # fixa: com "latest" o GitHub às vezes recusa a consulta (rate limit) e a publicação falha
 
       - name: Publicar funções em produção
         run: supabase functions deploy --project-ref "$PROD_REF" --use-api --yes
