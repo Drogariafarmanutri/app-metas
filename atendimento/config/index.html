@@ -305,10 +305,6 @@ function htmlMeta() {
     <label>ID do catálogo (Commerce Manager)<input type="text" id="i-catalogo" value="${esc(S.catalogoId)}" placeholder="ex.: 1234567890123456"></label>
     <div class="linha"><button class="primario" type="button" id="b-catalogo-salvar">Salvar ID</button> <button class="sec" type="button" id="b-catalogo-sync">Sincronizar catálogo agora</button></div>
     <pre id="r-catalogo" style="white-space:pre-wrap;word-break:break-word;font-size:12px;margin-top:10px"></pre></div>
-    <div class="cartao"><h2>Agrupar mensagens do atendente</h2>
-    <p class="dica">Quando o atendente manda várias mensagens de texto seguidas (sem o cliente responder entre elas), o BOTFARMANUTRI espera alguns segundos e junta tudo numa mensagem só antes de enviar pro WhatsApp, reduzindo o custo cobrado pela Meta por mensagem. Só junta texto puro — foto, produto e atalho de encarte continuam saindo na hora. Deixe 0 para desativar.</p>
-    <label>Janela de espera (segundos)<input type="number" id="i-agrupar" min="0" max="20" step="1" value="${esc(String(S.agruparSeg))}"></label>
-    <div class="linha"><button class="primario" type="button" id="b-agrupar-salvar">Salvar</button></div></div>
     <div class="cartao"><h2>Pix Sicoob (só teste)</h2>
     <p class="dica">Confere se os segredos do Sicoob estão cadastrados, se este ambiente aceita o certificado e se o Sicoob entrega um token. Não cria cobrança. Nada secreto aparece.</p>
     <div class="linha"><button class="primario" type="button" id="b-sicoob">Testar o Sicoob</button></div>
@@ -340,7 +336,11 @@ function htmlHorario() {
       <p class="dica">Valores que aparecem para o atendente escolher no pedido. Separe por vírgula, de 1 a 99 (ex.: 3, 5, 7, 10, 12, 15). O robô lança o frete no Automatiza como o produto 53325, uma unidade por real.</p>
       <label>Valores<input type="text" id="i-fretes" inputmode="decimal" value="${esc(S.fretes)}"></label>
       <p class="erro" id="e-fretes"></p>
-      <div class="linha"><button class="primario" type="button" id="b-fretes">Salvar frete</button></div></div>`;
+      <div class="linha"><button class="primario" type="button" id="b-fretes">Salvar frete</button></div></div>
+    <div class="cartao"><h2>Agrupar mensagens do atendente</h2>
+      <p class="dica">Quando o atendente manda várias mensagens de texto seguidas (sem o cliente responder entre elas), o BOTFARMANUTRI espera alguns segundos e junta tudo numa mensagem só antes de enviar pro WhatsApp, reduzindo o custo cobrado pela Meta por mensagem. Só junta texto puro — foto, produto e atalho de encarte continuam saindo na hora. Deixe 0 para desativar.</p>
+      <label>Janela de espera (segundos)<input type="number" id="i-agrupar" min="0" max="20" step="1" value="${esc(String(S.agruparSeg))}"></label>
+      <div class="linha"><button class="primario" type="button" id="b-agrupar-salvar">Salvar</button></div></div>`;
 }
 function htmlAval() {
   const cfg = S.cfg || {}, lista = S.aval || [], n = lista.length;
