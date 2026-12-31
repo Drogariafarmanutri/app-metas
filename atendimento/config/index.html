@@ -250,7 +250,7 @@ async function salvarTexto(chave, texto) {
 function desenhar() {
   const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
-    <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="sair">Sair</button></div></div>
+    <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="logistica">🚚 Logística</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
     <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
@@ -770,6 +770,7 @@ document.addEventListener("click", async (ev) => {
   const b = ev.target.closest("button"); if (!b || !S.eu) return;
   try {
     if (b.dataset.ir === "voltar") return (location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../");
+    if (b.dataset.ir === "logistica") return (location.href = AMBIENTE_TESTE ? "../logistica/?ambiente=teste" : "../logistica/");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
     if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); if (S.aba === "met") carregarEstatNumeros(); return; }
     if (b.dataset.atualizarAgora) { carregarAgora(); return carregarListaPainel(); }

@@ -9,6 +9,14 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Rota de entrega no Google Maps** — inspirado numa funcionalidade do BotVendas. No pedido com entrega,
+  na tela do atendente, um botão "Abrir rota no Maps" leva direto ao endereço do cliente (sem precisar de
+  chave de API: usa o link público do Maps). Além disso, nova tela `/atendimento/logistica/` (só gerente,
+  mesmo login do atendimento) lista os pedidos já gravados no Automatiza com entrega pendente, agrupados
+  por bairro, com um link "Rota com N paradas" por bairro (até 9 paradas por link, limite do Maps) e um
+  filtro entre "Prontos pra sair" (cupom já faturado) e "Todos" (inclui ainda aguardando separação). Acesso
+  pelo botão "🚚 Logística" no topo de Configurações.
+
 - **Agrupar mensagens do atendente** — inspirado numa funcionalidade do BotVendas. Quando o atendente manda
   várias mensagens de texto puro seguidas (sem o cliente responder entre elas), o app espera alguns segundos
   (janela configurável em `/atendimento/config/`, 0 = desativado) e junta tudo numa mensagem só antes de

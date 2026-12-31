@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Logística de entregas · Farmanutri</title>
+<meta name="theme-color" content="#0E70AA">
+<link rel="icon" href="../../icones/icone-192.png">
+<script src="../temas.js"></script>
+<style>
+:root{--azul:#1978BC;--azul-escuro:#0E70AA;--gelo:#EAF3FD;--verde:#32753D;--amarelo:#FEDF34;--vermelho:#C62828;--tinta:#141414;--cinza:#4A5560;--borda:#D5E3F1;--campo:#8A99A8}
+*{box-sizing:border-box;margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);background:#F4F8FC;font-size:15px;line-height:1.4}
+button,input,select{font:inherit}
+.topo{background:var(--azul-escuro);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;z-index:5}
+.topo h1{font-size:18px}
+.topo button{background:rgba(255,255,255,.18);border:0;color:#fff;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer}
+main{max-width:720px;margin:0 auto;padding:14px}
+.filtros{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.filtros button{background:#fff;color:var(--azul-escuro);border:1.5px solid var(--azul);border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer}
+.filtros button[aria-pressed=true]{background:var(--azul);color:#fff}
+.regiao{background:#fff;border:1px solid var(--borda);border-radius:14px;padding:14px;margin-bottom:12px;display:grid;gap:8px}
+.regiao h2{font-size:16px;color:var(--azul-escuro);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.regiao h2 small{font-size:13px;color:var(--cinza);font-weight:500}
+.parada{border-top:1px solid var(--borda);padding-top:8px;display:grid;gap:2px}
+.parada:first-of-type{border-top:0;padding-top:0}
+.parada strong{font-size:14px}
+.parada span{font-size:13px;color:var(--cinza)}
+.parada a{font-size:13px;color:var(--azul-escuro);font-weight:600;text-decoration:none}
+.rota-link{display:inline-block;text-align:center;text-decoration:none;background:var(--azul);color:#fff;border-radius:10px;padding:10px 14px;font-weight:700}
+.rota-link.sec{background:#fff;color:var(--azul-escuro);border:1.5px solid var(--azul)}
+.dica{font-size:13px;color:var(--cinza)}
+.login,.bloqueio{max-width:380px;margin:12vh auto;padding:24px;background:#fff;border:1px solid var(--borda);border-radius:16px;display:grid;gap:12px}
+.login h1,.bloqueio h1{font-size:22px;color:var(--azul-escuro)}
+.login input{padding:12px;border:1.5px solid var(--campo);border-radius:10px;font-size:16px}
+.erro{color:var(--vermelho);font-size:14px;min-height:18px}
+.nada{padding:40px;text-align:center;color:var(--cinza)}
+</style>
+</head>
+<body>
+<div id="raiz"><div class="nada">Carregando…</div></div>
+<script src="../../config.js"></script>
+<script type="module">
+const CFG = { ...(window.APP_CONFIG || {}) };
+// ?ambiente=teste: usa o projeto de TESTES (nada aqui chega a clientes reais). Sem o parâmetro nada muda.
+const AMBIENTE_TESTE = new URLSearchParams(location.search).get("ambiente") === "teste";
+if (AMBIENTE_TESTE) {
+  CFG.SUPABASE_URL = "https://zffvzydvtsjsvjvqysgx.supabase.co";
+  CFG.SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpmZnZ6eWR2dHNqc3ZqdnF5c2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MTg4MzksImV4cCI6MjExMjQ5NDgzOX0.JejMGZL1Gl298d8x8QGaGI4kXIgh6_t8hQ9-1i3PrGQ"; // chave pública (anon) do projeto de testes
+  document.title = "TESTE · " + document.title;
+  const faixa = document.createElement("div");
+  faixa.textContent = "⚠ AMBIENTE DE TESTES — nada aqui chega a clientes reais";
+  faixa.style.cssText = "background:#b42318;color:#fff;text-align:center;padding:6px;font-weight:700;position:sticky;top:0;z-index:50";
+  document.body.prepend(faixa);
+}
+const DOMINIO_EMAIL = "vendedor.farmanutri.app";
+const raiz = document.getElementById("raiz");
+const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm");
+// Mesma chave de sessão do painel de atendimento e de configurações: quem já entrou num não precisa entrar de novo.
+const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const S = { eu: null, pedidos: [], fase: "faturado" }; // fase: "faturado" (saiu de separação, prontos pra rodar) ou "" (todos, aguardando inclusive)
+
+function telaLogin(erro = "") {
+  raiz.innerHTML = `
+    <form class="login" id="f-login" autocomplete="on">
+      <h1>Logística de entregas</h1>
+      <p class="dica">Área restrita ao gerente.</p>
+      <label>Seu código<input name="codigo" inputmode="numeric" autocomplete="username" required></label>
+      <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+      <p class="erro" role="alert">${esc(erro)}</p>
+      <button class="primario" style="background:var(--azul);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer" type="submit">Entrar</button>
+    </form>`;
+  document.getElementById("f-login").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const { error } = await sb.auth.signInWithPassword({ email: `${String(f.get("codigo")).trim()}@${DOMINIO_EMAIL}`, password: String(f.get("senha")) });
+    if (error) return telaLogin("Código ou senha incorretos.");
+    iniciar();
+  });
+}
+function telaBloqueio() {
+  raiz.innerHTML = `
+    <div class="bloqueio">
+      <h1>Acesso restrito</h1>
+      <p>Esta área é só para o gerente. Se você organiza as entregas e precisa dela, fale com a gerência.</p>
+      <a class="rota-link sec" href="../">Voltar ao atendimento</a>
+      <button class="rota-link sec" id="b-sair2" type="button">Sair</button>
+    </div>`;
+  document.getElementById("b-sair2").onclick = async () => { await sb.auth.signOut(); telaLogin(); };
+}
+
+// Endereço pronto pra passar ao Google Maps (sem precisar de chave de API: usa a URL pública "dir").
+function enderecoDe(p) {
+  const rua = String(p.rua || "").trim(), numero = String(p.numero || "").trim();
+  if (!rua || !numero) return "";
+  return [`${rua}, ${numero}`, p.bairro, p.cidade || "Montes Claros", p.uf || "MG", p.cep].filter(Boolean).join(", ");
+}
+const linkMaps1 = (endereco) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(endereco)}`;
+// Rota com várias paradas (o Maps aceita no máximo 9 waypoints pela URL pública, além do destino final).
+function linkMapsVarios(enderecos) {
+  const [destino, ...resto] = enderecos.slice().reverse(); // a última parada da lista vira o destino final
+  const waypoints = resto.reverse().slice(0, 9);
+  let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destino)}`;
+  if (waypoints.length) url += `&waypoints=${waypoints.map(encodeURIComponent).join("|")}`;
+  return url;
+}
+function normBairro(b) { return String(b || "").trim() || "Sem bairro informado"; }
+
+async function carregar() {
+  const { data, error } = await sb.from("wa_pedidos")
+    .select("id,conversa_id,nome,telefone,rua,numero,bairro,cidade,uf,cep,complemento,referencia,status,fase,automatiza_codigo,atualizado_em")
+    .eq("entrega", true).eq("status", "enviado").order("bairro").order("atualizado_em");
+  if (error) { console.error(error); toast("Não consegui carregar os pedidos."); return; }
+  S.pedidos = (data || []).filter((p) => p.fase !== "cancelado" && p.fase !== "entregue");
+}
+function toast(t) { const e = document.createElement("div"); e.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;z-index:20"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
+
+function desenhar() {
+  const pend = S.pedidos.filter((p) => S.fase === "" ? true : (p.fase || "") === S.fase);
+  const grupos = new Map();
+  for (const p of pend) {
+    const k = normBairro(p.bairro);
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(p);
+  }
+  const corpo = [...grupos.entries()].map(([bairro, lista]) => {
+    const enderecos = lista.map(enderecoDe).filter(Boolean);
+    const paradas = lista.map((p) => {
+      const end = enderecoDe(p);
+      const faseRot = p.fase === "faturado" ? "🚚 saiu para entrega" : "📦 aguardando separação";
+      return `<div class="parada"><strong>${esc(p.nome || "Cliente")}${p.automatiza_codigo ? ` <small style="font-weight:400;color:var(--cinza)">(cupom nº ${esc(p.automatiza_codigo)})</small>` : ""}</strong>
+        <span>${esc(end || "Endereço incompleto")}${p.complemento ? ` · ${esc(p.complemento)}` : ""}${p.referencia ? ` · ref.: ${esc(p.referencia)}` : ""}</span>
+        <span>${faseRot}${p.telefone ? ` · ${esc(p.telefone)}` : ""}</span>
+        ${end ? `<a href="${esc(linkMaps1(end))}" target="_blank" rel="noopener">📍 Abrir esta parada no Maps</a>` : ""}</div>`;
+    }).join("");
+    return `<div class="regiao"><h2>${esc(bairro)} <small>${lista.length} entrega${lista.length > 1 ? "s" : ""}</small></h2>
+      ${paradas}
+      ${enderecos.length > 1 ? `<a class="rota-link" href="${esc(linkMapsVarios(enderecos))}" target="_blank" rel="noopener">🗺 Rota com as ${enderecos.length} paradas</a>` : ""}</div>`;
+  }).join("");
+  raiz.innerHTML = `
+    <div class="topo"><h1>🚚 Logística de entregas</h1><button id="b-sair" type="button">Sair</button></div>
+    <main>
+      <div class="filtros">
+        <button type="button" data-fase="faturado" aria-pressed="${S.fase === "faturado"}">Prontos pra sair</button>
+        <button type="button" data-fase="" aria-pressed="${S.fase === ""}">Todos (inclui aguardando separação)</button>
+        <button type="button" id="b-atualizar">🔄 Atualizar</button>
+      </div>
+      ${pend.length ? corpo : `<p class="nada">Nenhuma entrega ${S.fase === "faturado" ? "pronta pra sair" : "pendente"} agora.</p>`}
+    </main>`;
+  document.getElementById("b-sair").onclick = async () => { await sb.auth.signOut(); telaLogin(); };
+  document.getElementById("b-atualizar").onclick = async () => { await carregar(); desenhar(); };
+  raiz.querySelectorAll("[data-fase]").forEach((b) => b.onclick = () => { S.fase = b.dataset.fase; desenhar(); });
+}
+
+async function iniciar() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return telaLogin();
+  S.eu = data.session.user.id;
+  const { data: v } = await sb.from("vendedores").select("gestor").eq("user_id", S.eu).maybeSingle();
+  if (v?.gestor !== true) { S.eu = null; return telaBloqueio(); }
+  raiz.innerHTML = `<div class="nada">Carregando…</div>`;
+  await carregar();
+  desenhar();
+}
+iniciar();
+</script>
+</body>
+</html>
