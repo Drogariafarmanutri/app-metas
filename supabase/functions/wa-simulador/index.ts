@@ -41,6 +41,7 @@ function interativoDe(waId: string | null): unknown {
   if (i.type === "button") return { botoes: (i.action?.buttons ?? []).map((b: any) => ({ id: b.reply.id, title: b.reply.title })) };
   if (i.type === "list") return { botao: i.action?.button, linhas: (i.action?.sections ?? []).flatMap((s: any) => s.rows ?? []).map((r: any) => ({ id: r.id, title: r.title, description: r.description ?? null })) };
   if (i.type === "flow") return { formulario: true };
+  if (i.type === "cta_url") return { link: { titulo: i.action?.parameters?.display_text, url: i.action?.parameters?.url } };
   return null;
 }
 
