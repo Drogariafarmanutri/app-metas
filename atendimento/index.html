@@ -976,6 +976,15 @@ function textoTotal() {
   const p = pedidoAberto(); if (!p) return "";
   return `*Total do seu pedido: ${brl(totalPedido(p))}*`;
 }
+// Endereço de entrega pronto pra passar ao Google Maps (sem precisar de chave de API: usa a URL pública "dir").
+// Só monta o link quando tem pelo menos rua + número (sem isso o Maps não acha nada útil).
+function enderecoParaMaps(p) {
+  const rua = String(val(p, "rua", "")).trim(), numero = String(val(p, "numero", "")).trim();
+  if (!rua || !numero) return "";
+  const partes = [`${rua}, ${numero}`, val(p, "bairro", ""), val(p, "cidade", "") || "Montes Claros", val(p, "uf", "") || "MG", val(p, "cep", "")].filter(Boolean);
+  return partes.join(", ");
+}
+const linkMaps = (endereco) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(endereco)}`;
 function pedidoHTML(c) {
   if (!S.pedidos.length) return "";
   const dono = minhas(c);
@@ -1005,7 +1014,7 @@ function pedidoHTML(c) {
           <label>Receber<select data-ped-campo="entrega" ${dis}><option value="1" ${entrega ? "selected" : ""}>Entrega</option><option value="0" ${entrega ? "" : "selected"}>Retirada</option></select></label>
           ${campo("nome", "Nome do cliente", 'maxlength="100"')}
           ${campo("cpf", "CPF (se tiver)", 'inputmode="numeric" maxlength="14"')}
-          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campoRua(p, dis)}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}
+          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campoRua(p, dis)}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}${enderecoParaMaps(p) ? `<a class="sec" style="text-decoration:none;display:inline-block;text-align:center" href="${esc(linkMaps(enderecoParaMaps(p)))}" target="_blank" rel="noopener">📍 Abrir rota no Maps</a>` : ""}
           <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${fretes().map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
           <label>Pagamento<select data-ped-campo="pagamento" ${dis}><option value="">Escolha…</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}" ${pag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
