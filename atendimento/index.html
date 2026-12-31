@@ -36,6 +36,7 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .lateral{display:flex;flex-direction:column;background:#fff;border-right:1px solid var(--borda);min-height:0}
 .topo{background:var(--azul);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .topo h1{font-size:18px}
+.lateral .topo,.lateral .topo .acoes{flex-wrap:wrap}
 .topo .logado{font-size:12px;opacity:.9;margin-top:2px}
 .selo-atd{display:inline-block;margin-top:3px;font-size:11px;font-weight:700;padding:1px 8px;border-radius:9px;background:var(--gelo);color:var(--azul-escuro)}
 .topo .acoes{display:flex;gap:6px}
@@ -46,6 +47,16 @@ h1,h2{font-family:"Baloo 2",system-ui,sans-serif;margin:0}
 .abas .n{display:inline-block;min-width:18px;padding:0 4px;border-radius:10px;background:var(--gelo);font-size:12px;margin-left:3px}
 .abas .n.alerta{background:var(--amarelo);color:var(--tinta)}
 .lista{overflow:auto;flex:1;min-height:0}
+.busca-conv{display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid var(--borda);background:#fff}
+.busca-conv input{flex:1;min-width:0;padding:8px 10px;border:1.5px solid var(--campo);border-radius:10px;font-size:14px}
+.busca-conv button{flex:none;border:0;border-radius:10px;padding:8px 12px;font-size:13px;font-weight:700;background:var(--azul-escuro);color:#fff}
+.busca-info{padding:8px 14px;font-size:13px;color:var(--cinza);background:var(--gelo);border-bottom:1px solid var(--borda);display:flex;gap:8px;align-items:center;justify-content:space-between}
+.busca-info button{flex:none;background:none;border:0;color:var(--azul-escuro);font-weight:700;font-size:13px}
+.item .trecho{font-size:13px;margin-top:4px;overflow-wrap:anywhere}
+mark{background:var(--amarelo);color:var(--tinta);border-radius:3px;padding:0 1px}
+.b.achada{outline:3px solid var(--amarelo);outline-offset:2px}
+.barra-achada{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 14px;background:var(--gelo);border-bottom:1px solid var(--borda);font-size:13px}
+.barra-achada button{flex:none;border:1.5px solid var(--azul);background:#fff;color:var(--azul-escuro);border-radius:8px;padding:4px 10px;font-size:13px;font-weight:600}
 .item{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid var(--borda);padding:12px 14px}
 .item[aria-current=true]{background:var(--gelo)}
 .item .l1{display:flex;justify-content:space-between;gap:8px;font-weight:700}
@@ -121,7 +132,7 @@ html[data-tema="black-friday"] .topo{background:linear-gradient(135deg,#111,#2B2
 html[data-tema="black-friday"] .item[aria-current=true]{background:#FFF4D6}
 @media (max-width:1239px){
   .chat,.info,.info-ped,.info-prod{display:contents}
-  .cab{order:1}.pedido{order:2}.msgs{order:3}.aviso{order:4}.prod,.barra-prod{order:5}.sugestao{order:6}.atalhos{order:7}.anexo{order:8}.compor{order:9}
+  .cab{order:1}.barra-achada{order:1}.pedido{order:2}.msgs{order:3}.aviso{order:4}.prod,.barra-prod{order:5}.sugestao{order:6}.atalhos{order:7}.anexo{order:8}.compor{order:9}
 }
 .painel .cab{background:#fff;border-bottom:1px solid var(--borda);padding:10px 14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .painel .cab .quem{flex:1;min-width:140px}
@@ -216,6 +227,7 @@ html[data-tema="black-friday"] .item[aria-current=true]{background:#FFF4D6}
 @media (max-width:760px){
   .app{grid-template-columns:1fr}
   .app.com-conversa .lateral{display:none}
+  .lateral{min-width:0;width:100%}
   .app:not(.com-conversa) .painel{display:none}
   .voltar{display:block}
   .b{max-width:88%}
@@ -297,6 +309,7 @@ function inserirNoTexto(txt) {
   S.rascunhos[S.aberta] = box.value; box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 140) + "px";
 }
 const S = {
+  busca: { q: "", termo: "", res: null, erro: "", buscando: false, conv: null, n: 0 }, achada: null, // pesquisa de conversas
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {}, enviandoFoto: null },
@@ -490,13 +503,69 @@ async function carregarEncerradas() {
   if (error) return console.error(error);
   S.encerradas = data || [];
 }
+// ---- pesquisa por nome, telefone ou texto das mensagens (função wa_pesquisar: o banco decide o que cada um pode ver)
+async function pesquisar() {
+  const B = S.busca, termo = B.q.trim();
+  if (semAcento(termo).replace(/[^a-z0-9]/g, "").length < 3) { B.res = null; B.erro = "Digite pelo menos 3 letras ou números."; return desenhar(); }
+  const n = ++B.n;
+  B.buscando = true; B.erro = ""; B.termo = termo; desenhar();
+  const { data, error } = await sb.rpc("wa_pesquisar", { p_termo: termo, p_conversa: B.conv?.id || null });
+  if (n !== B.n) return; // já começou outra pesquisa (ou ela foi fechada)
+  B.buscando = false;
+  if (error) { console.error("pesquisa", error); B.res = null; B.erro = error.code === "PGRST202" ? "A pesquisa ainda não foi ativada no banco." : "Não consegui pesquisar. Tente de novo."; }
+  else B.res = data || [];
+  desenhar();
+}
+function fecharPesquisa() { S.busca = { q: "", termo: "", res: null, erro: "", buscando: false, conv: null, n: S.busca.n + 1 }; }
+// Destaca no trecho as palavras procuradas (compara sem acento, mostra o texto original).
+function realcar(texto, termo) {
+  const letras = [...String(texto ?? "")], base = letras.map((l) => semAcento(l)[0] || " ").join("");
+  const marca = new Array(letras.length).fill(false);
+  for (const w of semAcento(termo).split(/[^a-z0-9]+/).filter(Boolean)) {
+    for (let i = base.indexOf(w); i >= 0; i = base.indexOf(w, i + 1)) if (!i || !/[a-z0-9]/.test(base[i - 1])) marca.fill(true, i, i + w.length);
+  }
+  let h = "";
+  letras.forEach((l, i) => { if (marca[i] && !marca[i - 1]) h += "<mark>"; h += esc(l); if (marca[i] && !marca[i + 1]) h += "</mark>"; });
+  return h;
+}
+const quando = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }) : "");
+function pesquisaHTML() {
+  const B = S.busca;
+  const topo = `<form class="busca-conv" id="f-busca" role="search"><label class="sr" for="q-conv">Pesquisar conversas</label><input id="q-conv" type="search" autocomplete="off" maxlength="100" placeholder="${B.conv ? "Palavra na conversa deste cliente" : "Nome, telefone ou mensagem"}" value="${esc(B.q)}"><button type="submit">Buscar</button></form>`;
+  const info = B.conv ? `<div class="busca-info"><span>🔍 Só nas conversas de <b>${esc(B.conv.nome)}</b></span><button type="button" id="b-busca-todos">Buscar em todos</button></div>` : "";
+  if (B.buscando) return { topo: topo + info, lista: `<div class="vazio">Pesquisando…</div>` };
+  if (B.erro) return { topo: topo + info + `<div class="busca-info" role="alert"><span>${esc(B.erro)}</span><button type="button" id="b-busca-fechar">Fechar</button></div>`, lista: null };
+  if (!B.res) return { topo: topo + (info && info.replace("Buscar em todos</button>", "Buscar em todos</button><button type=\"button\" id=\"b-busca-fechar\">Fechar</button>")), lista: null };
+  const nMsg = B.res.filter((r) => r.tipo === "mensagem").length;
+  const cab = `<div class="busca-info"><span>${B.res.length ? `${B.res.length} resultado${B.res.length > 1 ? "s" : ""} para “${esc(B.termo)}”${nMsg >= 40 ? " (as 40 mensagens mais recentes)" : ""}` : `Nada encontrado para “${esc(B.termo)}”`}</span><button type="button" id="b-busca-fechar">Fechar pesquisa</button></div>`;
+  const itens = B.res.map((r, i) => `<button class="item" data-achado="${i}"><div class="l1"><span>${r.tipo === "cliente" ? realcar(r.nome || "Cliente", B.termo) : esc(r.nome || fone(r.telefone))}</span><span>${quando(r.quando)}</span></div>
+    <div class="l2">${esc(fone(r.telefone))}<span class="etq">${r.status === "fechada" ? "encerrada" : r.status === "bot" ? "robô" : r.status === "fila" ? "fila" : "em atendimento"}</span></div>
+    ${r.tipo === "mensagem" ? `<div class="trecho">${r.origem === "cliente" ? "👤" : "💬 Atendente:"} ${realcar(r.trecho, B.termo)}</div>` : ""}</button>`).join("");
+  return { topo: topo + info + cab, lista: itens || `<div class="vazio">Tente outra palavra ou o telefone do cliente.${S.gerente ? "" : " Você encontra só as conversas que são suas."}</div>` };
+}
+async function abrirAchado(r) {
+  if (!S.conversas.some((c) => c.id === r.conversa_id)) {
+    const { data: c, error } = await sb.from("wa_conversas").select("id,status,vendedor_id,setor,etapa,ultima_msg_em,ultima_msg_cliente_em,numero_id,cancelada_motivo,cancelada_obs,cancelada_em,wa_contatos(nome,telefone)").eq("id", r.conversa_id).maybeSingle();
+    if (error || !c) { console.error(error); return toast("Não consegui abrir essa conversa."); }
+    S.extra = c;
+  }
+  S.achada = r.tipo === "mensagem" ? { conv: r.conversa_id, id: r.mensagem_id, quando: r.quando, rolada: false } : null;
+  S.aberta = r.conversa_id; S.naoLidas.delete(S.aberta); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; S.indicCestaSig = null; S.indicacoes = [];
+  desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; desenhar();
+}
 async function carregarMsgs() {
   if (!S.aberta) return;
   const id = S.aberta;
-  const { data, error } = await sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em,midia_path,midia_mime,midia_nome,vendedor_id").eq("conversa_id", id).order("criado_em", { ascending: true }).limit(300);
+  const ler = () => sb.from("wa_mensagens").select("id,direcao,origem,tipo,texto,status_envio,criado_em,midia_path,midia_mime,midia_nome,vendedor_id").eq("conversa_id", id);
+  const alvo = S.achada?.conv === id ? S.achada : null;
+  // Sempre as mais recentes; vindo da pesquisa, as que ficam em volta da mensagem encontrada.
+  const partes = await Promise.all(alvo
+    ? [ler().lte("criado_em", alvo.quando).order("criado_em", { ascending: false }).limit(150), ler().gt("criado_em", alvo.quando).order("criado_em", { ascending: true }).limit(150)]
+    : [ler().order("criado_em", { ascending: false }).limit(300)]);
+  const error = partes.find((p) => p.error)?.error;
   if (error) return console.error(error);
-  if (S.aberta !== id) return;
-  S.msgs = data || [];
+  if (S.aberta !== id || (S.achada?.conv === id ? S.achada : null) !== alvo) return;
+  S.msgs = [...(partes[0].data || []).reverse(), ...(partes[1]?.data || [])];
   // Links assinados (1 h) para as mídias; guarda no cache para não pedir de novo a cada atualização.
   S.urls = S.urls || {};
   S.msgs.forEach((m) => {
@@ -641,6 +710,10 @@ function desenhar() {
   const foco = document.activeElement?.id;
   const rasc = document.getElementById("texto")?.value;
   if (S.aberta && rasc != null) S.rascunhos[S.aberta] = rasc;
+  if (S.achada && S.achada.conv !== S.aberta) S.achada = null; // saiu da conversa: volta a abrir no fim
+  const rolagem = S.achada?.rolada ? document.getElementById("msgs")?.scrollTop : null;
+  const rolagemLista = S.busca.res ? document.querySelector(".lista")?.scrollTop : null;
+  const pesq = pesquisaHTML();
   const nFila = porAba("fila").length, nMeus = porAba("meus").length, nBot = porAba("bot").length, nSep = porAba("sep").length, nSepMsg = porAba("sep").filter(clienteEscreveuNaSep).length;
   const lista = S.aba === "equipe" ? [...porAba("equipe"), ...S.encerradas] : porAba(S.aba);
   raiz.innerHTML = `
@@ -662,12 +735,20 @@ function desenhar() {
         <button role="tab" data-aba="bot" aria-selected="${S.aba === "bot"}">Robô<span class="n">${nBot}</span></button>
         ${S.gerente || S.transHoje.size ? `<button role="tab" data-aba="equipe" aria-selected="${S.aba === "equipe"}">Equipe<span class="n">${porAba("equipe").length}</span></button>` : ""}
       </div>
-      <div class="lista">${lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "sep" ? "Nenhum pedido esperando separação." : S.aba === "meus" ? "Você não está atendendo ninguém." : S.aba === "equipe" ? "Nenhum atendimento em andamento nem encerrado." : "Nenhuma conversa com o robô."}</div>`}</div>
+      ${pesq.topo}
+      <div class="lista">${pesq.lista != null ? pesq.lista : lista.length ? lista.map(itemHTML).join("") : `<div class="vazio">${S.aba === "fila" ? "Ninguém esperando. 🎉" : S.aba === "sep" ? "Nenhum pedido esperando separação." : S.aba === "meus" ? "Você não está atendendo ninguém." : S.aba === "equipe" ? "Nenhum atendimento em andamento nem encerrado." : "Nenhuma conversa com o robô."}</div>`}</div>
     </section>
     <section class="painel" aria-label="Conversa">${painelHTML()}</section>
   </div>${dialogoHTML()}`;
   const m = document.getElementById("msgs");
   if (m) m.scrollTop = m.scrollHeight;
+  if (m && S.achada) {
+    const a = document.getElementById("m-" + S.achada.id);
+    if (rolagem != null) m.scrollTop = rolagem;
+    else if (a) { m.scrollTop += a.getBoundingClientRect().top - m.getBoundingClientRect().top - m.clientHeight / 3; S.achada.rolada = true; }
+  }
+  if (rolagemLista) { const l = document.querySelector(".lista"); if (l) l.scrollTop = rolagemLista; }
+  if (foco === "q-conv") { const q = document.getElementById("q-conv"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
   const t = document.getElementById("texto");
   if (foco === "q-prod") { const qp = document.getElementById("q-prod"); if (qp) { qp.focus(); qp.setSelectionRange(qp.value.length, qp.value.length); } }
   if (t) { t.value = S.rascunhos[S.aberta] || ""; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; if (foco === "texto") { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
@@ -797,11 +878,12 @@ function painelHTML() {
       const ocupado = S.receitaCarregando === m.id;
       receitaExtra = `<div class="receita-wrap"><button type="button" data-receita-analisar="${m.id}" ${ocupado ? "disabled" : ""}>${ocupado ? "📋 Analisando…" : "📋 Analisar foto (nome e princípio ativo)"}</button>${S.receitaAnalise?.msgId === m.id ? `<div class="receita-result"><div class="receita-t">📋 O que a IA leu na foto (confira antes de confiar — não é diagnóstico)</div><div class="receita-txt">${esc(S.receitaAnalise.texto)}</div></div>` : ""}</div>`;
     }
-    return `${sep}<div class="b ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>${receitaExtra}`;
+    return `${sep}<div id="m-${m.id}" class="b ${S.achada?.id === m.id ? "achada" : ""} ${m.direcao} ${m.origem === "bot" ? "bot" : ""} ${m.status_envio === "failed" ? "falhou" : ""}">${quem}${conteudo}<span class="meta">${hora(m.criado_em)}${st}</span></div>${receitaExtra}`;
   }).join("");
   return `<div class="chat">
     <div class="cab"><button class="voltar" id="b-voltar" aria-label="Voltar à lista">‹</button>
-      <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${c.status === "atendendo" && c.vendedor_id ? `<span class="selo-atd">👤 Atendendo: ${esc(nomeAtendente(c.vendedor_id))}${dono ? " (você)" : ""}</span>` : ""}${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${botoes}</div>
+      <div class="quem"><strong>${esc(nomeDe(c))}</strong><span>${esc(fone(c.wa_contatos?.telefone))}</span>${c.status === "atendendo" && c.vendedor_id ? `<span class="selo-atd">👤 Atendendo: ${esc(nomeAtendente(c.vendedor_id))}${dono ? " (você)" : ""}</span>` : ""}${S.cliente ? `<span class="selo-cli" title="Cliente cadastrado no Automatiza">✔ Cliente cadastrado nº ${S.cliente.automatiza_codigo}${S.cliente.nome ? ` · ${esc(S.cliente.nome)}` : ""}</span>` : ""}</div>${ocultar ? "" : `<button class="sec" id="b-buscar-aqui" title="Procurar uma palavra nas conversas deste cliente">🔍 Procurar</button>`}${botoes}</div>
+    ${S.achada && !ocultar ? `<div class="barra-achada"><span>Mostrando a mensagem encontrada na pesquisa</span><button type="button" id="b-ir-fim">Ir para as mais recentes ↓</button></div>` : ""}
     <div class="msgs" id="msgs">${bolhas || `<div class="nada">Sem mensagens.</div>`}</div>
     ${aviso ? `<p class="aviso ${!dono && (S.gerente || S.transHoje.has(c.id)) ? "leitura" : ""}">${esc(aviso)}</p>` : ""}
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
@@ -1183,7 +1265,7 @@ raiz.addEventListener("click", async (ev) => {
   if (!t) return;
   if (t.dataset.emoji) return inserirNoTexto(t.dataset.emoji);
   if (t.id === "b-emoji") { S.emoji = !S.emoji; desenhar(); return; }
-  if (t.dataset.aba) { S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
+  if (t.dataset.aba) { fecharPesquisa(); S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
   if (t.dataset.recadoOk) {
     const id = Number(t.dataset.recadoOk);
     const conv = t.dataset.recadoAbrir;
@@ -1199,11 +1281,21 @@ raiz.addEventListener("click", async (ev) => {
     }
     return;
   }
+  if (t.dataset.achado != null) { const r = S.busca.res?.[Number(t.dataset.achado)]; return r && abrirAchado(r); }
   if (t.classList.contains("item")) {
     S.aberta = t.dataset.id; S.naoLidas.delete(S.aberta); atualizarTitulo(); S.msgs = []; S.pedidos = []; S.cliente = null; S.cupom = null; S.ultimaCompra = null; S.indicCestaSig = null; S.indicacoes = []; desenhar(); await carregarMsgs(); await carregarPedidos(); await carregarCliente(); S.sig = null; return desenhar();
   }
   switch (t.id) {
     case "b-voltar": S.aberta = null; return desenhar();
+    case "b-busca-fechar": fecharPesquisa(); return desenhar();
+    case "b-busca-todos": S.busca.conv = null; if (S.busca.q.trim()) return pesquisar(); return desenhar();
+    case "b-buscar-aqui": {
+      const c = atual(); if (!c) return;
+      fecharPesquisa(); S.busca.conv = { id: c.id, nome: nomeDe(c) };
+      if (matchMedia("(max-width:760px)").matches) S.aberta = null; // no celular a pesquisa fica na tela da lista
+      desenhar(); document.getElementById("q-conv")?.focus(); return;
+    }
+    case "b-ir-fim": S.achada = null; await carregarMsgs(); return desenhar();
     case "b-sair": await sb.auth.signOut(); S.eu = null; return telaLogin();
     case "b-config": location.href = "config/"; return;
     case "b-posvenda-ir": location.href = "posvenda/"; return;
@@ -1416,6 +1508,7 @@ raiz.addEventListener("click", async (ev) => {
   }
 });
 raiz.addEventListener("submit", async (ev) => {
+  if (ev.target.id === "f-busca") { ev.preventDefault(); S.busca.q = document.getElementById("q-conv").value; return pesquisar(); }
   if (ev.target.id !== "f-env") return;
   ev.preventDefault();
   const box = document.getElementById("texto");
@@ -1424,6 +1517,7 @@ raiz.addEventListener("submit", async (ev) => {
   const livre = S.anexoLivre[id];
   if ((!texto && !livre) || S.ocupado) return;
   S.ocupado = true; if (livre) S.enviandoAnexo = true; box.disabled = true;
+  S.achada = null; // respondeu: volta para o fim da conversa
   try {
     if (livre) await chamar({ conversa_id: id, acao: "anexo_enviar", mime: livre.mime, base64: livre.base64, texto });
     else await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id, preco_final: S.anexo[id].preco } : {}) });
@@ -1517,6 +1611,7 @@ raiz.addEventListener("input", (ev) => {
   if (S.dialogo?.tipo === "posvenda" && ev.target.id === "d-resumo") { S.dialogo.resumo = ev.target.value; return; }
   if (S.dialogo?.tipo === "recado" && ev.target.id === "d-texto") { S.dialogo.texto = ev.target.value; const b = document.getElementById("b-dlg-ok"); if (b) b.disabled = ev.target.value.trim().length < 2; return; }
   if (editarPedido(ev)) return;
+  if (ev.target.id === "q-conv") { S.busca.q = ev.target.value; return; }
   if (ev.target.id === "q-prod") { S.prod.q = ev.target.value; return buscarProduto(); }
   if (ev.target.id?.startsWith("busca-end-q-")) {
     const pid = Number(ev.target.id.slice("busca-end-q-".length));

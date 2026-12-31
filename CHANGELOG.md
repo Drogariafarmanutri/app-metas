@@ -9,6 +9,12 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Pesquisa de conversas e mensagens** — campo de busca acima da lista: acha por nome, telefone ou palavra dita
+  na conversa (cliente ou atendente), sem diferenciar acentos, e abre a conversa já na mensagem encontrada. Dentro
+  da conversa, "🔍 Procurar" busca só naquele cliente. Gerente acha tudo, inclusive o histórico do BotVendas; o
+  vendedor só acha o texto das conversas que são dele. De quebra, conversa com mais de 300 mensagens passa a abrir
+  nas mais recentes (antes mostrava as mais antigas). **Antes de liberar:** aplicar a migração `20270119`.
+
 - **Cargo ENTREGADOR + marcar entrega concluída + link de rota reativo** — três ajustes na rota de entrega:
   o botão "Abrir rota no Maps" no pedido agora atualiza sozinho (sem precisar salvar) assim que o atendente
   digita rua/número/bairro/CEP, pra já ajudar a decidir o frete pela distância. Novo cargo **entregador**
