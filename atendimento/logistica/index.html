@@ -109,14 +109,23 @@ function enderecoDe(p) {
   if (!rua || !numero) return "";
   return [`${rua}, ${numero}`, p.bairro, p.cidade || "Montes Claros", p.uf || "MG", p.cep].filter(Boolean).join(", ");
 }
-const linkMaps1 = (endereco) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(endereco)}`;
-// Rota com várias paradas (o Maps aceita no máximo 9 waypoints pela URL pública, além do destino final).
+// Toda entrega sai da Matriz: a rota e os quilômetros são sempre contados de lá, não de onde está quem abre o link.
+const SAIDA_ENTREGAS = "Avenida das Américas, 170, Doutor João Alves, Montes Claros, MG";
+const linkMaps1 = (endereco) => linkMapsVarios([endereco]);
+// Rota com várias paradas: a última da lista é o destino final (o Maps aceita no máximo 9 paradas no meio do caminho).
+const PARADAS_POR_ROTA = 10;
 function linkMapsVarios(enderecos) {
-  const [destino, ...resto] = enderecos.slice().reverse(); // a última parada da lista vira o destino final
-  const waypoints = resto.reverse().slice(0, 9);
-  let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destino)}`;
-  if (waypoints.length) url += `&waypoints=${waypoints.map(encodeURIComponent).join("|")}`;
+  const meio = enderecos.slice(0, -1);
+  let url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(SAIDA_ENTREGAS)}&destination=${encodeURIComponent(enderecos[enderecos.length - 1])}&travelmode=driving`;
+  if (meio.length) url += `&waypoints=${meio.map(encodeURIComponent).join("%7C")}`;
   return url;
+}
+// Mais de 10 entregas no bairro: divide em mais de uma rota, para nenhuma parada ficar de fora.
+function rotasHTML(enderecos) {
+  if (enderecos.length < 2) return "";
+  const rotas = [];
+  for (let i = 0; i < enderecos.length; i += PARADAS_POR_ROTA) rotas.push([i, enderecos.slice(i, i + PARADAS_POR_ROTA)]);
+  return rotas.map(([i, l]) => `<a class="rota-link" href="${esc(linkMapsVarios(l))}" target="_blank" rel="noopener">🗺 ${rotas.length === 1 ? `Rota com as ${l.length} paradas` : `Rota com as paradas ${i + 1} a ${i + l.length}`}</a>`).join("");
 }
 function normBairro(b) { return String(b || "").trim() || "Sem bairro informado"; }
 
@@ -149,7 +158,7 @@ function desenhar() {
     }).join("");
     return `<div class="regiao"><h2>${esc(bairro)} <small>${lista.length} entrega${lista.length > 1 ? "s" : ""}</small></h2>
       ${paradas}
-      ${enderecos.length > 1 ? `<a class="rota-link" href="${esc(linkMapsVarios(enderecos))}" target="_blank" rel="noopener">🗺 Rota com as ${enderecos.length} paradas</a>` : ""}</div>`;
+      ${rotasHTML(enderecos)}</div>`;
   }).join("");
   raiz.innerHTML = `
     <div class="topo"><h1>🚚 Logística de entregas</h1><div>${S.gerente ? `<button id="b-ir-atendimento" type="button">Atendimento</button> ` : ""}<button id="b-sair" type="button">Sair</button></div></div>
