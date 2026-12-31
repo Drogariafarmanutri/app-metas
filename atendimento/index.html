@@ -985,7 +985,7 @@ function pedidoHTML(c) {
           <label>Receber<select data-ped-campo="entrega" ${dis}><option value="1" ${entrega ? "selected" : ""}>Entrega</option><option value="0" ${entrega ? "" : "selected"}>Retirada</option></select></label>
           ${campo("nome", "Nome do cliente", 'maxlength="100"')}
           ${campo("cpf", "CPF (se tiver)", 'inputmode="numeric" maxlength="14"')}
-          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campoRua(p, dis)}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}${enderecoParaMaps(p) ? `<a class="sec" style="text-decoration:none;display:inline-block;text-align:center" href="${esc(linkMaps(enderecoParaMaps(p)))}" target="_blank" rel="noopener">📍 Abrir rota no Maps</a>` : ""}
+          ${entrega ? `<p class="aviso-end">📍 Confirme o endereço com o cliente (pode vir da última entrega).</p>${campoRua(p, dis)}${campo("numero", "Número", 'maxlength="20"')}${campo("bairro", "Bairro", 'maxlength="100"')}${campo("cep", "CEP", 'inputmode="numeric" maxlength="9"')}${campo("complemento", "Complemento", 'maxlength="100"')}${campo("referencia", "Ponto de referência", 'maxlength="200"')}<a id="ped-maps-${p.id}" class="sec" style="text-decoration:none;display:${enderecoParaMaps(p) ? "inline-block" : "none"};text-align:center" href="${esc(linkMaps(enderecoParaMaps(p)))}" target="_blank" rel="noopener">📍 Abrir rota no Maps <small style="font-weight:400">(veja a distância pra cobrar o frete)</small></a>
           <label>Frete<select data-ped-campo="frete" ${dis}><option value="" ${val(p, "frete") === "" || val(p, "frete") === null ? "selected" : ""}>Escolha…</option>${fretes().map((f) => `<option value="${f}" ${Number(val(p, "frete")) === f && val(p, "frete") !== "" && val(p, "frete") !== null ? "selected" : ""}>R$ ${f},00</option>`).join("")}${frete}</select></label>` : ""}
           <label>Pagamento<select data-ped-campo="pagamento" ${dis}><option value="">Escolha…</option>${Object.entries(FORMAS).map(([k, v]) => `<option value="${k}" ${pag === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           ${pag === "DINHEIRO" ? campo("troco_para", "Troco para (R$)", 'inputmode="decimal"') : ""}
@@ -1449,6 +1449,12 @@ function editarPedido(ev) {
   if (el.dataset.pedCampo === "vendedor_id") localStorage.setItem("vendedor_id", el.value);
   const tot = brl(totalPedido(p));
   [`ped-total-${pid}`, `ped-total2-${pid}`].forEach((i) => { const x = document.getElementById(i); if (x) x.textContent = tot; });
+  // Endereço mexido (rua/número/bairro/cep): atualiza o link do Maps na hora, sem esperar o próximo redesenho —
+  // é assim que o vendedor vê a distância e decide o frete enquanto ainda está digitando.
+  if (["rua", "numero", "bairro", "cep"].includes(el.dataset.pedCampo)) {
+    const a = document.getElementById(`ped-maps-${pid}`);
+    if (a) { const end = enderecoParaMaps(p); a.href = linkMaps(end); a.style.display = end ? "inline-block" : "none"; }
+  }
   return true;
 }
 raiz.addEventListener("change", async (ev) => {
@@ -1529,6 +1535,11 @@ async function iniciar() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
+  // Cargo entregador: só enxerga o painel de logística, nunca a tela de atendimento.
+  try {
+    const { data: v } = await sb.from("vendedores").select("gestor, entregador").eq("user_id", S.eu).maybeSingle();
+    if (v?.entregador === true && v?.gestor !== true) { location.href = AMBIENTE_TESTE ? "logistica/?ambiente=teste" : "logistica/"; return; }
+  } catch (e) { console.error("checagem entregador", e); }
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
   await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje(), carregarTransferenciasEstoque(), carregarRecados()]);
   // ?abrir=ID (link do painel gerencial): o gerente abre direto essa conversa, mesmo encerrada.
