@@ -125,7 +125,7 @@ function rotasHTML(enderecos) {
   if (enderecos.length < 2) return "";
   const rotas = [];
   for (let i = 0; i < enderecos.length; i += PARADAS_POR_ROTA) rotas.push([i, enderecos.slice(i, i + PARADAS_POR_ROTA)]);
-  return rotas.map(([i, l]) => `<a class="rota-link" href="${esc(linkMapsVarios(l))}" target="_blank" rel="noopener">🗺 ${rotas.length === 1 ? `Rota com as ${l.length} paradas` : `Rota com as paradas ${i + 1} a ${i + l.length}`}</a>`).join("");
+  return rotas.map(([i, l]) => `<a class="rota-link" href="${esc(linkMapsVarios(l))}" target="_blank" rel="noopener">🗺 ${rotas.length === 1 ? `Rota com as ${l.length} paradas` : l.length === 1 ? `Rota com a parada ${i + 1}` : `Rota com as paradas ${i + 1} a ${i + l.length}`}</a>`).join("");
 }
 function normBairro(b) { return String(b || "").trim() || "Sem bairro informado"; }
 
