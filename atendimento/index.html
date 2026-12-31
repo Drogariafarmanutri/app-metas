@@ -317,6 +317,7 @@ const S = {
   indicacoes: [], indicCestaSig: null,
   equipe: [], motivos: [], dialogo: null, encerradas: [], minhasVistas: null, transHoje: new Set(), transfEstoque: [],
   receitaCarregando: null, receitaAnalise: null,
+  agruparSeg: 0, bufferMsg: {}, // bufferMsg[conversaId] = { texto, timer, desde } — mensagens de texto do atendente aguardando pra juntar antes de enviar
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -642,6 +643,8 @@ async function carregarVendedores() {
   } catch (e) { S.fretes = null; }
   // O botão "Cobrar por Pix" só aparece quando o gerente liga o Pix (wa_config pix_ativo = sim), depois de cadastrar os segredos do Sicoob.
   try { const { data: px } = await sb.from("wa_config").select("valor").eq("chave", "pix_ativo").maybeSingle(); S.pixAtivo = String(px?.valor || "").trim().toLowerCase() === "sim"; } catch (e) { S.pixAtivo = false; }
+  // Janela (em segundos) pra juntar mensagens de texto seguidas do atendente antes de enviar (0 = desativado). Configurado em /atendimento/config/.
+  try { const { data: ag } = await sb.from("wa_config").select("valor").eq("chave", "agrupar_mensagens_segundos").maybeSingle(); S.agruparSeg = Math.max(0, Math.min(20, Math.round(Number(ag?.valor) || 0))); } catch (e) { S.agruparSeg = 0; }
 }
 async function carregarRapidas() {
   const { data } = await sb.from("wa_respostas_rapidas").select("atalho,texto,setores,imagens,produtos,valida_ate").order("atalho");
@@ -650,6 +653,7 @@ async function carregarRapidas() {
 }
 async function chamar(corpo) {
   const { data } = await sb.auth.getSession();
+  S.tokenCache = data.session?.access_token || S.tokenCache; // guardado só pra conseguir esvaziar o agrupamento de mensagens ao fechar a aba (ver flushBuffer/beforeunload)
   const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-send`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY },
@@ -659,6 +663,36 @@ async function chamar(corpo) {
   if (!r.ok) throw Object.assign(new Error(j.error || `erro_${r.status}`), { detalhe: j.detalhe });
   return j;
 }
+// ---- agrupamento de mensagens do atendente: junta textos seguidos numa janela de tempo antes de mandar pra Meta (reduz custo por mensagem)
+function temBufferPendente(conversaId) { return !!S.bufferMsg[conversaId]; }
+async function flushBuffer(conversaId) {
+  const buf = S.bufferMsg[conversaId];
+  if (!buf) return;
+  clearTimeout(buf.timer);
+  delete S.bufferMsg[conversaId];
+  if (S.aberta === conversaId) desenhar(); // tira o indicador "será enviado em breve"
+  try { await chamar({ conversa_id: conversaId, texto: buf.texto }); await atualizar(true); }
+  catch (e) { // não saiu: devolve o texto à caixa do atendente, para não se perder
+    console.error("flushBuffer", e);
+    const cx = S.aberta === conversaId ? document.getElementById("texto") : null;
+    S.rascunhos[conversaId] = [buf.texto, cx ? cx.value : S.rascunhos[conversaId]].filter(Boolean).join("\n");
+    if (cx) cx.value = S.rascunhos[conversaId];
+    toast(msgErro(e));
+  }
+}
+// Ao fechar/recarregar a aba: manda os textos pendentes sem esperar resposta (keepalive), pra não perder mensagem já "enviada" aos olhos do atendente.
+window.addEventListener("pagehide", () => {
+  const pendentes = Object.entries(S.bufferMsg);
+  if (!pendentes.length || !S.tokenCache) return;
+  for (const [conversaId, buf] of pendentes) {
+    clearTimeout(buf.timer);
+    fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-send`, {
+      method: "POST", keepalive: true,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${S.tokenCache}`, apikey: CFG.SUPABASE_ANON_KEY },
+      body: JSON.stringify({ conversa_id: conversaId, texto: buf.texto }),
+    }).catch(() => {});
+  }
+});
 const ERROS = {
   ia_nao_configurada: "A IA ainda não foi ativada (falta a chave no Supabase).",
   ia_chave_invalida: "A chave da IA no Supabase está inválida.",
@@ -891,6 +925,7 @@ function painelHTML() {
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
     ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     ${pode && S.anexoLivre[S.aberta] ? `<div class="anexo"><img src="${S.anexoLivre[S.aberta].preview}" alt=""><span>Vai com a foto que você escolheu (anexe o texto como legenda, se quiser)</span><button type="button" id="b-tirar-anexo-livre" aria-label="Tirar a foto">✕</button></div>` : ""}
+    ${pode && S.bufferMsg[S.aberta] ? `<div class="anexo" role="status"><span>⏳ ${esc(S.bufferMsg[S.aberta].texto)}</span><button type="button" id="b-agrupar-enviar-agora">Enviar agora</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
       ${pode && S.emoji ? `<div class="emoji-pop" role="dialog" aria-label="Emojis">${emojiHtml()}</div>` : ""}
       <button type="button" id="b-emoji" class="b-emoji" title="Emojis" aria-label="Abrir emojis" aria-expanded="${pode && S.emoji ? "true" : "false"}" ${pode ? "" : "disabled"}>😊</button>
@@ -1188,6 +1223,7 @@ function atualizarResultados() {
 // ---------------------------------------------------------------- ações
 async function executar(corpo, ok) {
   if (S.ocupado) return;
+  if (corpo.conversa_id) await flushBuffer(corpo.conversa_id); // manda antes um texto que esteja esperando a janela de agrupamento, senão a conversa muda de status e ele nunca sai
   S.ocupado = true;
   try { await chamar(corpo); if (ok) ok(); } catch (e) { console.error(e); toast(msgErro(e)); }
   S.ocupado = false;
@@ -1420,6 +1456,7 @@ raiz.addEventListener("click", async (ev) => {
   if (t.id === "b-tirar-foto") { delete S.anexo[S.aberta]; desenhar(); return; }
   if (t.id === "b-tirar-atalho") { delete S.atalhoImg[S.aberta]; desenhar(); return; }
   if (t.id === "b-tirar-anexo-livre") { delete S.anexoLivre[S.aberta]; desenhar(); return; }
+  if (t.id === "b-agrupar-enviar-agora") { await flushBuffer(S.aberta); return; }
   if (t.id === "b-anexar") { document.getElementById("arquivo-anexo")?.click(); return; }
   if (t.dataset.addFoto != null) {
     S.prod.alvoFoto = Number(t.dataset.addFoto);
@@ -1518,6 +1555,22 @@ raiz.addEventListener("submit", async (ev) => {
   const id = S.aberta;
   const livre = S.anexoLivre[id];
   if ((!texto && !livre) || S.ocupado) return;
+  // Agrupamento: texto puro (sem foto/produto/atalho junto) entra numa espera curta — se o atendente mandar outra
+  // mensagem de texto antes dela estourar, as duas saem juntas como uma mensagem só (reduz o custo por mensagem na Meta).
+  const soTexto = !livre && !S.atalhoImg[id] && !S.anexo[id];
+  if (soTexto && S.agruparSeg > 0) {
+    const atual = document.getElementById("texto"); if (atual) atual.value = ""; box.value = "";
+    delete S.rascunhos[id];
+    const buf = S.bufferMsg[id];
+    if (buf) { clearTimeout(buf.timer); buf.texto += "\n" + texto; }
+    else S.bufferMsg[id] = { texto };
+    S.achada = null; // respondeu: volta para o fim da conversa
+    S.bufferMsg[id].timer = setTimeout(() => flushBuffer(id), S.agruparSeg * 1000);
+    desenhar();
+    document.getElementById("texto")?.focus();
+    return;
+  }
+  await flushBuffer(id); // havia texto esperando a janela de agrupamento desta conversa: manda primeiro, pra não inverter a ordem
   S.ocupado = true; if (livre) S.enviandoAnexo = true; box.disabled = true;
   S.achada = null; // respondeu: volta para o fim da conversa
   try {
