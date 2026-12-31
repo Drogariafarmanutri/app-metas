@@ -9,6 +9,15 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Cargo ENTREGADOR + marcar entrega concluída + link de rota reativo** — três ajustes na rota de entrega:
+  o botão "Abrir rota no Maps" no pedido agora atualiza sozinho (sem precisar salvar) assim que o atendente
+  digita rua/número/bairro/CEP, pra já ajudar a decidir o frete pela distância. Novo cargo **entregador**
+  (campo em `vendedores`), que só enxerga `/atendimento/logistica/` — ao logar, é mandado direto pra lá e não
+  acessa a tela de atendimento. Nessa tela, cada entrega ganhou o botão "✅ Marcar entrega concluída", que
+  grava `fase = entregue` no pedido (`entregue_por`/`entregue_em`); a entrega some da lista na hora. Precisa
+  marcar o cargo manualmente no banco por enquanto (`update vendedores set entregador = true where ...`) —
+  ainda não tem campo na tela de Configurações pra isso.
+
 - **Rota de entrega no Google Maps** — inspirado numa funcionalidade do BotVendas. No pedido com entrega,
   na tela do atendente, um botão "Abrir rota no Maps" leva direto ao endereço do cliente (sem precisar de
   chave de API: usa o link público do Maps). Além disso, nova tela `/atendimento/logistica/` (só gerente,

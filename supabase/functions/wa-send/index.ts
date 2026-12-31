@@ -15,6 +15,7 @@
 //   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos),
 //     conversa_id: <uuid> | null (opcional, prende o recado a um atendimento específico) }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
+//   Entrega concluída (painel de logística; cargo entregador ou gerente, não precisa ser o atendente): { acao: "pedido_entregar", pedido_id }
 import "../_shared/simulacao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { aplicarCupomNoPedido, devolverCupom, type Item } from "./cupom.ts";
@@ -460,6 +461,21 @@ Deno.serve(async (req: Request) => {
     const { error: erroHash } = await db.from("wa_produto_fotos").upsert({ product_id: produtoId, hash, atualizado_em: new Date().toISOString() });
     if (erroHash) { console.error("produto_foto_upload hash", erroHash.message); return json(500, { error: "falha_upload" }); }
     return json(200, { ok: true });
+  }
+
+  // Entregador (ou gerente) marca no painel de logística que uma entrega foi concluída. Não precisa ser o
+  // atendente da conversa (o entregador nem atende conversas) — só precisa ter o cargo certo.
+  if (corpo.acao === "pedido_entregar") {
+    const pedidoId = Number(corpo.pedido_id);
+    if (!Number.isInteger(pedidoId) || pedidoId < 1) return json(400, { error: "pedido_invalido" });
+    const { data: perfil } = await db.from("vendedores").select("gestor, entregador, bloqueado").eq("user_id", u.user.id).maybeSingle();
+    if (perfil?.bloqueado || !(perfil?.gestor === true || perfil?.entregador === true)) return json(403, { error: "sem_permissao" });
+    const { data: ped } = await db.from("wa_pedidos").select("id,status,entrega,fase").eq("id", pedidoId).maybeSingle();
+    if (!ped || ped.status !== "enviado" || !ped.entrega) return json(404, { error: "pedido_nao_encontrado" });
+    if (ped.fase === "entregue") return json(200, { ok: true, ja_entregue: true });
+    if (ped.fase === "cancelado") return json(409, { error: "pedido_cancelado" });
+    const { data: l } = await db.from("wa_pedidos").update({ fase: "entregue", entregue_por: u.user.id, entregue_em: new Date().toISOString() }).eq("id", pedidoId).eq("status", "enviado").select("id");
+    return l?.length ? json(200, { ok: true }) : json(409, { error: "pedido_mudou" });
   }
 
   const { conversa_id, texto, acao, produto_id, pedido_id, dados, qtd, loja } = corpo;
