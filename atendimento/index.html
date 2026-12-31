@@ -154,6 +154,14 @@ html[data-tema="black-friday"] .item[aria-current=true]{background:#FFF4D6}
 .aviso-transf{margin:0;padding:8px 14px;background:#FFE4C4;border-bottom:2px solid #D98C2B;font-size:12px}
 .aviso-transf ul{margin:4px 0 0;padding-left:18px}
 .aviso-transf li{margin:2px 0}
+#faixa-alarme{position:fixed;left:0;right:0;top:0;z-index:60;display:flex;flex-direction:column}
+.alarme-item{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:center;padding:12px 16px;background:#B8161C;color:#fff;font-size:16px;border-bottom:1px solid #fff}
+.alarme-item button{border:0;border-radius:9px;padding:9px 16px;font-size:15px;font-weight:700;background:#fff;color:#8E0F14}
+.alarme-item button.fraco{background:none;color:#fff;border:1.5px solid #fff}
+#faixa-alarme.tocando .alarme-item b.sino{display:inline-block;animation:sino .35s ease-in-out infinite alternate}
+@keyframes sino{from{transform:rotate(-18deg)}to{transform:rotate(18deg)}}
+@media (prefers-reduced-motion:reduce){#faixa-alarme.tocando .alarme-item b.sino{animation:none}}
+#faixa-som{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:55;border:0;border-radius:12px;padding:13px 20px;background:#FFF3B0;color:#26201F;border:2px solid #D9A62B;font-size:15px;font-weight:700}
 .aviso-recado{margin:0;padding:8px 14px;background:#FFF3B0;border-bottom:2px solid #D9A62B;font-size:13px;display:flex;flex-direction:column;gap:6px}
 .aviso-recado .linha{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .aviso-recado button{flex-shrink:0;font-size:12px;padding:4px 10px}
@@ -351,16 +359,85 @@ function audio() {
 }
 function bip(tipo) {
   if (!S.som) return;
-  const a = audio(); if (!a) return;
+  // "msg" = mensagem nova do cliente (duas vezes, mais forte); "leve" = mensagem na conversa que já está sendo olhada.
+  tocar(tipo === "msg" ? [[660, 0], [880, 0.2], [660, 0.55], [880, 0.75]] : tipo === "leve" ? [[740, 0]] : [[880, 0], [880, 0.25]], tipo === "leve" ? 0.12 : 0.35);
+}
+function tocar(tons, volume, dur = 0.17) {
+  const a = audio(); if (!a) return [];
+  const nos = [];
   try {
-    const tons = tipo === "msg" ? [[660, 0], [880, 0.2]] : [[880, 0]];
     for (const [f, ini] of tons) {
       const o = a.createOscillator(), g = a.createGain();
-      o.connect(g); g.connect(a.destination); o.frequency.value = f; g.gain.value = 0.15;
-      o.start(a.currentTime + ini); o.stop(a.currentTime + ini + 0.16);
+      o.connect(g); g.connect(a.destination); o.frequency.value = f; g.gain.value = volume;
+      o.start(a.currentTime + ini); o.stop(a.currentTime + ini + dur); nos.push(o);
     }
   } catch {}
+  conferirSom();
+  return nos;
 }
+// O navegador segura o som enquanto ninguém clica na página (ex.: o computador reiniciou e a tela abriu sozinha). Em vez de ficar mudo sem ninguém saber, avisa.
+function conferirSom() {
+  setTimeout(() => {
+    const el = document.getElementById("faixa-som"), a = audio();
+    if (!S.eu || (!S.som && !S.chamadas.size) || !a || a.state === "running") return el?.remove();
+    if (el) return;
+    const b = document.createElement("button"); b.type = "button"; b.id = "faixa-som"; b.textContent = "🔇 O som está bloqueado. Clique aqui para ouvir os avisos";
+    document.body.append(b);
+  }, 700);
+}
+// ---- alarme: o gerente encaminhou uma conversa ou apertou "Chamar vendedor". Toca ~8 s e repete até 3 vezes, até a conversa ser aberta.
+// Toca mesmo com o "Som" desligado, porque é um chamado direto. Volta depois de 30 s.
+const ALARME_S = 8, ALARME_VEZES = 3;
+let alarmeNos = [], alarmeTimer = null, alarmeFim = null;
+S.chamadas = new Map(); // conversa -> { texto, recado }
+function chamarAtencao(conv, texto, recado) {
+  const antes = S.chamadas.get(conv);
+  S.chamadas.set(conv, { texto: texto || antes?.texto || "", recado: recado || antes?.recado || null, vezes: 0 });
+  soarAlarme();
+}
+function calarAlarme() { clearTimeout(alarmeTimer); clearTimeout(alarmeFim); alarmeTimer = null; for (const o of alarmeNos) { try { o.stop(); } catch {} } alarmeNos = []; document.getElementById("faixa-alarme")?.classList.remove("tocando"); }
+function soarAlarme() {
+  calarAlarme();
+  if (!S.chamadas.size) return desenharAlarme();
+  const tons = []; for (let t = 0; t < ALARME_S; t += 0.8) tons.push([950, t], [700, t + 0.27], [950, t + 0.54]);
+  alarmeNos = tocar(tons, 0.5, 0.25);
+  let repetir = false; for (const c of S.chamadas.values()) { c.vezes++; if (c.vezes < ALARME_VEZES) repetir = true; }
+  desenharAlarme(); document.getElementById("faixa-alarme")?.classList.add("tocando");
+  const [conv] = [...S.chamadas.keys()].slice(-1); notificar("🔔 Atenda este cliente agora", nomeDaChamada(conv), "alarme");
+  alarmeFim = setTimeout(() => document.getElementById("faixa-alarme")?.classList.remove("tocando"), ALARME_S * 1000);
+  if (repetir) alarmeTimer = setTimeout(soarAlarme, 30000);
+}
+const nomeDaChamada = (id) => { const c = S.conversas.find((x) => x.id === id); return c ? nomeDe(c) : "Cliente"; };
+function desenharAlarme() {
+  let el = document.getElementById("faixa-alarme");
+  if (!S.chamadas.size) { el?.remove(); return; }
+  if (!el) { el = document.createElement("div"); el.id = "faixa-alarme"; el.setAttribute("role", "alert"); document.body.append(el); }
+  el.innerHTML = [...S.chamadas].map(([id, c]) => `<div class="alarme-item"><span><b class="sino" aria-hidden="true">🔔</b> <b>Atenda agora: ${esc(nomeDaChamada(id))}</b>${c.texto ? ` — ${esc(c.texto)}` : ""}</span><button type="button" data-alarme-abrir="${esc(id)}">Abrir conversa</button><button type="button" class="fraco" data-alarme-calar="1">Silenciar</button></div>`).join("");
+}
+// Conversa que eu mesmo assumi não é chamado (anotado antes de pedir ao servidor, e vale para outra aba minha aberta).
+function assumi(id) { try { localStorage.setItem("wa_assumi", JSON.stringify([...lerAssumidas().slice(-20), [id, Date.now()]])); } catch {} (S.assumidas ??= new Map()).set(id, Date.now()); }
+function lerAssumidas() { try { return JSON.parse(localStorage.getItem("wa_assumi") || "[]"); } catch { return []; } }
+const fuiEu = (id) => [...(S.assumidas || []), ...lerAssumidas()].some(([i, em]) => i === id && Date.now() - em < 120000);
+function atenderChamada(id) {
+  const x = S.chamadas.get(id); if (!x) return;
+  S.chamadas.delete(id); if (!S.chamadas.size) calarAlarme(); desenharAlarme(); if (x.recado) marcarRecadoLido(x.recado);
+}
+// A conversa foi encerrada ou passou para outro: o chamado acaba.
+function conferirChamadas() {
+  for (const id of [...S.chamadas.keys()]) { const c = S.conversas.find((k) => k.id === id); if (!c || !minhas(c)) atenderChamada(id); }
+}
+async function marcarRecadoLido(id) {
+  S.recadosPend = (S.recadosPend || []).filter((r) => r.id !== id);
+  const { error } = await sb.from("wa_recados_lidos").insert({ recado_id: id, vendedor_id: S.eu });
+  if (error && error.code !== "23505") console.error(error);
+}
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest?.("[data-alarme-abrir],[data-alarme-calar],#faixa-som"); if (!b) return;
+  if (b.id === "faixa-som") { audio(); b.remove(); return bip("msg"); }
+  if (b.dataset.alarmeCalar) return calarAlarme();
+  const id = b.dataset.alarmeAbrir; atenderChamada(id);
+  S.dialogo = null; S.aba = "meus"; fecharPesquisa(); await abrirAchado({ tipo: "cliente", conversa_id: id });
+});
 // Notificação do navegador: só quando o painel não está à vista (outra aba, outra janela ou tela apagada).
 function notificar(titulo, corpo, tag) {
   try {
@@ -372,10 +449,11 @@ function notificar(titulo, corpo, tag) {
 }
 // Primeiro toque na página: libera o áudio e pede a permissão de notificações (uma vez).
 document.addEventListener("pointerdown", () => {
-  audio();
+  audio(); if (document.getElementById("faixa-som")) conferirSom();
+  if (S.aberta && S.chamadas.has(S.aberta)) atenderChamada(S.aberta); // já estava com a conversa aberta e mexeu nela
   try { if ("Notification" in window && Notification.permission === "default" && !S.pediuNotif) { S.pediuNotif = true; Notification.requestPermission(); } } catch {}
-}, { once: true });
-document.addEventListener("keydown", () => audio(), { once: true });
+});
+document.addEventListener("keydown", () => { audio(); if (document.getElementById("faixa-som")) conferirSom(); });
 // Título da aba com o total que espera o atendente: conversas na fila + mensagens novas nas suas conversas.
 function atualizarTitulo() {
   S.tituloBase ||= document.title;
@@ -420,7 +498,8 @@ async function carregarLista() {
       const t = c.ultima_msg_cliente_em ? Date.parse(c.ultima_msg_cliente_em) : 0, antes = S.ultCli.get(c.id);
       S.ultCli.set(c.id, t);
       if (antes === undefined || t <= antes || c.status !== "atendendo" || !minhas(c)) continue;
-      if (c.id === S.aberta && !document.hidden) continue;
+      // Conversa aberta na tela: se o atendente está nela, só um toque leve; se está em outro programa (ex.: Automatiza), avisa por inteiro.
+      if (c.id === S.aberta && !document.hidden) { if (document.hasFocus()) bip("leve"); else { bip("msg"); notificar("Nova mensagem", `${nomeDe(c)} respondeu`, "msg-" + c.id); } continue; }
       S.naoLidas.add(c.id);
       bip("msg"); notificar("Nova mensagem", `${nomeDe(c)} respondeu`, "msg-" + c.id);
     }
@@ -429,8 +508,9 @@ async function carregarLista() {
   } catch (e) { console.error("alertas", e); }
   atualizarTitulo();
   const meus = new Set(S.conversas.filter(minhas).map((c) => c.id));
-  if (S.minhasVistas) { const novas = [...meus].filter((i) => !S.minhasVistas.has(i)); if (novas.length) { bip(); toast(novas.length > 1 ? "Você recebeu conversas encaminhadas." : "Uma conversa foi encaminhada para você."); } }
+  if (S.minhasVistas) { const novas = [...meus].filter((i) => !S.minhasVistas.has(i)); for (const i of novas) if (!fuiEu(i)) chamarAtencao(i, "conversa encaminhada para você"); }
   S.minhasVistas = meus;
+  conferirChamadas();
   if (S.aberta && !S.conversas.some((c) => c.id === S.aberta)) {
     // A conversa saiu das abertas (foi finalizada/cancelada agora mesmo). Busca ela direto, senão o
     // histórico "some" da tela (atual() não a encontra mais em S.conversas, e só entra em S.encerradas
@@ -473,9 +553,10 @@ async function carregarTransferenciasEstoque() {
 }
 async function carregarRecados() {
   if (!S.eu) return;
-  const { data, error } = await sb.from("wa_recados").select("id,de,para,texto,criado_em,conversa_id").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: true }).limit(50);
+  const { data, error } = await sb.from("wa_recados").select("id,de,para,texto,criado_em,conversa_id").or(`para.eq.${S.eu},para.is.null`).order("criado_em", { ascending: false }).limit(50); // os 50 mais recentes
   if (error) return console.error(error);
-  const { data: lidos, error: errLidos } = await sb.from("wa_recados_lidos").select("recado_id").eq("vendedor_id", S.eu);
+  data.reverse();
+  const { data: lidos, error: errLidos } = await sb.from("wa_recados_lidos").select("recado_id").eq("vendedor_id", S.eu).in("recado_id", data.map((r) => r.id));
   if (errLidos) return console.error(errLidos);
   const lidosSet = new Set((lidos || []).map((l) => l.recado_id));
   const pend = (data || []).filter((r) => !lidosSet.has(r.id));
@@ -484,8 +565,12 @@ async function carregarRecados() {
   const novas = pend.filter((r) => !antes.has(r.id));
   S.recadosPend = pend;
   S.recadosCarregado = true;
-  if (!primeira && novas.length) bip();
+  // "Chamar vendedor": vira alarme (também para quem abriu a tela agora, se o chamado é recente). Os outros recados só tocam o aviso.
+  const chamados = novas.filter((r) => r.conversa_id && r.texto.startsWith(CHAMADO) && Date.now() - Date.parse(r.criado_em) < 15 * 60000 && S.conversas.some((c) => c.id === r.conversa_id && minhas(c)));
+  for (const r of chamados) chamarAtencao(r.conversa_id, r.texto.slice(CHAMADO.length).trim(), r.id);
+  if (!primeira && novas.length > chamados.length) bip();
 }
+const CHAMADO = "🔔 Chamado:";
 async function abrirHistoricoRecados() {
   if (!S.eu) return;
   const [{ data, error }, { data: lidos, error: errLidos }] = await Promise.all([
@@ -746,6 +831,7 @@ function desenhar() {
   const foco = document.activeElement?.id;
   const rasc = document.getElementById("texto")?.value;
   if (S.aberta && rasc != null) S.rascunhos[S.aberta] = rasc;
+  if (S.aberta !== S.ultAberta) { S.ultAberta = S.aberta; if (S.aberta) atenderChamada(S.aberta); } // abriu a conversa do chamado: o alarme para
   if (S.achada && S.achada.conv !== S.aberta) S.achada = null; // saiu da conversa: volta a abrir no fim
   const rolagem = S.achada?.rolada ? document.getElementById("msgs")?.scrollTop : null;
   const rolagemLista = S.busca.res ? document.querySelector(".lista")?.scrollTop : null;
@@ -877,7 +963,7 @@ function painelHTML() {
   else if (dono) botoes = `<button class="sec" id="b-posvenda" title="Guardar este cliente para ligar de novo em alguns dias e ver se o produto resolveu">📋 Pós-venda</button><button class="sec" id="b-transferir">Encaminhar</button><button class="sec" id="b-devolver">Devolver à fila</button><button class="perigo" id="b-cancelar">Cancelar conversa</button><button class="perigo" id="b-finalizar">Finalizar</button>`;
   if (S.gerente && !dono && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="sec" id="b-transferir">Redirecionar</button>` + (c.status === "atendendo" ? `<button class="perigo" id="b-cancelar">Cancelar conversa</button>` : "");
   if (S.gerente && c.status === "fechada") botoes = `<button class="sec" id="b-reabrir">↩️ Reabrir e encaminhar</button>`;
-  if (S.gerente && !dono && c.vendedor_id) botoes += `<button class="sec" id="b-recado">📣 Recado privado</button>`;
+  if (S.gerente && !dono && c.vendedor_id) botoes += (c.status === "atendendo" ? `<button class="sec" id="b-chamar" title="Toca um alarme na tela do vendedor">🔔 Chamar vendedor</button>` : "") + `<button class="sec" id="b-recado">📣 Recado privado</button>`;
   if (S.gerente && ["bot", "fila", "atendendo"].includes(c.status)) botoes += `<button class="perigo" id="b-bloquear" title="O robô passa a ignorar este número (concorrente, spam...)">🚫 Bloquear número</button>`;
   const aberta = janelaAberta(c);
   let aviso = "";
@@ -1344,8 +1430,8 @@ raiz.addEventListener("click", async (ev) => {
     case "b-som": S.som = !S.som; try { localStorage.setItem("wa_som", S.som ? "1" : "0"); } catch {} if (S.som) bip(); return desenhar();
     case "b-assumir-robo":
       if (!confirm("O cliente ainda está com o robô. Assumir esta conversa agora?")) return;
-      return executar({ conversa_id: S.aberta, acao: "assumir_robo" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
-    case "b-assumir": return executar({ conversa_id: S.aberta, acao: "assumir" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
+      assumi(S.aberta); return executar({ conversa_id: S.aberta, acao: "assumir_robo" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
+    case "b-assumir": assumi(S.aberta); return executar({ conversa_id: S.aberta, acao: "assumir" }, () => { S.aba = "meus"; S.minhasVistas?.add(S.aberta); });
     case "b-bloquear": {
       const c = atual(), tel = c?.wa_contatos?.telefone;
       if (!c || !tel) return;
@@ -1361,6 +1447,14 @@ raiz.addEventListener("click", async (ev) => {
     case "b-posvenda": S.dialogo = { tipo: "posvenda", produto: "", resumo: resumoRecente() }; return desenhar();
     case "b-transferir": S.dialogo = { tipo: "transferir", para: "", obs: "" }; return desenhar();
     case "b-reabrir": S.dialogo = { tipo: "reabrir", para: "", obs: "" }; return desenhar();
+    case "b-chamar": {
+      const c = atual(); if (!c?.vendedor_id || S.ocupado) return;
+      await carregarEquipe();
+      const nome = nomeAtendente(c.vendedor_id), alvo = S.equipe.find((a) => a.user_id === c.vendedor_id);
+      return executar({ acao: "recado_enviar", texto: `${CHAMADO} ${S.meuNome || "o gerente"} pede para atender ${nomeDe(c)} agora`.slice(0, 280), para: c.vendedor_id, conversa_id: c.id }, () => {
+        avisarColegas(); toast(alvo && !alvo.online ? `${nome} está com a tela de atendimento fechada. O alarme toca se abrir nos próximos 15 minutos.` : `Alarme enviado para ${nome}.`);
+      });
+    }
     case "b-recado": S.dialogo = { tipo: "recado", texto: "" }; return desenhar();
     case "b-cancelar": S.dialogo = { tipo: "cancelar", motivo: "", obs: "" }; return desenhar();
     case "b-dlg-fechar": S.dialogo = null; return desenhar();
@@ -1382,17 +1476,20 @@ raiz.addEventListener("click", async (ev) => {
       if (d.tipo === "transferir") {
         if (!d.para) return;
         const nome = nomeAtendente(d.para), eraMinha = minhas(c);
-        return executar({ conversa_id: c.id, acao: "transferir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; if (eraMinha) S.aberta = null; toast(`Conversa encaminhada para ${nome}.`); });
+        if (d.para === S.eu) assumi(c.id);
+        const fora = S.equipe.find((a) => a.user_id === d.para)?.online === false;
+        return executar({ conversa_id: c.id, acao: "transferir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; if (eraMinha) S.aberta = null; toast(fora ? `Encaminhada, mas ${nome} está com a tela de atendimento fechada e não vai ouvir o alarme.` : `Conversa encaminhada para ${nome}. O alarme tocou na tela dele.`); });
       }
       if (d.tipo === "reabrir") {
         if (!d.para) return;
         const nome = nomeAtendente(d.para);
+        if (d.para === S.eu) assumi(c.id);
         return executar({ conversa_id: c.id, acao: "reabrir", para: d.para, obs: d.obs.trim() }, () => { S.dialogo = null; S.encerradas = S.encerradas.filter((x) => x.id !== c.id); toast(`Conversa reaberta e encaminhada para ${nome}.`); });
       }
       if (d.tipo === "recado") {
         if (d.texto.trim().length < 2) return;
         const nome = nomeAtendente(c.vendedor_id);
-        return executar({ acao: "recado_enviar", texto: d.texto.trim(), para: c.vendedor_id, conversa_id: c.id }, () => { S.dialogo = null; toast(`Recado enviado para ${nome}.`); });
+        return executar({ acao: "recado_enviar", texto: d.texto.trim(), para: c.vendedor_id, conversa_id: c.id }, () => { S.dialogo = null; avisarColegas(); toast(`Recado enviado para ${nome}.`); });
       }
       return executar({ conversa_id: c.id, acao: "cancelar", motivo: d.motivo, obs: d.obs.trim() }, () => { S.dialogo = null; S.aberta = null; S.encerradas = []; toast("Conversa cancelada."); });
     }
@@ -1708,10 +1805,10 @@ async function iniciar() {
   } catch (e) { console.error("abrir", e); }
   desenhar();
   assinarTempoReal();
-  clearInterval(timer); clearInterval(presencaTimer);
+  timer?.parar(); clearInterval(presencaTimer); conferirSom();
   // Com o tempo real conectado, a checagem periódica vira só uma rede de segurança (a cada 60 s).
-  S.tick = 0;
-  timer = setInterval(() => { conferirPix(); if (Date.now() - (S.pixLista || 0) > (S.rt ? 58000 : 8000)) { S.pixLista = Date.now(); carregarPixPagos(); } if (S.rt && ++S.tick % 12) return; atualizar(false); }, 5000);
+  let ultimaConferencia = Date.now();
+  timer = relogio(5000, () => { conferirPix(); if (Date.now() - (S.pixLista || 0) > (S.rt ? 58000 : 8000)) { S.pixLista = Date.now(); carregarPixPagos(); } if (Date.now() - ultimaConferencia < (S.rt ? 58000 : document.hidden ? 14000 : 4000)) return; ultimaConferencia = Date.now(); atualizar(false); });
   // Avisa que este atendente está com o painel aberto agora (usado no redirecionamento de conversa por demora).
   const bater = () => chamar({ acao: "presenca" }).catch(() => {});
   bater();
@@ -1728,11 +1825,23 @@ function assinarTempoReal() {
     if (rtTimer) return;
     rtTimer = setTimeout(() => { rtTimer = null; ultima = Date.now(); atualizar(false); }, Math.max(250, ultima + 3000 - Date.now()));
   };
+  // "recado" é só uma campainha entre as telas, sem conteúdo: quem ouve confere os próprios recados no banco.
+  let recadoTimer = null;
   canal = sb.channel("atendimento")
+    .on("broadcast", { event: "recado" }, () => { recadoTimer ||= setTimeout(async () => { recadoTimer = null; const antes = (S.recadosPend || []).length; await carregarRecados(); if (S.recadosPend?.length !== antes && !document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs,#d-texto")) desenhar(); }, 300); })
     .on("postgres_changes", { event: "*", schema: "public", table: "wa_mensagens" }, pedir)
     .on("postgres_changes", { event: "*", schema: "public", table: "wa_conversas" }, pedir)
     .on("postgres_changes", { event: "*", schema: "public", table: "wa_pedidos" }, () => { pedir(); S.pixLista = Date.now(); carregarPixPagos(); })
     .subscribe((st) => { S.rt = st === "SUBSCRIBED"; if (S.rt) atualizar(false); });
+}
+function avisarColegas() { try { canal?.send({ type: "broadcast", event: "recado", payload: {} }); } catch (e) { console.error(e); } }
+// Relógio que não dorme: com a aba escondida, o navegador deixa os temporizadores comuns rodarem só 1 vez por minuto, e a
+// conferência de segurança chegava a levar 12 minutos. Num "worker" o ritmo não muda.
+function relogio(ms, fn) {
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms})`], { type: "text/javascript" })));
+    w.onmessage = fn; return { parar: () => w.terminate() };
+  } catch (e) { console.error("relogio", e); const t = setInterval(fn, ms); return { parar: () => clearInterval(t) }; }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && S.eu) { if (S.aberta) S.naoLidas.delete(S.aberta); atualizarTitulo(); atualizar(true); } });
 iniciar();
