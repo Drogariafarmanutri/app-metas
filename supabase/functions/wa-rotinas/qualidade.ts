@@ -13,7 +13,7 @@ const ORDEM_ENVIO: Record<string, number> = { BLOCKED: 0, LIMITED: 1 };
 const INTERVALO_MS = 55 * 60 * 1000;      // a rotina roda a cada minuto; perguntar à Meta 1x por hora basta
 const FALHAS_PARA_AVISAR = 3;             // ~3 h sem conseguir consultar um número (número banido pode simplesmente sumir)
 
-export type Saude = { qualidade: string; status: string; limite: string; envio: string; motivos: string[]; em: string; falhas: number; erro: string };
+export type Saude = { qualidade: string; status: string; limite: string; envio: string; motivos: string[]; em: string; falhas: number; erro: string; obs?: string };
 const nota = (m: Record<string, number>, v: string | undefined, bom: number) => m[v ?? ""] ?? bom;
 
 /** O que piorou de um retrato para o outro, em português. Sem retrato anterior, compara com "tudo bem". */
@@ -29,12 +29,18 @@ export function pioras(antes: Partial<Saude> | null, agora: Saude): string[] {
 function lerSaude(j: any, em: string): Saude {
   const h = j?.health_status ?? {};
   // só quem de fato atrapalha o envio; "errors" de ligação telefônica vem em entidades que continuam AVAILABLE
-  const motivos = (Array.isArray(h.entities) ? h.entities : []).filter((e: any) => e?.can_send_message && e.can_send_message !== "AVAILABLE")
+  const motivos: string[] = (Array.isArray(h.entities) ? h.entities : []).filter((e: any) => e?.can_send_message && e.can_send_message !== "AVAILABLE")
     .flatMap((e: any) => [...(e.errors ?? []).map((x: any) => String(x?.error_description ?? "")), ...(e.additional_info ?? []).map(String)]).filter(Boolean);
+  let envio = String(h.can_send_message ?? "").toUpperCase(), obs = "";
+  // nome de exibição ainda em aprovação: o número envia normalmente, só o limite é menor. Não é problema, é só uma observação.
+  if (envio === "LIMITED" && motivos.length && motivos.every((m) => /display name has not been approved/i.test(m))) {
+    envio = "AVAILABLE"; motivos.length = 0;
+    obs = "A Meta ainda não aprovou o nome de exibição deste número. Ele envia normalmente, e o limite aumenta quando o nome for aprovado.";
+  }
   return {
     qualidade: String(j?.quality_rating ?? "UNKNOWN").toUpperCase(), status: String(j?.status ?? "").toUpperCase(),
-    limite: String(j?.whatsapp_business_manager_messaging_limit ?? "").toUpperCase(), envio: String(h.can_send_message ?? "").toUpperCase(),
-    motivos: [...new Set<string>(motivos)].slice(0, 4).map((m) => m.slice(0, 300)), em, falhas: 0, erro: "",
+    limite: String(j?.whatsapp_business_manager_messaging_limit ?? "").toUpperCase(), envio,
+    motivos: [...new Set<string>(motivos)].slice(0, 4).map((m) => m.slice(0, 300)), em, falhas: 0, erro: "", obs,
   };
 }
 
@@ -74,7 +80,7 @@ export async function verificarQualidadeMeta(db: any, waToken: string, chamar: t
       s = lerSaude(j, em);
     } catch (e) {
       const v = antes[id]; // mantém o último retrato bom e conta as falhas seguidas
-      s = { qualidade: v?.qualidade ?? "", status: v?.status ?? "", limite: v?.limite ?? "", envio: v?.envio ?? "", motivos: v?.motivos ?? [], em: v?.em ?? "", falhas: (v?.falhas ?? 0) + 1, erro: String((e as Error)?.message ?? e).slice(0, 200) };
+      s = { qualidade: v?.qualidade ?? "", status: v?.status ?? "", limite: v?.limite ?? "", envio: v?.envio ?? "", motivos: v?.motivos ?? [], obs: v?.obs ?? "", em: v?.em ?? "", falhas: (v?.falhas ?? 0) + 1, erro: String((e as Error)?.message ?? e).slice(0, 200) };
     }
     return [id, s] as const;
   }));

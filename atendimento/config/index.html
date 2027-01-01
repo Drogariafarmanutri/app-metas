@@ -332,6 +332,7 @@ function htmlSaude() {
       <span>Situação: ${n.status ? selo([SAUDE_STATUS[n.status] || n.status, n.status === "CONNECTED" ? "var(--verde)" : "var(--vermelho)"]) : "—"}</span>
       ${limite ? `<span>Conversas que a farmácia pode iniciar por dia: <b>${limite}</b></span>` : ""}</div>
       ${(n.motivos || []).length ? `<p class="erro">Motivo informado pela Meta: ${n.motivos.map(esc).join("; ")}</p>` : ""}
+      ${n.obs ? `<p class="dica">${esc(n.obs)}</p>` : ""}
       ${n.falhas ? `<p class="erro">Não consegui consultar este número nas últimas ${n.falhas} tentativas (${esc(n.erro)}).${n.em ? ` Os dados acima são de ${saudeData(n.em)}.` : ""}</p>` : ""}</div>`;
   };
   const aviso = (a) => {

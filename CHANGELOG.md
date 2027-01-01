@@ -9,6 +9,9 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Saúde do WhatsApp: nome em aprovação não é mais alarme** — o 3212-4433 aparecia como "Limitado" em vermelho só porque a
+  Meta ainda não aprovou o nome de exibição. O número envia normalmente; agora isso vira uma observação, sem alarme.
+
 - **Saúde do WhatsApp: os três números vigiados + avisos da Meta** — nova aba "🛡 Saúde do WhatsApp" em Configurações, com a
   nota de qualidade (Alta/Média/Baixa), a situação e a liberação de envio de cada número (3212-4433, 3216-2700 e 3223-1139),
   conferidas de hora em hora. Antes o robô olhava só o número da conversa mais recente e misturava um com o outro. O robô
