@@ -9,6 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Saúde do WhatsApp: os três números vigiados + avisos da Meta** — nova aba "🛡 Saúde do WhatsApp" em Configurações, com a
+  nota de qualidade (Alta/Média/Baixa), a situação e a liberação de envio de cada número (3212-4433, 3216-2700 e 3223-1139),
+  conferidas de hora em hora. Antes o robô olhava só o número da conversa mais recente e misturava um com o outro. O robô
+  também passa a receber os avisos da Meta (violação de regra, restrição, conta desativada, parceiro com acesso novo, foto
+  apagada), que antes ignorava. Quando algo piora, os gerentes recebem um recado com som (os vendedores não recebem mais).
+  Não precisa de migração. **Depois de liberar:** ligar `account_update`, `account_review_update` e `account_alerts` no webhook do app da Meta.
+
 - **Alarme para o vendedor + avisos de mensagem que não falham** — quando uma conversa é encaminhada, a tela do vendedor
   toca um alarme de cerca de 8 s com uma faixa vermelha "Atenda agora" (repete até 3 vezes, a cada 30 s, até ele abrir).
   O gerente ganhou o botão "🔔 Chamar vendedor" na conversa, e é avisado se o vendedor está com a tela fechada.

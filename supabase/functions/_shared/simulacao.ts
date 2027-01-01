@@ -56,6 +56,8 @@ if (SIMULAR && !(globalThis as any).__simulacaoLigada) {
         if (resultado.error || !resultado.data) return new Response("foto de teste não encontrada", { status: 404 });
         return new Response(resultado.data, { status: 200, headers: { "Content-Type": info.m || "application/octet-stream" } });
       }
+      // Saúde dos números (Configurações › Saúde do WhatsApp): no ambiente de testes, tudo bem de mentira.
+      if (/[?&]fields=quality_rating,[^&]*health_status/.test(url)) return new Response(JSON.stringify({ quality_rating: "GREEN", status: "CONNECTED", whatsapp_business_manager_messaging_limit: "TIER_2K", health_status: { can_send_message: "AVAILABLE", entities: [] } }), { status: 200, headers: { "Content-Type": "application/json" } });
       return new Response(JSON.stringify({ error: { message: "simulado: sem acesso à Meta" } }), { status: 404, headers: { "Content-Type": "application/json" } });
     }
     return original(input as any, init);
