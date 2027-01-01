@@ -233,6 +233,7 @@ async function carregar() {
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
   S.catalogoId = (c.data || []).find((x) => x.chave === "meta_catalog_id")?.valor ?? "";
   S.agruparSeg = Number((c.data || []).find((x) => x.chave === "agrupar_mensagens_segundos")?.valor ?? "0") || 0;
+  lerSaudeCfg(c.data || []);
   S.cupons = cp.data || [];
   S.motivos = mo.data || [];
   if (t.error || r.error || c.error) { console.error(t.error || r.error || c.error); toast("Não consegui carregar as configurações."); }
@@ -248,11 +249,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["pag", "🌐 Atendimento pela página"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
+  const abas = [["pai", "📊 Painel"], ["sau", `🛡 Saúde do WhatsApp${saudeProblemas() ? " 🔴" : ""}`], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["pag", "🌐 Atendimento pela página"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="logistica">🚚 Logística</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${S.aba === "pai" ? htmlPainel() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "pag" ? htmlPagina() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
+    <main>${faixaSaude()}${S.aba === "pai" ? htmlPainel() : S.aba === "sau" ? htmlSaude() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "pag" ? htmlPagina() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
 // Só para rótulo amigável na tela; o agrupamento real usa o phone_number_id de cada conversa/mensagem.
 const MAPA_NUMEROS = { "644765092054426": "+55 38 3212-4433", "665029300027668": "+55 38 3223-1139", "545175952018961": "+55 38 3216-2700" };
@@ -285,6 +286,99 @@ function htmlEstatNumeros() {
     ${S.numEstat.map((x) => `<tr style="border-top:1px solid var(--borda)"><td>${esc(x.rotulo)}</td><td style="text-align:right">${x.conversas.toLocaleString("pt-BR")}</td><td style="text-align:right">${x.mensagens.toLocaleString("pt-BR")}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
+// ---- saúde do WhatsApp: nota de cada número na Meta e avisos de violação (gravados pelo robô em wa_config, chaves "meta_...")
+const SAUDE_NUMEROS = [["644765092054426", "3212-4433"], ["545175952018961", "3216-2700"], ["665029300027668", "3223-1139"]];
+const SAUDE_NOTA = { GREEN: ["Alta", "var(--verde)"], YELLOW: ["Média", "#8A5A00"], RED: ["Baixa", "var(--vermelho)"] };
+const SAUDE_ENVIO = { AVAILABLE: ["Liberado", "var(--verde)"], LIMITED: ["Limitado", "#8A5A00"], BLOCKED: ["Bloqueado", "var(--vermelho)"] };
+const SAUDE_STATUS = { CONNECTED: "Conectado", DISCONNECTED: "Desconectado", RESTRICTED: "Restrito", FLAGGED: "Sinalizado", BANNED: "Banido", PENDING: "Pendente", UNVERIFIED: "Não verificado", OFFLINE: "Fora do ar", DELETED: "Excluído", MIGRATED: "Transferido" };
+const SAUDE_LIMITE = { TIER_50: "50", TIER_250: "250", TIER_1K: "1 mil", TIER_2K: "2 mil", TIER_10K: "10 mil", TIER_100K: "100 mil", TIER_UNLIMITED: "sem limite" };
+const saudeData = (d) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+function lerSaudeCfg(linhas) {
+  const json = (v) => { try { return JSON.parse(v); } catch { return null; } };
+  const s = { nums: {}, avisos: [], conferido: "", campos: null };
+  for (const { chave, valor } of linhas) {
+    if (chave.startsWith("meta_saude:")) s.nums[chave.slice(11)] = json(valor);
+    else if (chave.startsWith("meta_aviso:")) { const a = json(valor); if (a) s.avisos.push({ ...a, chave }); }
+    else if (chave === "meta_qualidade_checada_em") s.conferido = valor;
+    else if (chave === "meta_webhook_campos") s.campos = String(valor).split(",").filter(Boolean);
+  }
+  s.avisos.sort((a, b) => String(b.em).localeCompare(String(a.em)));
+  S.saude = s;
+}
+async function carregarSaude() {
+  const { data, error } = await sb.from("wa_config").select("chave,valor").like("chave", "meta_%");
+  if (error) { console.error("saude", error); toast("Não consegui carregar a saúde do WhatsApp."); return false; }
+  const conferidoAntes = S.saude?.conferido; lerSaudeCfg(data || []);
+  if (S.aba === "sau") desenhar();
+  return S.saude.conferido && S.saude.conferido !== conferidoAntes;
+}
+const saudeRuim = (n) => !!n && (n.qualidade === "YELLOW" || n.qualidade === "RED" || n.envio === "LIMITED" || n.envio === "BLOCKED" || (n.status && n.status !== "CONNECTED") || n.falhas >= 3);
+const saudeAbertos = () => (S.saude?.avisos || []).filter((a) => a.nivel !== "info" && !a.resolvido_em);
+const saudeProblemas = () => SAUDE_NUMEROS.filter(([id]) => saudeRuim(S.saude?.nums[id])).length + saudeAbertos().length;
+function faixaSaude() {
+  if (S.aba === "sau" || !saudeProblemas()) return "";
+  return `<div class="cartao" role="alert" style="border:2px solid var(--vermelho)"><div class="linha" style="justify-content:space-between"><b style="color:var(--vermelho)">🚨 O WhatsApp da farmácia precisa da sua atenção.</b><button class="primario" type="button" data-aba="sau">Ver o que houve</button></div></div>`;
+}
+function htmlSaude() {
+  const s = S.saude || { nums: {}, avisos: [] }, tem = SAUDE_NUMEROS.some(([id]) => s.nums[id]);
+  const selo = ([t, cor]) => `<b style="color:${cor}">${esc(t)}</b>`;
+  const numero = ([id, rotulo]) => {
+    const n = s.nums[id];
+    if (!n) return `<div style="border-top:1px solid var(--borda);padding-top:8px"><b>${rotulo}</b><br><span class="dica">Ainda não conferido.</span></div>`;
+    const limite = SAUDE_LIMITE[n.limite];
+    return `<div style="border-top:1px solid var(--borda);padding-top:8px"><b>${rotulo}</b>
+      <div class="linha" style="gap:4px 18px;margin-top:4px"><span>Nota: ${n.qualidade ? selo(SAUDE_NOTA[n.qualidade] || ["Ainda sem nota", "var(--cinza)"]) : "—"}</span>
+      <span>Envio: ${n.envio ? selo(SAUDE_ENVIO[n.envio] || [n.envio, "var(--cinza)"]) : "—"}</span>
+      <span>Situação: ${n.status ? selo([SAUDE_STATUS[n.status] || n.status, n.status === "CONNECTED" ? "var(--verde)" : "var(--vermelho)"]) : "—"}</span>
+      ${limite ? `<span>Conversas que a farmácia pode iniciar por dia: <b>${limite}</b></span>` : ""}</div>
+      ${(n.motivos || []).length ? `<p class="erro">Motivo informado pela Meta: ${n.motivos.map(esc).join("; ")}</p>` : ""}
+      ${n.falhas ? `<p class="erro">Não consegui consultar este número nas últimas ${n.falhas} tentativas (${esc(n.erro)}).${n.em ? ` Os dados acima são de ${saudeData(n.em)}.` : ""}</p>` : ""}</div>`;
+  };
+  const aviso = (a) => {
+    const [ic, cor] = a.nivel === "grave" ? ["🚨", "var(--vermelho)"] : a.nivel === "atencao" ? ["⚠️", "#8A5A00"] : ["ℹ️", "var(--tinta)"];
+    return `<div style="border-top:1px solid var(--borda);padding-top:8px"><b style="color:${cor}">${ic} ${esc(a.titulo)}</b><br>${a.detalhe ? `${esc(a.detalhe)}<br>` : ""}<span class="dica">${saudeData(a.em)}${a.resolvido_em ? ` · resolvido em ${saudeData(a.resolvido_em)}` : ""}</span>
+      ${a.nivel !== "info" && !a.resolvido_em ? `<div class="linha" style="margin-top:6px"><button class="sec" type="button" data-sau-resolver="${esc(a.chave)}">Marcar como resolvido</button></div>` : ""}</div>`;
+  };
+  const faltaLigar = s.campos && !s.campos.includes("account_update");
+  return `<div class="cartao"><h2>Saúde de cada número</h2>
+      <p class="dica">O robô confere na Meta de hora em hora. Se algo piorar, os gerentes recebem um recado com som na tela de atendimento.${s.conferido ? ` Última conferência: <b>${saudeData(s.conferido)}</b>.` : ""}</p>
+      ${tem ? SAUDE_NUMEROS.map(numero).join("") : '<p class="dica">Ainda sem dados. A primeira conferência acontece sozinha, em até 1 hora depois da liberação.</p>'}
+      <div class="linha"><button class="primario" type="button" id="b-saude">Conferir agora</button><span class="dica" id="r-saude" role="status"></span></div></div>
+    <div class="cartao"><h2>Avisos da Meta</h2>
+      <p class="dica">Violação de regra, restrição, conta desativada, empresa parceira que ganhou acesso e foto de perfil apagada.</p>
+      ${faltaLigar ? `<p class="erro">⚠️ Falta ligar: a Meta ainda não está mandando esses avisos ao robô. No painel de desenvolvedores da Meta, abra o app Farmanutri Atendimento › WhatsApp › Configuração › Webhook e ligue <b>account_update</b>, <b>account_review_update</b> e <b>account_alerts</b>. Não desligue o <b>messages</b>.</p>` : ""}
+      ${s.campos && !faltaLigar ? `<p class="dica">✅ A Meta está configurada para mandar os avisos ao robô.</p>` : ""}
+      ${s.avisos.length ? s.avisos.slice(0, 30).map(aviso).join("") : '<p class="dica">Nenhum aviso recebido pelo robô.</p>'}
+      <p class="dica">Avisos anteriores à liberação não aparecem aqui. Para ver tudo, inclusive pedir revisão: <a href="https://business.facebook.com/business-support-home" target="_blank" rel="noopener">suporte para empresas da Meta</a>.</p></div>
+    <div class="cartao"><h2>O que a nota não mostra</h2>
+      <p class="dica">A nota mede a reação dos clientes, como bloqueios e denúncias. A Meta também pune venda de produto proibido, como remédio com receita, mesmo com nota Alta. Para manter a nota: responda rápido, não mande propaganda a quem não pediu e pare de escrever a quem pedir.</p></div>`;
+}
+document.addEventListener("click", async (ev) => {
+  const r = ev.target.closest && ev.target.closest("[data-sau-resolver]"), b = ev.target.closest && ev.target.closest("#b-saude");
+  if (r) {
+    const a = (S.saude?.avisos || []).find((x) => x.chave === r.dataset.sauResolver); if (!a) return;
+    r.disabled = true;
+    const { chave, ...resto } = a;
+    const { data, error } = await sb.from("wa_config").update({ valor: JSON.stringify({ ...resto, resolvido_em: new Date().toISOString() }) }).eq("chave", chave).select("chave");
+    if (error || !data?.length) { console.error(error); r.disabled = false; return toast("Não consegui salvar. Tente de novo."); }
+    return void carregarSaude();
+  }
+  if (!b) return;
+  b.disabled = true;
+  const dizer = (t) => { const e = document.getElementById("r-saude"); if (e) e.textContent = t; };
+  // a rotina do robô roda a cada minuto: basta apagar a marca da última conferência que ela confere de novo
+  const { error } = await sb.from("wa_config").delete().eq("chave", "meta_qualidade_checada_em");
+  if (error) { console.error(error); b.disabled = false; return dizer("Não consegui pedir a conferência. Tente de novo."); }
+  dizer("Conferindo… leva até 1 minuto e meio.");
+  for (let i = 0; i < 20; i++) {
+    await new Promise((ok) => setTimeout(ok, 5000));
+    if (S.aba !== "sau") return;
+    const { data } = await sb.from("wa_config").select("valor").eq("chave", "meta_qualidade_checada_em").maybeSingle();
+    if (data?.valor) { await new Promise((ok) => setTimeout(ok, 4000)); if (S.aba !== "sau") return; await carregarSaude(); return dizer("Conferido agora."); }
+  }
+  const e = document.getElementById("b-saude"); if (e) e.disabled = false;
+  dizer("O robô não respondeu. Tente de novo em alguns minutos.");
+});
 function htmlMeta() {
   return `<div class="cartao"><h2>Conexão com a Meta (só leitura)</h2>
     <p class="dica">Mostra quais contas e números do WhatsApp o token do robô enxerga e quais apps recebem as mensagens de cada conta. Não envia nem altera nada. O token não aparece.</p>
@@ -809,7 +903,7 @@ document.addEventListener("click", async (ev) => {
     if (b.dataset.ir === "voltar") return (location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../");
     if (b.dataset.ir === "logistica") return (location.href = AMBIENTE_TESTE ? "../logistica/?ambiente=teste" : "../logistica/");
     if (b.dataset.ir === "sair") { await sb.auth.signOut(); S.eu = null; return telaLogin(); }
-    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "pag") carregarPagina(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); if (S.aba === "met") carregarEstatNumeros(); return; }
+    if (b.dataset.aba) { S.aba = b.dataset.aba; desenhar(); if (S.aba === "pai") { carregarPainel(); iniciarAgora(); } else pararAgora(); if (S.aba === "sau") carregarSaude(); if (S.aba === "rcd") carregarRecados(); if (S.aba === "pag") carregarPagina(); if (S.aba === "cam") carregarCampanhas(); if (S.aba === "mia") carregarMonitoria(); if (S.aba === "met") carregarEstatNumeros(); return; }
     if (b.dataset.atualizarAgora) { carregarAgora(); return carregarListaPainel(); }
     if (b.dataset.pdias) { S.pdias = Number(b.dataset.pdias); desenhar(); return carregarPainel(); }
     if (b.dataset.numdias) { S.numDias = Number(b.dataset.numdias); desenhar(); return carregarEstatNumeros(); }

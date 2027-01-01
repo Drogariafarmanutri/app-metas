@@ -2,6 +2,7 @@
 // Segredos: WA_VERIFY_TOKEN (você inventa, usa na tela da Meta), WA_APP_SECRET (chave secreta do app).
 import "../_shared/simulacao.ts";
 import { conviteEnviado, conviteFalhou, prepararConvite, voltarAoWhatsApp } from "../_shared/pagina.ts";
+import { receberAvisoMeta } from "../_shared/saude.ts";
 import { registrarNota } from "./avaliacao.ts";
 import { transcrever } from "./transcricao.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -1301,6 +1302,7 @@ Deno.serve(async (req: Request) => {
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
         let v = change.value ?? {};
+        if (await receberAvisoMeta(db, String(entry.id ?? ""), String(change.field ?? ""), v, Number(entry.time))) continue; // aviso da Meta sobre a conta (violação, restrição...)
         const numeroId = v.metadata?.phone_number_id as string | undefined;
         if (!numeroId) continue;
         if (espelho.has(numeroId)) {
