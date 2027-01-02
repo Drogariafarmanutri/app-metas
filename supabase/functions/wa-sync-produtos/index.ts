@@ -12,6 +12,7 @@
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
 //   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado (e avisa o cliente: enviado para separação);
 //   { acompanhar: true } lista os pedidos gravados sem desfecho; { pedido_andamento: { id, evento: faturado|entregue|cancelado } } (faturado: avisa saída p/ entrega e encerra a conversa); { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
+//   { entregas: [...] } tele-entregas lançadas direto no Automatiza, para a tela de logística (robos/pedidos/entregas.py -> wa_entregas).
 //   { transferencia_necessaria: { pedido_id, filial_origem, filial_destino, itens: [{codigo, descricao, quantidade}] } }
 //   grava em wa_transferencias_estoque (produto/pedido feito numa filial que o Automatiza não converte sozinho em
 //   pré-venda: precisa de transferência confirmada pela loja antes de vender). Sem WhatsApp: o aviso aparece na
@@ -166,6 +167,12 @@ Deno.serve(async (req: Request) => {
     if (evento === "cancelado") await db.from("wa_cupons").update({ status: "disponivel", pedido_id: null, usado_em: null }).eq("pedido_id", id).in("status", ["reservado", "usado"]); // cupom do jogo volta ao cliente
     if (evento !== "cancelado") { try { await pedidoFaturado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de saída", String(e)); } }
     return resp(200, { ok: true });
+  }
+  if (Array.isArray(corpo.entregas)) {
+    if (!corpo.entregas.length || corpo.entregas.length > 500) return resp(400, { erro: "entregas" });
+    const { data, error } = await db.rpc("wa_entregas_sincronizar", { p_itens: corpo.entregas });
+    if (error) { console.error("entregas", error.message); return resp(500, { erro: "entregas" }); }
+    return resp(200, { ok: true, gravadas: data });
   }
   if (corpo.transferencia_necessaria) {
     const t = corpo.transferencia_necessaria;

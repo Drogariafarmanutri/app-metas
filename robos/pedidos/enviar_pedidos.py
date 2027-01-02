@@ -421,6 +421,11 @@ def main():
             acompanhar(conn, url, token, filial, canal)
         except Exception as e:
             log(f"acompanhamento: {e}")
+        try:
+            import entregas  # aqui dentro: um problema nas entregas nunca para os pedidos
+            entregas.sincronizar(cfg, conn, lambda corpo: enviar(url, token, corpo), log)
+        except Exception as e:
+            log(f"entregas: {e}")
     finally:
         conn.close()
     return 0

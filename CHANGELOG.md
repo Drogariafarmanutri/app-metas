@@ -9,6 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Logística: entregas das vendas feitas direto no Automatiza** — a tele-entrega lançada no Automatiza (e no BotVendas), de
+  qualquer loja, aparece na tela de logística em cerca de 1 minuto, junto com as do robô, com valor, troco e observação. Só as
+  dos entregadores da rede (RYD, 99, iFood e Mercado Livre ficam de fora), lançadas a partir de 02/01/2027. Venda de outra loja
+  mostra "Buscar antes na loja" e a rota vira Matriz → loja → cliente. Cancelou no Automatiza, sai da lista. A tela passa a se
+  atualizar sozinha a cada minuto. "Entrega concluída" fica só no aplicativo: o caixa continua dando a baixa no Automatiza.
+  **Precisa da migração `20270121_whatsapp_entregas_automatiza.sql` e de atualizar o robô no SV-MATRIZ.**
+
 - **Entregador: cria a senha e entra pela tela de logística** — novo botão "Primeiro acesso? Crie sua senha" em
   `/atendimento/logistica/` (código e CPF do Automatiza). Corrigido também: o entregador cairia em "Acesso restrito" mesmo com
   a senha certa, porque a tela não conseguia ler o cargo dele no banco de produção. Não precisa de migração.
