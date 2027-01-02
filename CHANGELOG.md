@@ -9,6 +9,14 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Ofertas de vitaminas no atendimento (Good Vit e Explend)** — botão "💊 Ofertas de vitaminas" ao lado da busca de produto.
+  Mostra cada vitamina com estoque, das mais vendidas para as menos (🏆 nas 3 primeiras), com foto, preço, estoque e
+  palavras-chave para filtrar (cabelo, energia, ossos…). "Oferecer ao cliente" monta a mensagem com a foto e o botão "Quero
+  este"; o vendedor confere e envia. Os textos ao cliente só usam alegações autorizadas pela Anvisa; os cuidados aparecem só
+  para o vendedor. Ficaram sem botão os ingredientes com restrição da Anvisa (ora-pro-nóbis, maca peruana, amora miura, ginseng,
+  tribulus e ginkgo). Foto trocada no cadastro não é enviada. A ordem de venda é atualizada uma vez por dia pelo robô. Não
+  precisa de migração. **Depois de liberar:** atualizar o robô no SV-MATRIZ.
+
 - **Aviso de transferência de estoque com começo, meio e fim** — antes ele nunca saía da tela e o pedido ficava preso em
   "Separação". Agora o robô confere no Automatiza: some quando o item entra no cupom do pedido; vira "Incluir no cupom" quando o
   produto já está na loja; e fica vermelho, com som, se o cupom sair sem o item. Botões "Já está no cupom" (para venda lançada à
