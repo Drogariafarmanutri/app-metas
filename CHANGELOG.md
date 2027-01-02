@@ -9,6 +9,10 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Entregador: cria a senha e entra pela tela de logística** — novo botão "Primeiro acesso? Crie sua senha" em
+  `/atendimento/logistica/` (código e CPF do Automatiza). Corrigido também: o entregador cairia em "Acesso restrito" mesmo com
+  a senha certa, porque a tela não conseguia ler o cargo dele no banco de produção. Não precisa de migração.
+
 - **Saúde do WhatsApp: nome em aprovação não é mais alarme** — o 3212-4433 aparecia como "Limitado" em vermelho só porque a
   Meta ainda não aprovou o nome de exibição. O número envia normalmente; agora isso vira uma observação, sem alarme.
 
