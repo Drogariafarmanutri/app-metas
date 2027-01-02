@@ -351,6 +351,58 @@ def evento_do_pedido(situacao, ultimo_evento, notas):
     return None
 
 
+TRANSF_FIM = ("faturada", "cancelada")
+
+
+def soma_itens(cur, sql, partes, produto):
+    """Soma a quantidade do produto em todas as partes do pedido (uma por loja)."""
+    total = Decimal(0)
+    for pt in partes:
+        cur.execute(sql, [int(pt["codigo"]), int(pt["filial"]), produto])
+        total += Decimal(str(cur.fetchone()[0] or 0))
+    return total
+
+
+def situacao_transferencia(cur, partes, eventos, t):
+    """Em que pé está um item que era de outra loja. Só afirma "faturada" quando vê o item no cupom ligado ao pedido;
+    venda lançada à parte não tem ligação com o pedido, então nesse caso quem confirma é o atendente, na tela."""
+    produto, origem, destino = int(t["codigo"]), int(t["filial_origem"]), int(t["filial_destino"])
+    pedido = soma_itens(cur, "select coalesce(sum(itpeQuantidade), 0) from itens_pedido_ecommerce where Codigo_Pedido_Ecommerce = %s "
+                             "and filiCodigo_Pedido_Ecommerce = %s and Codigo_Mercadoria = %s", partes, produto)
+    cupom = soma_itens(cur, "select coalesce(sum(i.itnoQtde), 0) from nota n join itens_nota i on i.Codigo_Nota = n.Codigo and i.filiCodigo_Nota = n.filiCodigo "
+                            "where n.Codigo_Pedido_Ecommerce = %s and n.filiCodigo_Pedido_Ecommerce = %s and n.Situacao = 'ATIVO' and i.Codigo_Mercadoria = %s", partes, produto)
+    por_filial = {int(pt["filial"]): e for pt, e in zip(partes, eventos)}
+    if (pedido > 0 and cupom >= pedido) or por_filial.get(origem) in ("faturado", "entregue"):
+        return "faturada"
+    if destino != origem and por_filial.get(destino) in ("faturado", "entregue"):
+        return "sem_cupom"
+    cur.execute("select coalesce(sum(esfiEstoque), 0) from estoque_filiais where filiCodigo_Destino = %s and Codigo_Mercadoria = %s", [destino, produto])
+    if Decimal(str(cur.fetchone()[0] or 0)) >= Decimal(str(t["quantidade"])):
+        return "recebida"
+    cur.execute("select count(*) from movimento_estoque where filiCodigo_Destino = %s and Codigo_Mercadoria = %s and moesData >= %s "
+                "and moesOperacao = 'ENTRADA' and moesHistorico like 'ENTRADA POR TRAN%%'", [destino, produto, t["desde"]])
+    return "recebida" if cur.fetchone()[0] else t["status"]
+
+
+def conferir_transferencias(cur, url, token, pedido_id, partes, eventos, transf):
+    """Atualiza o aviso de transferência e dá por resolvida a parte da outra loja quando todos os itens dela já têm desfecho."""
+    mudou = []
+    for t in transf:
+        if t["status"] not in TRANSF_FIM:
+            novo = situacao_transferencia(cur, partes, eventos, t)
+            if novo != t["status"]:
+                t["status"] = novo
+                mudou.append({"id": t["id"], "status": novo})
+    if mudou:
+        enviar(url, token, {"transferencia_andamento": mudou})
+        log(f"pedido {pedido_id}: transferência " + ", ".join(f"{m['id']} {m['status']}" for m in mudou))
+    saida = []
+    for pt, e in zip(partes, eventos):
+        meus = [t for t in transf if int(t["filial_origem"]) == int(pt["filial"])]
+        saida.append("faturado" if e in (None, "cancelado") and meus and all(t["status"] in TRANSF_FIM for t in meus) else e)
+    return saida
+
+
 def acompanhar(conn, url, token, filial, canal):
     """Só lê o Automatiza: vê se os pedidos já gravados foram faturados (cupom finalizado) ou cancelados e avisa o Supabase.
     Pedido repartido por loja: só é faturado/entregue quando TODAS as partes estiverem; só é cancelado quando todas forem canceladas."""
@@ -367,6 +419,11 @@ def acompanhar(conn, url, token, filial, canal):
             eventos.append(evento_do_pedido(*r) if r else "ausente")
         if not eventos or "ausente" in eventos:
             continue
+        if i.get("transferencias") and not all(e == "cancelado" for e in eventos):
+            try:
+                eventos = conferir_transferencias(cur, url, token, i["id"], partes, eventos, i["transferencias"])
+            except Exception as e:  # o aviso é secundário: nunca atrapalha os outros pedidos
+                log(f"pedido {i['id']}: transferência: {e}")
         if all(e == "cancelado" for e in eventos):
             evento = "cancelado"
         elif any(e is None or e == "cancelado" for e in eventos):

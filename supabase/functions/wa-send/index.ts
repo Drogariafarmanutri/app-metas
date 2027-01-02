@@ -15,6 +15,7 @@
 //   Recado interno (só gerente; não é WhatsApp): { acao: "recado_enviar", texto, para: <auth user id> | null (null = todos),
 //     conversa_id: <uuid> | null (opcional, prende o recado a um atendimento específico) }
 //   Pedido: { conversa_id, pedido_id, acao: "pedido_salvar" | "pedido_liberar" | "pedido_pix" (cobra por Pix o valor final) | "pedido_pix_verificar" | "pedido_pix_cancelar" | "pedido_reabrir" | "pedido_adicionar" (produto_id, qtd, loja: loja que fatura o item; preco_final: o atendente pode subir o preço de tabela antes de enviar ao cliente, nunca descer; põe o produto no pedido em revisão ou abre um novo) | "pedido_cancelar", dados: {...} } (exige ser o atendente da conversa)
+//   Item de outra loja: { acao: "transferencia_resolver", id, como: "faturada" (já está no cupom) | "cancelada" (não vai mais) }
 //   Entrega concluída (painel de logística; cargo entregador ou gerente, não precisa ser o atendente): { acao: "pedido_entregar", pedido_id }
 import "../_shared/simulacao.ts";
 import "../_shared/pagina.ts"; // com a página do cliente aberta, o envio vai para ela
@@ -472,6 +473,17 @@ Deno.serve(async (req: Request) => {
     const { error: erroHash } = await db.from("wa_produto_fotos").upsert({ product_id: produtoId, hash, atualizado_em: new Date().toISOString() });
     if (erroHash) { console.error("produto_foto_upload hash", erroHash.message); return json(500, { error: "falha_upload" }); }
     return json(200, { ok: true });
+  }
+
+  // Item que era de outra loja: o atendente confirma que já entrou no cupom (ou que não vai mais). O robô conclui o pedido na rodada seguinte.
+  if (corpo.acao === "transferencia_resolver") {
+    const id = Number(corpo.id), como = String(corpo.como ?? "");
+    if (!Number.isInteger(id) || id < 1 || !["faturada", "cancelada"].includes(como)) return json(400, { error: "dados_invalidos" });
+    const { data: perfil } = await db.from("vendedores").select("ativo, bloqueado").eq("user_id", u.user.id).maybeSingle();
+    if (!perfil || perfil.bloqueado || perfil.ativo === false) return json(403, { error: "sem_permissao" });
+    const { data: l, error } = await db.from("wa_transferencias_estoque").update({ status: como, confirmado_em: new Date().toISOString(), resolvido_por: u.user.id }).eq("id", id).in("status", ["pendente", "recebida", "sem_cupom"]).select("id");
+    if (error) { console.error("transferencia_resolver", error.message); return json(500, { error: "falha" }); }
+    return json(200, { ok: true, ja_resolvida: !l?.length });
   }
 
   // Entregador (ou gerente) marca no painel de logística que uma entrega foi concluída. Não precisa ser o

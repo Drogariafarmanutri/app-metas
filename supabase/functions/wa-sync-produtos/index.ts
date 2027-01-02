@@ -13,6 +13,7 @@
 //   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado (e avisa o cliente: enviado para separação);
 //   { acompanhar: true } lista os pedidos gravados sem desfecho; { pedido_andamento: { id, evento: faturado|entregue|cancelado } } (faturado: avisa saída p/ entrega e encerra a conversa); { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
 //   { entregas: [...] } tele-entregas lançadas direto no Automatiza, para a tela de logística (robos/pedidos/entregas.py -> wa_entregas).
+//   { transferencia_andamento: [{ id, status: recebida|sem_cupom|faturada }] } o que o robô viu no Automatiza sobre o item que era de outra loja.
 //   { transferencia_necessaria: { pedido_id, filial_origem, filial_destino, itens: [{codigo, descricao, quantidade}] } }
 //   grava em wa_transferencias_estoque (produto/pedido feito numa filial que o Automatiza não converte sozinho em
 //   pré-venda: precisa de transferência confirmada pela loja antes de vender). Sem WhatsApp: o aviso aparece na
@@ -156,7 +157,22 @@ Deno.serve(async (req: Request) => {
   if (corpo.acompanhar) {
     const desde = new Date(Date.now() - 3 * 86400000).toISOString();
     const { data } = await db.from("wa_pedidos").select("id,automatiza_codigo,automatiza_partes").eq("status", "enviado").is("fase", null).gte("enviado_em", desde).not("automatiza_codigo", "is", null).order("id").limit(100);
-    return resp(200, { itens: (data ?? []).map((d: any) => ({ id: d.id, automatiza_codigo: d.automatiza_codigo, partes: d.automatiza_partes })) });
+    // Itens que eram de outra loja: o robô confere no Automatiza se já chegaram e se entraram no cupom.
+    const ids = (data ?? []).filter((d: any) => d.automatiza_partes).map((d: any) => d.id);
+    const { data: tr } = ids.length ? await db.from("wa_transferencias_estoque").select("id,pedido_id,filial_origem,filial_destino,codigo_mercadoria,quantidade,status,criado_em").in("pedido_id", ids).limit(500) : { data: [] };
+    // "desde": 2 h antes do pedido (a loja às vezes manda o produto assim que o vendedor pede), na hora de Montes Claros, como o Automatiza guarda.
+    const desdeDe = (c: string) => new Date(Date.parse(c) - 5 * 3600000).toISOString().slice(0, 19).replace("T", " ");
+    const transf = (id: number) => (tr ?? []).filter((t: any) => t.pedido_id === id).map((t: any) => ({ id: t.id, filial_origem: t.filial_origem, filial_destino: t.filial_destino, codigo: t.codigo_mercadoria, quantidade: Number(t.quantidade), status: t.status, desde: desdeDe(t.criado_em) }));
+    return resp(200, { itens: (data ?? []).map((d: any) => ({ id: d.id, automatiza_codigo: d.automatiza_codigo, partes: d.automatiza_partes, transferencias: transf(d.id) })) });
+  }
+  if (Array.isArray(corpo.transferencia_andamento)) {
+    for (const t of corpo.transferencia_andamento.slice(0, 200)) {
+      const id = Number(t?.id), status = String(t?.status ?? "");
+      if (!Number.isInteger(id) || !["recebida", "sem_cupom", "faturada"].includes(status)) return resp(400, { erro: "transferencia_andamento" });
+      const { error } = await db.from("wa_transferencias_estoque").update({ status, ...(status === "faturada" ? { confirmado_em: new Date().toISOString() } : {}) }).eq("id", id).in("status", ["pendente", "recebida", "sem_cupom"]);
+      if (error) { console.error("transferencia_andamento", error.message); return resp(500, { erro: "transferencia_andamento" }); }
+    }
+    return resp(200, { ok: true });
   }
   if (corpo.pedido_andamento) {
     const a = corpo.pedido_andamento, id = Number(a.id), evento = String(a.evento ?? "");
@@ -164,6 +180,7 @@ Deno.serve(async (req: Request) => {
     const upd = evento === "cancelado" ? { status: "cancelado", fase: "cancelado" } : { fase: evento };
     const { data: l } = await db.from("wa_pedidos").update({ ...upd, atualizado_em: new Date().toISOString() }).eq("id", id).eq("status", "enviado").is("fase", null).select("id");
     if (!l?.length) return resp(200, { ok: true, ignorado: true });
+    await db.from("wa_transferencias_estoque").update({ status: evento === "cancelado" ? "cancelada" : "faturada", confirmado_em: new Date().toISOString() }).eq("pedido_id", id).in("status", ["pendente", "recebida", "sem_cupom"]); // pedido resolvido: o aviso não fica para trás
     if (evento === "cancelado") await db.from("wa_cupons").update({ status: "disponivel", pedido_id: null, usado_em: null }).eq("pedido_id", id).in("status", ["reservado", "usado"]); // cupom do jogo volta ao cliente
     if (evento !== "cancelado") { try { await pedidoFaturado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de saída", String(e)); } }
     return resp(200, { ok: true });
