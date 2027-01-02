@@ -29,6 +29,16 @@ main{max-width:720px;margin:0 auto;padding:14px}
 .parada span{font-size:13px;color:var(--cinza)}
 .parada a{font-size:13px;color:var(--azul-escuro);font-weight:600;text-decoration:none}
 .parada .aviso{color:#7A4A00;font-weight:600}
+.rota{background:#fff;border:2px solid var(--azul);border-radius:14px;padding:14px;margin-bottom:12px;display:grid;gap:8px}
+.rota h2{font-size:17px;color:var(--azul-escuro)}
+.rota ol{margin:0;padding-left:22px;font-size:14px}
+.rota .mal{color:#8E1414;font-weight:600;font-size:14px}.rota .bem{color:var(--verde);font-weight:600;font-size:14px}
+.rota-link.cheio{border:0;cursor:pointer;font-size:16px;padding:13px 14px;width:100%}
+.levar{background:#fff;border:1.5px solid var(--verde);color:var(--verde);border-radius:10px;padding:6px 12px;font-weight:700;font-size:13px;cursor:pointer}
+.levar[aria-pressed=true]{background:var(--verde);color:#fff}
+.barra-sair{position:sticky;bottom:0;background:#fff;border-top:2px solid var(--azul);margin:0 -14px;padding:12px 14px;display:grid;gap:8px}
+.passos{padding-left:22px;display:grid;gap:14px;font-size:15px}
+.passos small{color:var(--cinza)}
 .etiqueta{font-weight:600;font-size:11px;background:var(--gelo);color:var(--azul-escuro);border-radius:6px;padding:1px 6px}
 .rota-link{display:inline-block;text-align:center;text-decoration:none;background:var(--azul);color:#fff;border-radius:10px;padding:10px 14px;font-weight:700}
 .rota-link.sec{background:#fff;color:var(--azul-escuro);border:1.5px solid var(--azul)}
@@ -63,7 +73,7 @@ const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/su
 const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const S = { eu: null, pedidos: [], fase: "faturado", gerente: false }; // fase: "faturado" (saiu de separação, prontos pra rodar) ou "" (todos, aguardando inclusive)
+const S = { eu: null, pedidos: [], fase: "faturado", gerente: false, ras: null, escolhendo: false, levar: [], semSinal: false }; // fase: "faturado" (saiu de separação, prontos pra rodar) ou "" (todos, aguardando inclusive)
 
 function telaLogin(erro = "") {
   raiz.innerHTML = `
@@ -160,6 +170,88 @@ const LOJAS = {
   6: { nome: "São Geraldo (UPA)", endereco: "Rua Nossa Senhora de Fátima, 2150, São Geraldo, Montes Claros, MG" },
 };
 const buscasDe = (lista) => [...new Set(lista.map((p) => LOJAS[p.filial]?.endereco).filter(Boolean))];
+// ---------- rastreio: o cliente acompanha a entrega no mapa (função wa-rastreio; o celular manda a posição pelo Traccar Client) ----------
+async function rastreio(corpo) {
+  const { data } = await sb.auth.getSession();
+  const r = await fetch(`${CFG.SUPABASE_URL}/functions/v1/wa-rastreio`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token}`, apikey: CFG.SUPABASE_ANON_KEY }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `erro_${r.status}`);
+  return j;
+}
+async function carregarRastreio() { try { S.ras = await rastreio({ acao: "situacao" }); } catch (e) { console.error("rastreio", e); S.ras = null; } } // sem ele a tela segue como sempre foi
+const chaveItem = (p) => `${p.externa ? "a" : "p"}${p.id}`;
+const ordemNaRota = (p) => S.ras?.rota?.find((r) => r.t + r.id === chaveItem(p))?.ordem;
+function rastreioHTML() {
+  const R = S.ras;
+  if (!R || R.modo === "desligado") return "";
+  if (S.escolhendo) return `<div class="rota"><h2>🛵 Quais você vai levar?</h2><p class="dica">Toque em “Levar” na ordem em que vai entregar: o cliente vê quantas entregas há antes da dele.</p></div>`;
+  const sinal = !R.configurado ? "" : R.com_sinal ? `<p class="bem">📡 O celular está mandando a localização.</p>` : `<p class="mal">📡 O celular não está mandando a localização. Abra o Traccar e ligue o “Rastreamento contínuo”.</p>`;
+  const conf = `<button type="button" class="rota-link sec" data-ras="configurar" style="cursor:pointer">📱 ${R.configurado ? "Configurar o celular de novo" : "Configurar este celular"}</button>`;
+  if (R.rota.length) return `<div class="rota"><h2>🛵 Você está em rota</h2><ol>${R.rota.map((r) => `<li>${esc(r.nome || "Cliente")}${r.bairro ? ` · ${esc(r.bairro)}` : ""}${r.mapa ? " · 🗺 cliente com o mapa" : ""}</li>`).join("")}</ol>${sinal}
+    <p class="dica">Ao marcar “Entrega concluída”, ela sai da rota e o mapa daquele cliente para.</p>
+    <button type="button" class="rota-link sec" data-ras="escolher" style="cursor:pointer">➕ Pegar mais entregas</button>
+    <button type="button" class="rota-link sec" data-ras="encerrar" style="cursor:pointer">${S.confEncerrar ? "Confirmar: encerrar a rota e desligar os mapas" : "Encerrar a rota"}</button></div>`;
+  return `<div class="rota"><h2>📍 Rastreio da entrega${R.modo === "teste" ? " (em teste)" : ""}</h2>${R.configurado ? sinal : `<p class="dica">Para o cliente acompanhar no mapa, o celular de quem entrega precisa ser configurado uma vez.</p>`}
+    <button type="button" class="rota-link cheio" data-ras="escolher">🛵 Saí para entrega</button>${conf}</div>`;
+}
+const barraSairHTML = () => !S.escolhendo ? "" : `<div class="barra-sair">${S.semSinal ? `<p class="dica" style="color:#8E1414;font-weight:600">O celular não está mandando a localização. Abra o Traccar, ligue o “Rastreamento contínuo” e tente de novo. Se preferir, saia sem o mapa: o cliente recebe só o aviso.</p>` : ""}
+  <button type="button" class="rota-link cheio" data-ras="sair" ${S.levar.length ? "" : "disabled"}>🛵 Sair com ${S.levar.length} entrega${S.levar.length === 1 ? "" : "s"}</button>
+  ${S.semSinal ? `<button type="button" class="rota-link sec" data-ras="sair-sem-mapa" style="cursor:pointer">Sair sem o mapa</button>` : ""}<button type="button" class="rota-link sec" data-ras="cancelar" style="cursor:pointer">Cancelar</button></div>`;
+function telaConfigurar(chave = "") {
+  clearInterval(S.relogioConf);
+  const url = `${CFG.SUPABASE_URL}/functions/v1/wa-rastreio`, loja = "https://play.google.com/store/apps/details?id=org.traccar.client";
+  const q = chave && new URLSearchParams({ url, id: chave, accuracy: "high", distance: "0", interval: "20", heartbeat: "120", buffer: "false", wakelock: "true", stop_detection: "true" }).toString();
+  const abrir = chave && `intent://config?${q}#Intent;scheme=org.traccar.client;package=org.traccar.client;S.browser_fallback_url=${encodeURIComponent(loja)};end`;
+  raiz.innerHTML = `<div class="topo"><h1>📱 Configurar o celular</h1><button type="button" id="b-voltar-conf">Voltar</button></div><main><div class="rota">${!chave ? `
+      <h2>Antes de começar, leia com atenção</h2>
+      <p>• A Farmanutri usa a localização <b>deste celular só durante a rota</b>: de “Saí para entrega” até a última entrega ou “Encerrar a rota”.</p>
+      <p>• Quem vê no mapa é o <b>cliente que está esperando</b>, e só até o pedido dele chegar. Ele vê o seu primeiro nome.</p>
+      <p>• Fora da rota, a posição é descartada. Dentro dela, só a última fica guardada, e é apagada no fim.</p>
+      <p>• Você pode desligar o Traccar quando quiser, e as entregas continuam funcionando sem o mapa.</p>
+      <p class="dica">Faça isto no celular Android de quem vai entregar.</p>
+      <button type="button" class="rota-link cheio" id="b-concordo">Li e concordo</button>` : `
+      <h2>Faça nesta ordem, neste celular</h2>
+      <ol class="passos">
+        <li>Instale o aplicativo <b>Traccar Client</b>, que é gratuito.<br><a class="rota-link sec" href="${loja}" target="_blank" rel="noopener">Abrir na Play Store</a></li>
+        <li>Volte aqui e toque no botão. O Traccar abre e pergunta se aceita a configuração: toque em OK.<br><a class="rota-link" href="${esc(abrir)}">Configurar o Traccar</a></li>
+        <li>No Traccar, ligue o <b>“Rastreamento contínuo”</b>. Permita a localização <b>“o tempo todo”</b> e as notificações.</li>
+        <li>Se ele pedir para funcionar sem restrição de bateria, aceite.</li>
+      </ol>
+      <p id="conf-sinal" class="mal">⏳ Esperando o primeiro sinal do celular…</p>
+      <details><summary class="dica">O botão não funcionou? Digite os dados no Traccar</summary><p class="dica" style="word-break:break-all">URL do servidor: <b>${esc(url)}</b><br>Identificador do dispositivo: <b>${esc(chave)}</b></p></details>`}</div></main>`;
+  document.getElementById("b-voltar-conf").onclick = async () => { clearInterval(S.relogioConf); await carregarRastreio(); desenhar(); };
+  document.getElementById("b-concordo")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { telaConfigurar((await rastreio({ acao: "configurar", concordo: true })).chave); } catch (x) { console.error(x); toast("Não consegui configurar agora. Tente de novo."); e.target.disabled = false; }
+  });
+  if (chave) S.relogioConf = setInterval(async () => {
+    if (document.hidden) return; await carregarRastreio(); const s = document.getElementById("conf-sinal");
+    if (s && S.ras?.com_sinal) { s.className = "bem"; s.textContent = "✅ Pronto! O celular está mandando a localização. Pode voltar."; clearInterval(S.relogioConf); }
+  }, 6000);
+}
+async function sairParaEntrega(semMapa) {
+  const itens = S.levar.map((k) => ({ t: k[0], id: Number(k.slice(1)) }));
+  raiz.querySelectorAll(".barra-sair button").forEach((b) => { b.disabled = true; });
+  try {
+    const r = await rastreio({ acao: "sair", itens, ...(semMapa ? { sem_mapa: true } : {}) });
+    const falhou = r.itens.filter((i) => ["nao_disponivel", "ja_em_rota"].includes(i.aviso)).length;
+    S.escolhendo = false; S.levar = []; S.semSinal = false;
+    toast(`Boa entrega! ${r.avisados ? `${r.avisados} cliente${r.avisados > 1 ? "s avisados" : " avisado"}${r.com_mapa ? " com o mapa" : ""}.` : "Nenhum cliente desta rota recebe aviso."}${falhou ? ` ${falhou} não entrou na rota.` : ""}`);
+  } catch (e) { console.error(e); if (e.message === "sem_sinal") S.semSinal = true; else toast(e.message === "desligado" ? "O rastreio está desligado nas Configurações." : "Não consegui registrar a saída. Tente de novo."); }
+  await Promise.all([carregar(true), carregarRastreio()]); desenhar();
+}
+async function acaoRastreio(a) {
+  if (a !== "encerrar") S.confEncerrar = false;
+  if (a === "configurar") return telaConfigurar();
+  if (a === "escolher") { S.escolhendo = true; S.levar = []; S.semSinal = false; S.fase = "faturado"; return desenhar(); }
+  if (a === "cancelar") { S.escolhendo = false; S.levar = []; S.semSinal = false; return desenhar(); }
+  if (a === "sair" || a === "sair-sem-mapa") return sairParaEntrega(a === "sair-sem-mapa");
+  if (a === "encerrar") {
+    if (!S.confEncerrar) { S.confEncerrar = true; return desenhar(); }
+    S.confEncerrar = false; try { await rastreio({ acao: "encerrar" }); toast("Rota encerrada."); } catch (e) { console.error(e); toast("Não consegui encerrar. Tente de novo."); }
+    await carregarRastreio(); desenhar();
+  }
+}
 const real = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // Rota com várias paradas: a última da lista é o destino final (o Maps aceita no máximo 9 paradas no meio do caminho).
 const PARADAS_POR_ROTA = 10;
@@ -215,14 +307,15 @@ function desenhar() {
     const bairro = normBairro((lista.find((p) => !p.externa) || lista[0]).bairro);
     const paradas = lista.map((p) => {
       const end = enderecoDe(p);
-      const faseRot = p.externa ? "📦 pronta pra sair" : p.fase === "faturado" ? "🚚 saiu para entrega" : "📦 aguardando separação";
+      const usaRota = S.ras && S.ras.modo !== "desligado"; // com o rastreio, só "saiu" quem está mesmo na rota
+      const faseRot = ordemNaRota(p) ? "🚚 saiu para entrega" : p.externa || (usaRota && p.fase === "faturado") ? "📦 pronta pra sair" : p.fase === "faturado" ? "🚚 saiu para entrega" : "📦 aguardando separação";
       return `<div class="parada"><strong>${esc(p.nome || "Cliente")}${p.automatiza_codigo ? ` <small style="font-weight:400;color:var(--cinza)">(${p.externa ? "venda" : "cupom"} nº ${esc(p.automatiza_codigo)})</small>` : ""}${p.externa ? ` <small class="etiqueta">${p.plataforma === "BOTVENDAS" ? "BotVendas" : "Automatiza"}</small>` : ""}</strong>
         ${LOJAS[p.filial] ? `<span class="aviso">🏪 Buscar antes na loja ${esc(LOJAS[p.filial].nome)}</span>` : ""}
         <span>${esc(end || ([p.rua, p.bairro].filter(Boolean).join(", ") ? `${[p.rua, p.bairro].filter(Boolean).join(", ")} (endereço incompleto)` : "Endereço incompleto"))}${p.complemento ? ` · ${esc(p.complemento)}` : ""}${p.referencia ? ` · ref.: ${esc(p.referencia)}` : ""}</span>
         <span>${faseRot}${p.telefone ? ` · ${esc(p.telefone)}` : ""}${p.entregador ? ` · entregador: ${esc(p.entregador.split(" ")[0])}` : ""}</span>
         ${p.externa && (Number(p.valor) > 0 || Number(p.troco) > 0) ? `<span>Venda: ${real(p.valor || 0)}${Number(p.troco) > 0 ? ` · <b>levar troco: ${real(p.troco)}</b>` : ""}</span>` : ""}
         ${p.observacao ? `<span class="aviso">📝 ${esc(p.observacao)}</span>` : ""}
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${end ? `<a href="${esc(linkMaps1(p))}" target="_blank" rel="noopener">📍 Abrir esta parada no Maps</a>` : ""}${p.fase === "faturado" ? `<button type="button" class="rota-link sec" style="padding:4px 10px;font-size:13px" data-entregar="${p.externa ? "a" : "p"}${p.id}">✅ Marcar entrega concluída</button>` : ""}</div></div>`;
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${end ? `<a href="${esc(linkMaps1(p))}" target="_blank" rel="noopener">📍 Abrir esta parada no Maps</a>` : ""}${S.escolhendo && p.fase === "faturado" ? (ordemNaRota(p) ? `<span class="etiqueta">já está na rota</span>` : `<button type="button" class="levar" data-levar="${chaveItem(p)}" aria-pressed="${S.levar.includes(chaveItem(p))}">${S.levar.includes(chaveItem(p)) ? `✔ ${S.levar.indexOf(chaveItem(p)) + 1}ª da rota` : "➕ Levar"}</button>`) : ""}${!S.escolhendo && ordemNaRota(p) ? `<span class="etiqueta">🛵 na rota</span>` : ""}${!S.escolhendo && p.fase === "faturado" ? `<button type="button" class="rota-link sec" style="padding:4px 10px;font-size:13px" data-entregar="${p.externa ? "a" : "p"}${p.id}">✅ Marcar entrega concluída</button>` : ""}</div></div>`;
     }).join("");
     return `<div class="regiao"><h2>${esc(bairro)} <small>${lista.length} entrega${lista.length > 1 ? "s" : ""}</small></h2>
       ${paradas}
@@ -236,11 +329,15 @@ function desenhar() {
         <button type="button" data-fase="" aria-pressed="${S.fase === ""}">Todos (inclui aguardando separação)</button>
         <button type="button" id="b-atualizar">🔄 Atualizar</button>
       </div>
+      ${rastreioHTML()}
       ${pend.length ? corpo : `<p class="nada">Nenhuma entrega ${S.fase === "faturado" ? "pronta pra sair" : "pendente"} agora.</p>`}
+      ${barraSairHTML()}
     </main>`;
   document.getElementById("b-sair").onclick = async () => { await sb.auth.signOut(); telaLogin(); };
   document.getElementById("b-ir-atendimento")?.addEventListener("click", () => { location.href = AMBIENTE_TESTE ? "../?ambiente=teste" : "../"; });
-  document.getElementById("b-atualizar").onclick = async () => { await carregar(); desenhar(); };
+  document.getElementById("b-atualizar").onclick = async () => { await Promise.all([carregar(), carregarRastreio()]); desenhar(); };
+  raiz.querySelectorAll("[data-ras]").forEach((b) => b.onclick = () => acaoRastreio(b.dataset.ras));
+  raiz.querySelectorAll("[data-levar]").forEach((b) => b.onclick = () => { const k = b.dataset.levar; S.levar = S.levar.includes(k) ? S.levar.filter((x) => x !== k) : [...S.levar, k]; desenhar(); });
   raiz.querySelectorAll("[data-fase]").forEach((b) => b.onclick = () => { S.fase = b.dataset.fase; desenhar(); });
   raiz.querySelectorAll("[data-entregar]").forEach((b) => b.onclick = async () => {
     const externa = b.dataset.entregar[0] === "a", id = Number(b.dataset.entregar.slice(1));
@@ -251,6 +348,7 @@ function desenhar() {
         if (error || r !== "ok") throw error || new Error(r);
       } else await chamar({ acao: "pedido_entregar", pedido_id: id });
       S.pedidos = S.pedidos.filter((p) => !(p.id === id && !!p.externa === externa));
+      if (S.ras?.rota) S.ras.rota = S.ras.rota.filter((r) => r.t + r.id !== (externa ? "a" : "p") + id);
       toast("Entrega marcada como concluída.");
       desenhar();
     } catch (e) { console.error(e); toast(e?.message === "cancelada" ? "Esta entrega foi cancelada no Automatiza." : e?.message === "sem_permissao" ? "Sem permissão pra marcar entrega." : "Não consegui marcar a entrega."); b.disabled = false; }
@@ -272,13 +370,14 @@ async function iniciar() {
   if (!v || v.bloqueado || !(v.gestor === true || ent === true)) { S.eu = null; return telaBloqueio(); }
   S.gerente = v.gestor === true;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
-  await carregar();
+  await Promise.all([carregar(), carregarRastreio()]);
   desenhar();
   // Entregas novas aparecem sozinhas: confere a cada minuto com a tela aberta e só redesenha se algo mudou.
   clearInterval(S.relogio);
   S.relogio = setInterval(async () => {
-    if (document.hidden || !document.getElementById("b-atualizar") || raiz.querySelector("[data-entregar]:disabled")) return;
-    try { if (await carregar(true) && !raiz.querySelector("[data-entregar]:disabled")) desenhar(); } catch (e) { console.error(e); }
+    if (document.hidden || S.escolhendo || !document.getElementById("b-atualizar") || raiz.querySelector("[data-entregar]:disabled")) return;
+    const r0 = JSON.stringify([S.ras?.com_sinal, S.ras?.rota]); await carregarRastreio(); const mudouRota = r0 !== JSON.stringify([S.ras?.com_sinal, S.ras?.rota]);
+    try { if ((await carregar(true) || mudouRota) && !S.escolhendo && document.getElementById("b-atualizar") && !raiz.querySelector("[data-entregar]:disabled")) desenhar(); } catch (e) { console.error(e); }
   }, 60000);
 }
 iniciar();

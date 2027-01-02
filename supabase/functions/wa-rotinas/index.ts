@@ -25,6 +25,7 @@ Deno.serve(async () => {
   try { resultado.campanhas = await enviarCampanhasAprovadas(db, WA_TOKEN); } catch (e) { console.error("campanhas", String(e)); resultado.campanhas = { erro: String(e) }; }
   try { resultado.posvenda = await lembrarPosvenda(db); } catch (e) { console.error("posvenda", String(e)); resultado.posvenda = { erro: String(e) }; }
   try { resultado.reatribuicao = await redirecionarConversasParadas(db); } catch (e) { console.error("reatribuicao", String(e)); resultado.reatribuicao = { erro: String(e) }; }
+  try { await db.from("wa_rastreio_posicoes").delete().lt("em", new Date(Date.now() - 3600_000).toISOString()); } catch (e) { console.error("rastreio", String(e)); } // posição de entregador nunca fica guardada
   console.log(JSON.stringify(resultado));
   return new Response(JSON.stringify(resultado), { status: 200, headers: { "content-type": "application/json" } });
 });

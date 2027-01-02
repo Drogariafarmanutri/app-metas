@@ -1,5 +1,6 @@
 // Avisos automáticos ao cliente sobre o pedido (enviados pelo robô de pedidos através da função wa-sync-produtos).
 // Cada aviso é "reservado" no banco antes do envio (avisou_*_em), então nunca sai duas vezes.
+import { rastreiaCliente, textoRastreio } from "../_shared/rastreio.ts";
 export const TEXTOS: Record<string, string> = {
   pedido_separacao: "✅ Seu pedido foi enviado para o setor de separação! Assim que o cupom for finalizado no caixa, avisamos por aqui. 💚",
   pedido_saiu_entrega: "🛵 Seu pedido já foi finalizado e está com o entregador, saindo para a entrega! Obrigado por comprar na Farmanutri. 💚",
@@ -34,7 +35,8 @@ export async function enviarAviso(db: any, pedidoId: number, tipo: "separacao" |
   if (!conv.ultima_msg_cliente_em || Date.now() - Date.parse(conv.ultima_msg_cliente_em) > JANELA_MS) return falhou("janela_24h");
   if (!waToken) return falhou("sem_token");
   const chave = tipo === "separacao" ? "pedido_separacao" : ped.entrega ? "pedido_saiu_entrega" : "pedido_pronto_retirada";
-  const texto = await textoDoAviso(db, chave);
+  // Cliente com rastreio: aqui só avisa que o pedido está pronto; o "saiu" vai com o mapa, quando o entregador sai de verdade (wa-rastreio).
+  const texto = chave === "pedido_saiu_entrega" && await rastreiaCliente(db, telefone) ? await textoRastreio(db, "rastreio_pronto") : await textoDoAviso(db, chave);
   const r = await chamar(`https://graph.facebook.com/v21.0/${conv.numero_id}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${waToken}`, "Content-Type": "application/json" },

@@ -9,6 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Rastreio da entrega no mapa (nasce desligado)** — na Logística, o entregador toca em "🛵 Saí para entrega", escolhe as
+  entregas na ordem e o cliente recebe no WhatsApp um botão para acompanhar no mapa, com quantas entregas há antes da dele. O
+  mapa para quando a entrega é concluída (ou em 6 horas). A posição vem do aplicativo gratuito Traccar Client, configurado por
+  um botão no celular do entregador, depois de ele ler e concordar. Fora da rota a posição é descartada; na rota só a última fica
+  guardada, e é apagada no fim. Aba nova "🛵 Rastreio da entrega" em Configurações: Desligado, Só teste (telefones escolhidos) ou
+  Ligado. Só para pedidos do BOTFARMANUTRI. **Precisa da migração `20270123_whatsapp_rastreio.sql`.**
+
 - **Ofertas de vitaminas no atendimento (Good Vit e Explend)** — botão "💊 Ofertas de vitaminas" ao lado da busca de produto.
   Mostra cada vitamina com estoque, das mais vendidas para as menos (🏆 nas 3 primeiras), com foto, preço, estoque e
   palavras-chave para filtrar (cabelo, energia, ossos…). "Oferecer ao cliente" monta a mensagem com a foto e o botão "Quero

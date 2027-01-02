@@ -227,7 +227,7 @@ async function carregar() {
   S.vip = { entraram: vi.count || 0, recusaram: vr.count || 0 };
   S.abertas = ab.data || [];
   S.aval = av.data || [];
-  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_") || x.chave.startsWith("habituais_") || x.chave.startsWith("flow_") || x.chave.startsWith("pagina_")).map((x) => [x.chave, x.valor]));
+  S.cfg = Object.fromEntries((c.data || []).filter((x) => x.chave.startsWith("avaliacao_") || x.chave.startsWith("recuperacao_") || x.chave.startsWith("grupo_vip_") || x.chave.startsWith("habituais_") || x.chave.startsWith("flow_") || x.chave.startsWith("pagina_") || x.chave.startsWith("rastreio_")).map((x) => [x.chave, x.valor]));
   S.faixas = (fx.data || []);
   S.jogos = jg.data || [];
   S.numero = (c.data || []).find((x) => x.chave === "whatsapp_numero")?.valor ?? "";
@@ -249,11 +249,11 @@ async function salvarTexto(chave, texto) {
 
 // ---------------------------------------------------------------- telas
 function desenhar() {
-  const abas = [["pai", "📊 Painel"], ["sau", `🛡 Saúde do WhatsApp${saudeProblemas() ? " 🔴" : ""}`], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["pag", "🌐 Atendimento pela página"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
+  const abas = [["pai", "📊 Painel"], ["sau", `🛡 Saúde do WhatsApp${saudeProblemas() ? " 🔴" : ""}`], ["msg", "Mensagens do robô"], ["hor", "Horário e frete"], ["rap", "Respostas rápidas"], ["can", "Cancelamento"], ["jog", "🎁 Jogo e cupom"], ["ava", "⭐ Avaliações"], ["rec", "🔁 Recuperação"], ["pag", "🌐 Atendimento pela página"], ["ras", "🛵 Rastreio da entrega"], ["vip", "👥 Ofertas e habituais"], ["kit", "🧺 Kits"], ["seg", "🎯 Segmentos"], ["cam", "📣 Campanhas"], ["mia", "🤖 Monitoria IA"], ["flo", "🧾 Formulário"], ["sin", "💊 Marcas e genéricos"], ["blo", "🚫 Bloqueados"], ["rcd", "📣 Recados"], ["met", "🔌 Conexão Meta"]];
   raiz.innerHTML = `
     <div class="topo"><h1>⚙ Configurações do BOTFARMANUTRI${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div><button type="button" data-ir="voltar">Atendimento</button> <button type="button" data-ir="logistica">🚚 Logística</button> <button type="button" data-ir="sair">Sair</button></div></div>
     <div class="abas" role="tablist">${abas.map(([k, n]) => `<button role="tab" data-aba="${k}" aria-selected="${S.aba === k}">${n}</button>`).join("")}</div>
-    <main>${faixaSaude()}${S.aba === "pai" ? htmlPainel() : S.aba === "sau" ? htmlSaude() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "pag" ? htmlPagina() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
+    <main>${faixaSaude()}${S.aba === "pai" ? htmlPainel() : S.aba === "sau" ? htmlSaude() : S.aba === "msg" ? htmlMensagens() : S.aba === "hor" ? htmlHorario() : S.aba === "can" ? htmlMotivos() : S.aba === "jog" ? htmlJogo() : S.aba === "ava" ? htmlAval() : S.aba === "rec" ? htmlRec() : S.aba === "pag" ? htmlPagina() : S.aba === "ras" ? htmlRastreio() : S.aba === "vip" ? htmlVip() : S.aba === "kit" ? htmlKits() : S.aba === "seg" ? htmlSegmentos() : S.aba === "cam" ? htmlCampanhas() : S.aba === "mia" ? htmlMonitoria() : S.aba === "flo" ? htmlFlow() : S.aba === "sin" ? htmlSin() : S.aba === "blo" ? htmlBloq() : S.aba === "rcd" ? htmlRecados() : S.aba === "met" ? htmlMeta() : htmlRapidas()}</main>`;
 }
 // Só para rótulo amigável na tela; o agrupamento real usa o phone_number_id de cada conversa/mensagem.
 const MAPA_NUMEROS = { "644765092054426": "+55 38 3212-4433", "665029300027668": "+55 38 3223-1139", "545175952018961": "+55 38 3216-2700" };
@@ -496,6 +496,21 @@ function htmlPagina() {
       <div class="linha"><button class="primario" type="button" id="b-pag">Salvar</button></div>
       <p class="dica">Ao desligar, quem estiver com a página aberta é avisado de que o atendimento continua no WhatsApp.</p></div>
     <div class="cartao"><h2>Como está indo</h2><div id="pg-resumo">${htmlPaginaResumo()}</div></div>`;
+}
+// Rastreio da entrega (função wa-rastreio): textos iguais aos de supabase/functions/_shared/rastreio.ts
+const RAS_SAIU = "🛵 {entregador} saiu com o seu pedido!\nToque no botão para acompanhar no mapa.", RAS_PRONTO = "✅ Seu pedido foi finalizado e vai sair para a entrega em breve. Obrigado por comprar na Farmanutri. 💚";
+function htmlRastreio() {
+  const c = S.cfg || {}, m = ["teste", "ligado"].includes(c.rastreio_modo) ? c.rastreio_modo : "desligado";
+  const op = (v, t, d) => `<label class="linha"><input type="radio" name="ras-modo" value="${v}" ${m === v ? "checked" : ""}> <span><b>${t}</b> — ${d}</span></label>`;
+  return `<div class="cartao"><h2>🛵 Rastreio da entrega no mapa</h2>
+      <p class="dica">Quando o entregador toca em “Saí para entrega” na Logística, o cliente recebe no WhatsApp um botão para ver no mapa onde ele está. O mapa para quando a entrega é concluída, ou depois de 6 horas. Vale só para pedidos do BOTFARMANUTRI.</p>
+      ${op("desligado", "Desligado", "tudo continua como hoje")}${op("teste", "Só teste", "apenas os telefones abaixo recebem o mapa")}${op("ligado", "Ligado", "todos os clientes do BOTFARMANUTRI com entrega")}
+      <label>Telefones de teste (com DDD, separados por vírgula)<input type="text" id="ras-testes" value="${esc(c.rastreio_testadores || "")}" placeholder="38 98888-7777"></label>
+      <label>Mensagem quando o entregador sai ({entregador} vira o primeiro nome dele)<textarea id="ras-saiu" rows="3" maxlength="500">${esc(S.textos.rastreio_saiu || RAS_SAIU)}</textarea></label>
+      <label>Mensagem quando o cupom é emitido, antes de ele sair<textarea id="ras-pronto" rows="3" maxlength="500">${esc(S.textos.rastreio_pronto || RAS_PRONTO)}</textarea></label>
+      <p class="erro" id="e-ras" role="alert"></p>
+      <div class="linha"><button class="primario" type="button" id="b-ras">Salvar</button></div></div>
+    <div class="cartao"><h2>Celular do entregador</h2><p class="dica">A configuração é feita no próprio celular dele, uma vez: entrar na Logística com o código dele e tocar em “Configurar este celular”. Antes, ele lê como a localização é usada e precisa concordar.</p></div>`;
 }
 function htmlRec() {
   const cfg = S.cfg || {}, lim = Number(cfg.recuperacao_alerta_min || 15) * 60000;
@@ -1111,6 +1126,20 @@ document.addEventListener("click", async (ev) => {
       const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
       if (error) throw error;
       Object.assign(S.cfg, Object.fromEntries(linhas)); toast("Redirecionamento salvo."); return desenhar();
+    }
+    if (b.id === "b-ras") {
+      const e = document.getElementById("e-ras"), v = (id) => document.getElementById(id).value.trim(), modo = document.querySelector("[name=ras-modo]:checked")?.value || "desligado";
+      const testes = v("ras-testes").split(/[,;\n]/).map((x) => x.trim()).filter(Boolean), saiu = v("ras-saiu"), pronto = v("ras-pronto");
+      if (testes.some((x) => x.replace(/\D/g, "").length < 10)) { e.textContent = "Escreva os telefones de teste com DDD."; return; }
+      if (modo === "teste" && !testes.length) { e.textContent = "No modo teste, escreva pelo menos um telefone."; return; }
+      if (saiu.length < 10 || pronto.length < 10) { e.textContent = "As mensagens devem ter pelo menos 10 letras."; return; }
+      e.textContent = ""; b.disabled = true;
+      const linhas = [["rastreio_modo", modo], ["rastreio_testadores", testes.join(",")]];
+      const { error } = await sb.from("wa_config").upsert(linhas.map(([chave, valor]) => ({ chave, valor, atualizado_em: new Date().toISOString(), atualizado_por: S.eu })), { onConflict: "chave" });
+      if (error) throw error;
+      if (saiu !== (S.textos.rastreio_saiu || RAS_SAIU)) await salvarTexto("rastreio_saiu", saiu);
+      if (pronto !== (S.textos.rastreio_pronto || RAS_PRONTO)) await salvarTexto("rastreio_pronto", pronto);
+      Object.assign(S.cfg, Object.fromEntries(linhas)); toast(modo === "ligado" ? "Rastreio ligado para todos." : modo === "teste" ? "Rastreio em teste." : "Rastreio desligado."); return desenhar();
     }
     if (b.dataset.pagdias) { S.pagDias = Number(b.dataset.pagdias); return carregarPagina(); }
     if (b.id === "b-pag") {
