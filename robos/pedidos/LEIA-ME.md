@@ -37,6 +37,11 @@ A lista vem da view `view_botvendas_vendedores` (vendedores, caixas e gerentes).
 ## Acompanhamento (a cada execução)
 Depois de gravar os pedidos novos, o robô só **lê** o Automatiza para ver se os pedidos já gravados foram faturados (cupom finalizado) ou cancelados e avisa o Supabase, que manda as mensagens ao cliente. Não precisa de nenhuma permissão a mais.
 
+## Entregas lançadas direto no Automatiza (entregas.py)
+No fim de cada rodada o robô **lê** as tele-entregas (últimos 7 dias, menos as do BOTFARMANUTRI) e manda as que mudaram para a tela de logística. Não grava nada no Automatiza.
+`entregas.py` fica na mesma pasta do `enviar_pedidos.py`. O que já foi enviado fica em `entregas_enviadas.json` (apagar o arquivo só faz reenviar tudo, sem duplicar).
+Opcional no `config_pedidos.ini`, seção `[entregas]`: `desde = 2027-01-02` e `ignorar_entregadores = 96,142,143,159` (IFOOD, RYD, MERCADO LIVRE, 99).
+
 ## Cadastro automático de cliente
 
 Quando o cliente informa o CPF na nota ("Informar CPF" no WhatsApp) e não existe cliente com esse CPF nem esse telefone, o robô cadastra no Automatiza
