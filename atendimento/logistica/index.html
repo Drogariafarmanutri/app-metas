@@ -72,12 +72,51 @@ function telaLogin(erro = "") {
       <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
       <p class="erro" role="alert">${esc(erro)}</p>
       <button class="primario" style="background:var(--azul);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer" type="submit">Entrar</button>
+      <button class="rota-link sec" id="b-primeiro" type="button">Primeiro acesso? Crie sua senha</button>
     </form>`;
+  document.getElementById("b-primeiro").onclick = () => telaPrimeiroAcesso();
   document.getElementById("f-login").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target);
     const { error } = await sb.auth.signInWithPassword({ email: `${String(f.get("codigo")).trim()}@${DOMINIO_EMAIL}`, password: String(f.get("senha")) });
     if (error) return telaLogin("Código ou senha incorretos.");
+    iniciar();
+  });
+}
+// Primeiro acesso: mesmo cadastro do app de Metas (código + CPF do Automatiza; o servidor confere os dois), sem sair daqui.
+function telaPrimeiroAcesso(erro = "", codigo = "") {
+  raiz.innerHTML = `
+    <form class="login" id="f-primeiro" autocomplete="on">
+      <h1>Primeiro acesso</h1>
+      <p class="dica">Confirme quem você é e crie a sua senha. Ela não muda nada no Automatiza.</p>
+      <label>Seu código do Automatiza<input name="codigo" inputmode="numeric" autocomplete="username" required value="${esc(codigo)}"></label>
+      <label>CPF<input name="cpf" inputmode="numeric" autocomplete="off" required placeholder="000.000.000-00"></label>
+      <label>Crie uma senha<input name="senha" type="password" autocomplete="new-password" required placeholder="Mínimo de 6 caracteres"></label>
+      <label>Repita a senha<input name="senha2" type="password" autocomplete="new-password" required></label>
+      <p class="erro" role="alert">${esc(erro)}</p>
+      <button class="rota-link" style="border:0;cursor:pointer" type="submit">Criar senha e entrar</button>
+      <button class="rota-link sec" id="b-voltar" type="button">Já tenho senha</button>
+    </form>`;
+  document.getElementById("b-voltar").onclick = () => telaLogin();
+  document.getElementById("f-primeiro").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const f = Object.fromEntries(new FormData(ev.target)), cod = String(f.codigo).trim(), cpf = String(f.cpf).replace(/\D/g, "");
+    if (!/^\d+$/.test(cod)) return telaPrimeiroAcesso("Digite o seu código do Automatiza (só números).", cod);
+    if (cpf.length !== 11) return telaPrimeiroAcesso("Digite o CPF completo (11 números).", cod);
+    if (f.senha.length < 6) return telaPrimeiroAcesso("A senha precisa ter pelo menos 6 caracteres.", cod);
+    if (f.senha !== f.senha2) return telaPrimeiroAcesso("As duas senhas não são iguais.", cod);
+    const b = ev.target.querySelector("[type=submit]"); b.disabled = true; b.textContent = "Aguarde…";
+    let data, error;
+    try { ({ data, error } = await sb.auth.signUp({ email: `${cod}@${DOMINIO_EMAIL}`, password: f.senha, options: { data: { codigo: Number(cod), cpf } } })); } catch (e) { error = e; }
+    if (error) {
+      const m = String(error.message || "");
+      console.error("primeiro acesso", m);
+      return telaPrimeiroAcesso(/already/i.test(m) ? "Este código já tem senha. Toque em “Já tenho senha”. Se esqueceu, fale com a gerência."
+        : /password/i.test(m) ? "Essa senha não foi aceita. Use pelo menos 6 caracteres."
+        : /database error/i.test(m) ? "Código e CPF não conferem com o cadastro do Automatiza. Se este código já tiver senha, fale com a gerência."
+        : /fetch|network/i.test(m) ? "Sem conexão com a internet. Tente de novo." : "Não consegui criar o acesso agora. Tente de novo em alguns minutos.", cod);
+    }
+    if (!data?.session) return telaLogin("Senha criada. Entre com o seu código e a senha.");
     iniciar();
   });
 }
@@ -190,10 +229,15 @@ async function iniciar() {
   const { data } = await sb.auth.getSession();
   if (!data.session) return telaLogin();
   S.eu = data.session.user.id;
-  let { data: v, error } = await sb.from("vendedores").select("gestor, entregador, bloqueado").eq("user_id", S.eu).maybeSingle();
-  // Banco ainda sem a coluna "entregador": o gerente continua entrando normalmente.
-  if (error) ({ data: v } = await sb.from("vendedores").select("gestor, bloqueado").eq("user_id", S.eu).maybeSingle());
-  if (v?.bloqueado || !(v?.gestor === true || v?.entregador === true)) { S.eu = null; return telaBloqueio(); }
+  // O cargo vem por função do banco: a coluna "entregador" não é liberada para leitura direta na produção.
+  const [{ data: v, error }, { data: ent, error: e2 }] = await Promise.all([
+    sb.from("vendedores").select("gestor, bloqueado").eq("user_id", S.eu).maybeSingle(), sb.rpc("wa_eh_entregador")]);
+  if (error || (e2 && v?.gestor !== true)) {
+    console.error("conferir acesso", error || e2);
+    raiz.innerHTML = `<div class="bloqueio"><h1>Não consegui conferir seu acesso</h1><p>Veja a internet e tente de novo.</p><button class="rota-link" style="border:0" type="button" onclick="location.reload()">Tentar de novo</button></div>`;
+    return;
+  }
+  if (!v || v.bloqueado || !(v.gestor === true || ent === true)) { S.eu = null; return telaBloqueio(); }
   S.gerente = v.gestor === true;
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
   await carregar();
