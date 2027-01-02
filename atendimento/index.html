@@ -1787,8 +1787,8 @@ async function iniciar() {
   S.eu = data.session.user.id;
   // Cargo entregador: só enxerga o painel de logística, nunca a tela de atendimento.
   try {
-    const { data: v } = await sb.from("vendedores").select("gestor, entregador").eq("user_id", S.eu).maybeSingle();
-    if (v?.entregador === true && v?.gestor !== true) { location.href = AMBIENTE_TESTE ? "logistica/?ambiente=teste" : "logistica/"; return; }
+    const { data: soEntregador } = await sb.rpc("wa_so_entregador"); // a coluna "entregador" não é liberada para leitura direta na produção
+    if (soEntregador === true) { location.href = AMBIENTE_TESTE ? "logistica/?ambiente=teste" : "logistica/"; return; }
   } catch (e) { console.error("checagem entregador", e); }
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
   await Promise.all([carregarLista(), carregarRapidas(), carregarVendedores(), carregarEquipe(), carregarTransHoje(), carregarTransferenciasEstoque(), carregarRecados()]);
