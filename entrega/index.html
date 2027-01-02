@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Acompanhe sua entrega · Farmanutri</title>
+<meta name="theme-color" content="#0E70AA">
+<link rel="icon" href="../icones/icone-192.png">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--azul:#0E70AA;--verde:#2E7A3B;--tinta:#141414;--cinza:#4A5560;--borda:#D5E3F1}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);background:#F4F8FC;display:flex;flex-direction:column;font-size:16px;line-height:1.4}
+header{background:var(--azul);color:#fff;padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));font-weight:700;font-size:18px}
+#mapa{flex:1;min-height:220px;background:#E4ECF3}
+.painel{background:#fff;border-top:1px solid var(--borda);padding:14px 16px calc(16px + env(safe-area-inset-bottom));display:grid;gap:6px}
+.painel h1{font-size:20px;color:var(--azul)}
+.painel p{color:var(--cinza)}
+.painel .prox{color:var(--verde);font-weight:700}
+.painel button{margin-top:6px;background:#fff;border:1.5px solid var(--azul);color:var(--azul);border-radius:10px;padding:11px 14px;font:inherit;font-weight:700;cursor:pointer}
+.fim{flex:1;display:grid;place-content:center;text-align:center;padding:32px;gap:10px}
+.fim span{font-size:56px}.fim h1{font-size:24px;color:var(--azul)}.fim p{color:var(--cinza);max-width:34ch}
+.moto{font-size:30px;line-height:38px;text-align:center;background:#fff;border:3px solid var(--azul);border-radius:50%;width:44px!important;height:44px!important;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.casa{font-size:26px;line-height:34px;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>Farmanutri · sua entrega</header>
+<div id="mapa" hidden></div>
+<section class="painel" id="painel" aria-live="polite" hidden></section>
+<main class="fim" id="fim"><span>🛵</span><h1>Carregando…</h1></main>
+<script src="../config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  const TESTE = new URLSearchParams(location.search).get("ambiente") === "teste";
+  const BASE = TESTE ? "https://zffvzydvtsjsvjvqysgx.supabase.co" : window.APP_CONFIG.SUPABASE_URL;
+  const token = location.hash.slice(1), el = (id) => document.getElementById(id);
+  let mapa = null, moto = null, casa = null, falhas = 0, acabou = false, timer = null, enquadrou = false;
+  const fim = (icone, titulo, texto) => { acabou = true; clearTimeout(timer); tela(icone, titulo, texto); };
+  function tela(icone, titulo, texto) {
+    el("mapa").hidden = true; el("painel").hidden = true; const f = el("fim"); f.hidden = false; f.textContent = "";
+    for (const [tag, t] of [["span", icone], ["h1", titulo], ["p", texto]]) { const n = document.createElement(tag); n.textContent = t; f.append(n); }
+  }
+  const tempo = (s) => s < 45 ? "agora há pouco" : s < 90 ? "há 1 minuto" : `há ${Math.round(s / 60)} minutos`;
+  function enquadrar() {
+    const p = [moto, casa].filter(Boolean).map((m) => m.getLatLng());
+    if (p.length === 2) mapa.fitBounds(L.latLngBounds(p), { padding: [50, 50], maxZoom: 16 }); else if (p.length) mapa.setView(p[0], Math.max(mapa.getZoom() || 0, 15));
+  }
+  function mostrar(d) {
+    el("fim").hidden = true; el("painel").hidden = false; el("mapa").hidden = !d.posicao && !mapa;
+    if (d.posicao && window.L) {
+      el("mapa").hidden = false;
+      const ll = [d.posicao.lat, d.posicao.lon];
+      if (!mapa) { mapa = L.map("mapa", { zoomControl: true, attributionControl: true }).setView(ll, 15); L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(mapa); }
+      if (!moto) moto = L.marker(ll, { icon: L.divIcon({ className: "moto", html: "🛵", iconSize: [44, 44] }), title: "Entregador", zIndexOffset: 500 }).addTo(mapa); else moto.setLatLng(ll);
+      if (!enquadrou) { enquadrou = true; enquadrar(); } else if (!mapa.getBounds().contains(ll)) enquadrar();
+    }
+    const p = el("painel"); p.textContent = "";
+    const add = (tag, t, c) => { const n = document.createElement(tag); n.textContent = t; if (c) n.className = c; p.append(n); return n; };
+    add("h1", `${d.entregador} está a caminho`);
+    if (d.antes === 0) add("p", "A sua é a próxima entrega! 💚", "prox"); else add("p", d.antes === 1 ? "Há 1 entrega antes da sua." : `Há ${d.antes} entregas antes da sua.`);
+    add("p", d.posicao ? `Posição de ${tempo(d.posicao.segundos)}.` : "Sem sinal do entregador neste momento. O mapa volta sozinho quando o sinal voltar.");
+    if (d.posicao && !casa && navigator.geolocation) add("button", "📍 Mostrar onde eu estou").onclick = (e) => {
+      e.target.disabled = true; // a posição do cliente fica só no celular dele, não é enviada
+      navigator.geolocation.getCurrentPosition((g) => { casa = L.marker([g.coords.latitude, g.coords.longitude], { icon: L.divIcon({ className: "casa", html: "🏠", iconSize: [34, 34] }), title: "Você" }).addTo(mapa); enquadrar(); e.target.remove(); },
+        () => { e.target.textContent = "Não consegui ver a sua localização"; }, { timeout: 15000, maximumAge: 60000 });
+    };
+  }
+  async function ler() {
+    clearTimeout(timer); if (acabou) return;
+    if (!document.hidden) {
+      try {
+        const r = await fetch(`${BASE}/functions/v1/wa-rastreio`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ token }) });
+        const d = await r.json(); falhas = 0;
+        if (d.situacao === "rota") mostrar(d);
+        else if (d.situacao === "entregue") return fim("✅", "Pedido entregue!", "Obrigado por comprar na Farmanutri. Se precisar de algo, é só chamar no WhatsApp.");
+        else if (d.situacao === "encerrada") return fim("🛵", "Este acompanhamento terminou", "Se o seu pedido ainda não chegou, chame a gente no WhatsApp.");
+        else if (d.situacao === "invalido") return fim("🔗", "Link não encontrado", "Abra de novo pelo botão da mensagem que enviamos no WhatsApp.");
+        else throw new Error("resposta");
+      } catch (e) { if (++falhas >= 3 && !mapa) tela("📶", "Sem conexão", "Confira a sua internet. Vamos tentar de novo sozinhos."); }
+    }
+    timer = setTimeout(ler, 12000);
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) ler(); });
+  if (!token) fim("🔗", "Link não encontrado", "Abra de novo pelo botão da mensagem que enviamos no WhatsApp."); else ler();
+})();
+</script>
+</body>
+</html>
