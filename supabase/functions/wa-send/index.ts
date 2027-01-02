@@ -672,7 +672,7 @@ Deno.serve(async (req: Request) => {
       db.from("wa_produto_fotos").select("product_id,hash").eq("product_id", pid).maybeSingle(),
       db.from("wa_produtos").select("shop_id,preco,preco_promo,tarja,receita").eq("product_id", pid),
     ]);
-    if (f) foto = { id: f.product_id, hash: f.hash };
+    if (f && corpo.sem_foto !== true) foto = { id: f.product_id, hash: f.hash }; // sem_foto: a foto cadastrada é de outro produto (ver atendimento/vitaminas.js)
     const ref = (linhasProd ?? []).find((l: any) => l.shop_id === 1) ?? linhasProd?.[0];
     if (ref) {
       const promo = ref.preco_promo != null && ref.preco != null && ref.preco_promo > 0 && ref.preco_promo < ref.preco ? Number(ref.preco_promo) : null;
