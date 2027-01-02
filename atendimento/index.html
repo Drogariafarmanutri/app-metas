@@ -207,6 +207,22 @@ html[data-tema="black-friday"] .item[aria-current=true]{background:#FFF4D6}
 .anexo button{background:none;border:0;color:var(--azul-escuro);font-weight:700;font-size:16px;padding:4px 8px}
 .prod .tarja{display:inline-block;font-size:11px;font-weight:700;background:#FDE8E8;color:#9B1C1C;border-radius:8px;padding:1px 7px;margin-top:3px}
 .prod .p button{margin-top:5px;background:#fff;border:1px solid var(--borda);border-radius:12px;padding:4px 10px;font-size:12px}
+.barra-prod button+button{margin-left:16px}
+.gv .topo-busca{justify-content:space-between}
+.gv-marcas{display:flex;gap:6px}
+.gv-marcas button{background:#fff;border:1.5px solid var(--azul-escuro);border-radius:10px;padding:7px 11px;font-size:13px;color:var(--azul-escuro);font-weight:700}
+.gv-marcas button[aria-pressed=true]{background:var(--azul-escuro);color:#fff}
+.gv-filtros{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px}
+.gv-filtros button{flex:none;background:#fff;border:1px solid var(--borda);border-radius:14px;padding:4px 11px;font-size:12.5px;color:var(--azul-escuro);font-weight:600}
+.gv-filtros button[aria-pressed=true]{background:var(--azul-escuro);color:#fff}
+.prod.gv .res{max-height:min(46vh,420px)}
+.prod.gv .p img.mini{width:92px;height:92px}
+.gv small{font-weight:400;color:var(--cinza)}
+.gv-top{font-size:12px;font-weight:700;color:#7A4A00}
+.gv-chaves{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.gv-chaves span{background:#E3F4E6;color:#1F5A2A;border-radius:8px;padding:1px 7px;font-size:12px;font-weight:600}
+.gv-obs{font-size:12px;color:#7A4A00;margin-top:3px}
+.prod .p button.gv-of{background:#1F6B2E;color:#fff;border:0;font-weight:700;font-size:13px;padding:7px 14px}
 .prod .topo-busca{display:flex;gap:8px;align-items:center;position:sticky;top:0;z-index:5;background:#fff;padding:2px 0 6px}
 .prod .topo-busca input{flex:1;min-width:0}
 .prod .p .fechar-busca,.prod .topo-busca .fechar-busca{margin:0;flex:none;background:var(--azul-escuro);color:#fff;border:0;border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700}
@@ -286,6 +302,7 @@ html[data-tema="black-friday"] .item[aria-current=true]{background:#FFF4D6}
 <body>
 <div id="raiz"></div>
 <script src="../config.js"></script>
+<script src="vitaminas.js"></script>
 <script type="module">
 const CFG = { ...(window.APP_CONFIG || {}) };
 // Modo teste: abra esta tela com ?ambiente=teste para conversar só com o ambiente de TESTES (nada chega a clientes reais).
@@ -324,6 +341,7 @@ const S = {
   busca: { q: "", termo: "", res: null, erro: "", buscando: false, conv: null, n: 0 }, achada: null, // pesquisa de conversas
   eu: null, conversas: [], aba: "fila", aberta: null, msgs: [], rapidas: [],
   som: (() => { try { return localStorage.getItem("wa_som") !== "0"; } catch { return true; } })(), naoLidas: new Set(), ultCli: new Map(), filaAnterior: null, ocupado: false, rascunhos: {},
+  gv: { aberto: false, itens: [], filtro: "", marca: "", carregando: false, erro: false },
   prod: { aberto: false, q: "", itens: [], buscando: false, erro: false, fotos: new Set(), loja: {}, preco: {}, enviandoFoto: null },
   anexo: {}, atalhoImg: {}, anexoLivre: {}, enviandoAnexo: false, pedidos: [], vendedores: [], edit: {}, pedAberto: {},
   indicacoes: [], indicCestaSig: null,
@@ -1030,7 +1048,7 @@ function painelHTML() {
     ${pode && S.sugestao?.conv === S.aberta ? `<div class="sugestao" role="region" aria-label="Sugestão da IA"><div class="sug-t">✨ Sugestão da IA (revise antes de enviar)</div><div class="sug-txt">${esc(S.sugestao.texto)}</div><div class="sug-b"><button type="button" id="b-ia-usar" class="primario">Usar na mensagem</button><button type="button" id="b-ia-descartar">Descartar</button></div></div>` : ""}
     ${pode ? `<div class="atalhos" aria-label="Respostas rápidas" tabindex="0"><div class="atalhos-barra"><button type="button" id="b-ia" class="ia" title="A IA lê a conversa e escreve um rascunho. Você revisa e envia.">✨ Sugerir resposta</button>${pedidoAberto() ? `<button type="button" id="b-carrinho" class="ia" title="Coloca na mensagem o resumo do pedido atual para você conferir e enviar ao cliente">🛒 Informar carrinho</button><button type="button" id="b-total" class="ia" title="Coloca na mensagem só o valor total do pedido atual">💰 Enviar total</button>` : ""}<span class="atalhos-rot">⚡ Atalhos (${S.rapidas.length}) — passe o mouse</span></div><div class="rapidas atalhos-pop">${S.rapidas.map((r, i) => `<button type="button" data-rapida="${i}" ${r.imagens?.length ? `title="Envia ${r.imagens.length} imagem(ns) do encarte"` : ""}>${r.imagens?.length ? "🖼 " : ""}${esc(r.atalho)}</button>`).join("") || `<span class="vazio" style="padding:4px">Nenhum atalho cadastrado.</span>`}</div></div>` : ""}
     ${pode && S.atalhoImg[S.aberta] ? `<div class="anexo">${S.atalhoImg[S.aberta].paths.slice(0, 3).map((p) => `<img src="${ATALHO_URL}/${esc(p)}" alt="">`).join("")}<span>Vai com ${S.atalhoImg[S.aberta].paths.length} imagem(ns) do encarte${S.atalhoImg[S.aberta].produtos?.length ? " + lista para o cliente pôr no pedido 🛒" : ""}: ${esc(S.atalhoImg[S.aberta].atalho)}</span><button type="button" id="b-tirar-atalho" aria-label="Tirar as imagens">✕</button></div>` : ""}
-    ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo"><img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt=""><span>Vai com a foto: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
+    ${pode && S.anexo[S.aberta] && !S.atalhoImg[S.aberta] ? `<div class="anexo">${S.anexo[S.aberta].semFoto ? "" : `<img src="${FOTOS_URL}/${S.anexo[S.aberta].id}.jpg" alt="">`}<span>${S.anexo[S.aberta].semFoto ? "Vai com o botão \"Quero este\", sem foto" : "Vai com a foto"}: ${esc(S.anexo[S.aberta].titulo)}</span><button type="button" id="b-tirar-foto" aria-label="Tirar a foto">✕</button></div>` : ""}
     ${pode && S.anexoLivre[S.aberta] ? `<div class="anexo"><img src="${S.anexoLivre[S.aberta].preview}" alt=""><span>Vai com a foto que você escolheu (anexe o texto como legenda, se quiser)</span><button type="button" id="b-tirar-anexo-livre" aria-label="Tirar a foto">✕</button></div>` : ""}
     ${pode && S.bufferMsg[S.aberta] ? `<div class="anexo" role="status"><span>⏳ ${esc(S.bufferMsg[S.aberta].texto)}</span><button type="button" id="b-agrupar-enviar-agora">Enviar agora</button></div>` : ""}
     <form class="compor" id="f-env"><label class="sr" for="texto">Mensagem</label>
@@ -1272,7 +1290,7 @@ function lojaPadrao(p) {
 function prodHTML() {
   if (!S.aberta) return "";
   const P = S.prod;
-  if (!P.aberto) return `<div class="barra-prod"><button type="button" id="b-prod">🔎 Buscar produto e preço</button></div>`;
+  if (!P.aberto) return S.gv.aberto ? gvHTML() : `<div class="barra-prod"><button type="button" id="b-prod">🔎 Buscar produto e preço</button>${window.VITAMINAS ? `<button type="button" id="b-gv" title="Good Vit e Explend, das mais vendidas para as menos vendidas">💊 Ofertas de vitaminas</button>` : ""}</div>`;
   const cartoes = P.itens.map((p) => {
     const ref = p.lojas[1] || Object.values(p.lojas)[0];
     const promo = ref.preco_promo != null && ref.preco_promo < ref.preco;
@@ -1294,6 +1312,50 @@ function prodHTML() {
   return `<div class="prod"><div class="topo-busca"><input id="q-prod" type="search" inputmode="search" placeholder="Nome do produto ou código de barras" autocomplete="off" value="${esc(P.q)}"><button type="button" id="b-prod" class="fechar-busca">✕ Fechar busca</button></div>
     <div class="res" id="res-prod">${cartoes || `<div class="vazio">${vazio}</div>`}</div>
     <input type="file" id="arquivo-foto-produto" accept="image/*" capture="environment" hidden></div>`;
+}
+// ---- ofertas de vitaminas (Good Vit e Explend): uma por produto, das mais vendidas para as menos. Textos e palavras-chave em vitaminas.js; preço, estoque e foto do catálogo.
+async function carregarVitaminas() {
+  const G = S.gv; G.carregando = true; G.erro = false;
+  const ids = Object.keys(window.VITAMINAS.itens).map(Number);
+  const [{ data, error }, { data: fs }, { data: v }] = await Promise.all([
+    sb.from("wa_produtos").select("product_id,shop_id,ean,titulo,preco,preco_promo,estoque,tarja,receita").in("product_id", ids),
+    sb.from("wa_produto_fotos").select("product_id").in("product_id", ids),
+    sb.from("wa_config").select("valor").eq("chave", "vendidos_vitaminas").maybeSingle()]);
+  G.carregando = false;
+  if (error) { console.error(error); G.erro = true; return; }
+  let vendidos = null; try { vendidos = v?.valor ? JSON.parse(v.valor) : null; } catch (e) { vendidos = null; }
+  vendidos = vendidos && typeof vendidos === "object" ? vendidos : window.VITAMINAS.vendidos;
+  const m = new Map();
+  for (const l of data || []) { if (!m.has(l.product_id)) m.set(l.product_id, { id: l.product_id, titulo: l.titulo, lojas: {} }); m.get(l.product_id).lojas[l.shop_id] = l; }
+  const fotos = new Set((fs || []).map((f) => Number(f.product_id)));
+  G.itens = [...m.values()].map((p) => ({ ...p, ...window.VITAMINAS.itens[p.id], foto: fotos.has(Number(p.id)) && !window.VITAMINAS.itens[p.id].semFoto, vendas: Number(vendidos[p.id]) || 0, total: Object.keys(LOJAS).reduce((a, k) => a + Math.max(0, Math.floor(Number(p.lojas[k]?.estoque) || 0)), 0) }))
+    .sort((a, b) => b.vendas - a.vendas || a.nome.localeCompare(b.nome, "pt-BR"));
+}
+const gvPreco = (p) => { const r = p.lojas[1] || Object.values(p.lojas)[0]; const promo = r.preco_promo != null && Number(r.preco_promo) > 0 && Number(r.preco_promo) < Number(r.preco); return { de: promo ? r.preco : null, por: promo ? r.preco_promo : r.preco }; };
+function gvTexto(p) {
+  const { de, por } = gvPreco(p);
+  return `💊 *${p.marca} ${p.nome}* (${p.qtd})\n${p.texto ? `${p.texto}\n` : ""}💚 ${de ? `De ${brl(de)} por *${brl(por)}*` : `*${brl(por)}*`}\n_Suplemento alimentar. Não é medicamento._`;
+}
+function gvHTML() {
+  const G = S.gv, daMarca = G.itens.filter((p) => !G.marca || p.marca === G.marca), com = daMarca.filter((p) => p.total > 0 && Number(gvPreco(p).por) > 0), falta = daMarca.filter((p) => p.total <= 0);
+  const cont = new Map(); for (const p of com) for (const c of p.chaves) cont.set(c, (cont.get(c) || 0) + 1);
+  const lista = G.filtro ? com.filter((p) => p.chaves.includes(G.filtro)) : com;
+  const pos = new Map(com.filter((p) => p.vendas > 0).slice(0, 3).map((p, i) => [p.id, i + 1]));
+  const chips = [...cont.keys()].sort((a, b) => cont.get(b) - cont.get(a) || a.localeCompare(b, "pt-BR")).map((c) => `<button type="button" data-gv-chave="${esc(c)}" aria-pressed="${G.filtro === c}">${esc(c)}</button>`).join("");
+  const cartoes = lista.map((p) => {
+    const { de, por } = gvPreco(p), est = Object.keys(LOJAS).map((k) => [LOJAS[k], Math.floor(Number(p.lojas[k]?.estoque) || 0)]).filter(([, q]) => q > 0).map(([n, q]) => `${n} ${q}`).join(" · ");
+    return `<div class="p">${p.foto ? `<img class="mini" src="${FOTOS_URL}/${p.id}.jpg" alt="" loading="lazy">` : ""}<div class="cor"><b>${G.marca ? "" : `${esc(p.marca)} `}${esc(p.nome)} <small>(${esc(p.qtd)})</small></b>
+      ${pos.has(p.id) ? `<div class="gv-top">🏆 ${pos.get(p.id)}ª mais vendida${p.vendas > 1 ? ` · ${p.vendas} em 6 meses` : ""}</div>` : ""}
+      <div class="gv-chaves">${p.chaves.map((c) => `<span>${esc(c)}</span>`).join("")}</div>
+      <div class="preco">${de ? `<s>${brl(de)}</s> ` : ""}${brl(por)}</div><div class="est">Estoque: ${esc(est)}</div>
+      ${p.foto ? "" : `<div class="gv-obs">📷 Vai sem foto${p.semFoto ? `: ${esc(p.semFoto)}` : ""}.</div>`}
+      ${p.obs ? `<div class="gv-obs">⚠ ${esc(p.obs)}</div>` : ""}
+      <button type="button" class="gv-of" data-gv-oferecer="${p.id}">💚 Oferecer ao cliente</button></div></div>`;
+  }).join("");
+  const vazio = G.carregando ? "Carregando…" : G.erro ? "Não foi possível carregar agora. Feche e abra de novo." : "Nenhum produto com estoque.";
+  return `<div class="prod gv"><div class="topo-busca"><div class="gv-marcas">${[["", "Todas"], ["Explend", "Explend"], ["Good Vit", "Good Vit"]].map(([k, r]) => `<button type="button" data-gv-marca="${k}" aria-pressed="${G.marca === k}">${r}</button>`).join("")}</div><button type="button" id="b-gv" class="fechar-busca">✕ Fechar</button></div>
+    ${chips ? `<div class="gv-filtros" aria-label="O que o cliente procura">${chips}</div>` : ""}
+    <div class="res">${cartoes || `<div class="vazio">${vazio}</div>`}${!G.filtro && falta.length ? `<div class="vazio">Em falta nas lojas: ${falta.map((p) => esc(G.marca ? p.nome : `${p.marca} ${p.nome}`)).join(", ")}.</div>` : ""}</div></div>`;
 }
 let buscaTimer = null, buscaSeq = 0;
 function buscarProduto() {
@@ -1565,6 +1627,24 @@ raiz.addEventListener("click", async (ev) => {
       delete S.edit[pid]; toast(acao === "pedido_pix" ? "Pix enviado ao cliente. Aguardando o pagamento." : acao === "pedido_pix_verificar" ? "Conferi com o Sicoob." : acao === "pedido_pix_cancelar" ? "Cobrança cancelada." : acao === "pedido_liberar" ? "Pedido liberado: o robô grava no Automatiza em até 1 minuto." : acao === "pedido_salvar" ? "Pedido salvo." : acao === "pedido_reabrir" ? "Pedido voltou para revisão." : "Pedido cancelado.");
     });
   }
+  if (t.id === "b-gv") {
+    S.gv.aberto = !S.gv.aberto; S.gv.filtro = "";
+    if (S.gv.aberto) { S.gv.carregando = true; desenhar(); await carregarVitaminas(); } // sempre confere preço e estoque na hora
+    return desenhar();
+  }
+  if (t.dataset.gvMarca != null) { S.gv.marca = t.dataset.gvMarca; S.gv.filtro = ""; return desenhar(); }
+  if (t.dataset.gvChave != null) { S.gv.filtro = S.gv.filtro === t.dataset.gvChave ? "" : t.dataset.gvChave; return desenhar(); }
+  if (t.dataset.gvOferecer != null) {
+    const p = S.gv.itens.find((x) => String(x.id) === t.dataset.gvOferecer), box = document.getElementById("texto");
+    if (!p || !box || box.disabled) { toast("Assuma a conversa para oferecer."); return; }
+    // Uma oferta por vez: cada mensagem leva a foto e o botão "Quero este" de um produto só.
+    if (S.anexo[S.aberta]?.gv && box.value === S.anexo[S.aberta].gv) box.value = "";
+    const texto = gvTexto(p);
+    box.value = box.value.trim() ? box.value.trim() + "\n\n" + texto : texto; S.rascunhos[S.aberta] = box.value;
+    delete S.atalhoImg[S.aberta]; S.anexo[S.aberta] = { id: p.id, titulo: `${p.marca} ${p.nome}`, semFoto: !p.foto, gv: box.value }; S.gv.aberto = false; desenhar();
+    document.getElementById("texto")?.focus(); toast("Confira o texto e toque em enviar.");
+    return;
+  }
   if (t.id === "b-prod") { S.prod.aberto = !S.prod.aberto; desenhar(); if (S.prod.aberto) document.getElementById("q-prod")?.focus(); return; }
   if (t.id === "b-figurinha") {
     if (S.ocupado) return; S.ocupado = true;
@@ -1705,7 +1785,7 @@ raiz.addEventListener("submit", async (ev) => {
   S.achada = null; // respondeu: volta para o fim da conversa
   try {
     if (livre) await chamar({ conversa_id: id, acao: "anexo_enviar", mime: livre.mime, base64: livre.base64, texto });
-    else await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id, preco_final: S.anexo[id].preco } : {}) });
+    else await chamar({ conversa_id: id, texto, ...(S.atalhoImg[id] ? { imagens: S.atalhoImg[id].paths, produtos: S.atalhoImg[id].produtos } : S.anexo[id] ? { produto_id: S.anexo[id].id, preco_final: S.anexo[id].preco, ...(S.anexo[id].semFoto ? { sem_foto: true } : {}) } : {}) });
     // Limpa a caixa que está na tela agora (ela pode ter sido redesenhada durante o envio); sem isso o texto antigo volta como rascunho.
     const atual = document.getElementById("texto"); if (atual) atual.value = ""; box.value = "";
     if (livre?.preview) URL.revokeObjectURL(livre.preview);

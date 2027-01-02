@@ -12,6 +12,7 @@
 // Pedidos (robos/pedidos): { pedidos: true } entrega os pedidos liberados pelo atendente (marca como "enviando");
 //   { pedido_resultado: { id, ok, codigo, cliente, erro } } informa o resultado (e avisa o cliente: enviado para separação);
 //   { acompanhar: true } lista os pedidos gravados sem desfecho; { pedido_andamento: { id, evento: faturado|entregue|cancelado } } (faturado: avisa saída p/ entrega e encerra a conversa); { vendedores: [{id, nome, atividade, filial}] } atualiza a lista.
+//   { vendidos_vitaminas: { codigo: unidades } } vendas das vitaminas Good Vit e Explend em 180 dias (ordem das ofertas no atendimento; wa_config "vendidos_vitaminas").
 //   { entregas: [...] } tele-entregas lançadas direto no Automatiza, para a tela de logística (robos/pedidos/entregas.py -> wa_entregas).
 //   { transferencia_andamento: [{ id, status: recebida|sem_cupom|faturada }] } o que o robô viu no Automatiza sobre o item que era de outra loja.
 //   { transferencia_necessaria: { pedido_id, filial_origem, filial_destino, itens: [{codigo, descricao, quantidade}] } }
@@ -184,6 +185,11 @@ Deno.serve(async (req: Request) => {
     if (evento === "cancelado") await db.from("wa_cupons").update({ status: "disponivel", pedido_id: null, usado_em: null }).eq("pedido_id", id).in("status", ["reservado", "usado"]); // cupom do jogo volta ao cliente
     if (evento !== "cancelado") { try { await pedidoFaturado(db, id, WA_TOKEN); } catch (e) { console.error("aviso de saída", String(e)); } }
     return resp(200, { ok: true });
+  }
+  if (corpo.vendidos_vitaminas && typeof corpo.vendidos_vitaminas === "object" && !Array.isArray(corpo.vendidos_vitaminas)) {
+    const limpo = Object.fromEntries(Object.entries(corpo.vendidos_vitaminas).slice(0, 200).map(([k, v]) => [Number(k), Math.max(0, Math.round(Number(v) || 0))]).filter(([k]) => Number.isInteger(k) && (k as number) > 0));
+    const { error } = await db.from("wa_config").upsert({ chave: "vendidos_vitaminas", valor: JSON.stringify(limpo) }, { onConflict: "chave" });
+    return error ? resp(500, { erro: "vendidos" }) : resp(200, { ok: true, gravados: Object.keys(limpo).length });
   }
   if (Array.isArray(corpo.entregas)) {
     if (!corpo.entregas.length || corpo.entregas.length > 500) return resp(400, { erro: "entregas" });

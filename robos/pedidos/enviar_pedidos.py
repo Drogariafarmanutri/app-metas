@@ -340,6 +340,30 @@ def atualizar_vendedores(cfg, conn, url, token):
         log(f"{len(lista)} vendedores atualizados")
 
 
+VITAMINAS_MARCA = os.path.join(AQUI, "vitaminas_ultima.txt")
+
+
+def atualizar_vitaminas(conn, url, token):
+    """Uma vez por dia, envia quanto vendeu cada vitamina Good Vit e Explend nos últimos 180 dias (ordem das ofertas no atendimento)."""
+    hoje = f"{datetime.now():%Y-%m-%d}"
+    if os.path.exists(VITAMINAS_MARCA) and open(VITAMINAS_MARCA).read().strip() == hoje:
+        return
+    open(VITAMINAS_MARCA, "w").write(hoje)  # marca antes: se falhar, só tenta de novo amanhã e não pesa o servidor a cada minuto
+    cur = conn.cursor()
+    cur.execute("select Codigo from mercadoria where (mercMercadoria like 'GOOD VIT%%' or mercMercadoria like '%%EXPLEND%%') and Situacao = %s", ["ATIVO"])
+    codigos = [str(r[0]) for r in cur.fetchall()]  # texto: é como a tabela de itens guarda, e assim usa o índice
+    if not codigos:
+        return
+    cur.execute("select i.Codigo_Mercadoria, sum(i.itvmQuantidade) from itens_venda_mercadoria i "
+                "join venda v on v.Codigo = i.Codigo_Venda and v.filiCodigo = i.filiCodigo_Venda "
+                "where i.Codigo_Mercadoria in (" + ",".join(["%s"] * len(codigos)) + ") and v.Situacao = 'ATIVO' "
+                "and v.vendData_Server >= now() - interval 180 day group by i.Codigo_Mercadoria", codigos)
+    vendidos = {str(r[0]).strip(): int(r[1] or 0) for r in cur.fetchall()}
+    if vendidos:
+        enviar(url, token, {"vendidos_vitaminas": vendidos})
+        log(f"vitaminas: vendas de {len(vendidos)} produto(s) atualizadas")
+
+
 def evento_do_pedido(situacao, ultimo_evento, notas):
     """O que aconteceu com o pedido no Automatiza: cancelado, faturado (cupom finalizado no caixa), entregue, ou nada ainda."""
     if situacao == "CANCELADO" or ultimo_evento == "pedido_cancelado":
@@ -483,6 +507,10 @@ def main():
             entregas.sincronizar(cfg, conn, lambda corpo: enviar(url, token, corpo), log)
         except Exception as e:
             log(f"entregas: {e}")
+        try:
+            atualizar_vitaminas(conn, url, token)
+        except Exception as e:
+            log(f"vitaminas: {e}")
     finally:
         conn.close()
     return 0
