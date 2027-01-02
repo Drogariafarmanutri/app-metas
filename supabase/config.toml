@@ -40,3 +40,8 @@ verify_jwt = false
 # Página de atendimento do cliente: sem login; a proteção é o link secreto (token) que ele recebeu no WhatsApp, conferido na função.
 [functions.wa-pagina]
 verify_jwt = false
+
+# Rastreio da entrega: recebe a posição do celular do entregador (chave do aparelho), o mapa do cliente (link secreto) e as ações
+# do entregador (login conferido na função).
+[functions.wa-rastreio]
+verify_jwt = false
