@@ -152,8 +152,12 @@ html[data-tema="black-friday"] .item[aria-current=true]{background:#FFF4D6}
 .b audio{display:block;width:240px;max-width:100%}
 .aviso{margin:0;padding:8px 14px;background:#FFF4CC;border-top:1px solid #E4C84A;font-size:13px}
 .aviso-transf{margin:0;padding:8px 14px;background:#FFE4C4;border-bottom:2px solid #D98C2B;font-size:12px}
-.aviso-transf ul{margin:4px 0 0;padding-left:18px}
-.aviso-transf li{margin:2px 0}
+.aviso-transf .linha{padding:6px 0;color:#3A2400}
+.aviso-transf .linha+.linha{border-top:1px solid #D98C2B}
+.aviso-transf .urgente{color:#8E1414}
+.aviso-transf .bts{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+.aviso-transf button{font-size:12px;padding:5px 10px}
+.aviso-transf button.conf{background:#8E1414;color:#fff;border-color:#8E1414}
 #faixa-alarme{position:fixed;left:0;right:0;top:0;z-index:60;display:flex;flex-direction:column}
 .alarme-item{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:center;padding:12px 16px;background:#B8161C;color:#fff;font-size:16px;border-bottom:1px solid #fff}
 .alarme-item button{border:0;border-radius:9px;padding:9px 16px;font-size:15px;font-weight:700;background:#fff;color:#8E0F14}
@@ -541,15 +545,30 @@ async function carregarTransHoje() {
 // precisa confirmar a transferência pela tela do Automatiza ("Solicitar transferência de produtos").
 async function carregarTransferenciasEstoque() {
   const { data, error } = await sb.from("wa_transferencias_estoque")
-    .select("id,filial_origem,filial_destino,codigo_mercadoria,descricao,quantidade,criado_em")
-    .eq("status", "pendente").order("criado_em", { ascending: true }).limit(50);
+    .select("id,pedido_id,filial_origem,filial_destino,codigo_mercadoria,descricao,quantidade,status,criado_em,wa_pedidos(nome,conversa_id,pix_status)")
+    .in("status", ["pendente", "recebida", "sem_cupom"]).order("criado_em", { ascending: true }).limit(50);
   if (error) return console.error(error);
   const primeira = !S.transfEstoqueCarregado;
-  const antes = new Set((S.transfEstoque || []).map((t) => t.id));
-  const novas = (data || []).filter((t) => !antes.has(t.id));
+  const antes = new Map((S.transfEstoque || []).map((t) => [t.id, t.status]));
+  const novas = (data || []).filter((t) => !antes.has(t.id)), semCupom = (data || []).filter((t) => t.status === "sem_cupom" && antes.has(t.id) && antes.get(t.id) !== "sem_cupom");
   S.transfEstoque = data || [];
   S.transfEstoqueCarregado = true;
   if (!primeira && novas.length) { bip(); toast(novas.length > 1 ? `${novas.length} transferências de estoque pendentes.` : "Nova transferência de estoque pendente."); }
+  if (!primeira && semCupom.length) { bip(); toast("Atenção: um cupom saiu sem um item do pedido."); }
+}
+// Cada item que era de outra loja, com o que falta fazer agora. Some quando entra no cupom (o robô vê) ou quando o atendente confirma.
+function transferenciasHTML() {
+  if (!S.transfEstoque.length) return "";
+  const loja = (f) => LOJAS[f] ?? `filial ${f}`;
+  return `<div class="aviso-transf">${S.transfEstoque.map((t) => {
+    const item = `<b>${Number(t.quantidade)}x ${esc(t.descricao)}</b> (cód. ${t.codigo_mercadoria})`, quem = `Pedido ${t.pedido_id}${t.wa_pedidos?.nome ? ` · ${esc(t.wa_pedidos.nome)}` : ""}`;
+    const pago = t.wa_pedidos?.pix_status === "paga" ? " O cliente já pagou no Pix." : "";
+    const texto = t.status === "sem_cupom" ? `🔴 <b>O cupom saiu sem um item.</b> ${quem}: lançar a venda de ${item} na loja ${loja(t.filial_destino)} e conferir se foi na sacola.${pago}`
+      : t.status === "recebida" || t.filial_origem === t.filial_destino ? `🧾 <b>Incluir no cupom.</b> ${quem}: ${item}, na loja ${loja(t.filial_destino)}.${t.filial_origem !== t.filial_destino ? " O produto já está lá." : ""}`
+      : `📦 <b>Transferência pendente.</b> ${quem}: ${loja(t.filial_origem)} → ${loja(t.filial_destino)}, ${item}. Confirmar em "Solicitar transferência de produtos" no Automatiza.`;
+    const bt = (como, rot) => S.transfConf === `${t.id}:${como}` ? `<button type="button" class="conf" data-transf="${t.id}" data-como="${como}">Confirmar: ${rot.toLowerCase()}</button>` : `<button type="button" data-transf="${t.id}" data-como="${como}">${rot}</button>`;
+    return `<div class="linha ${t.status === "sem_cupom" ? "urgente" : ""}"><div>${texto}</div><div class="bts">${bt("faturada", "Já está no cupom")}${bt("cancelada", "Não vai mais")}</div></div>`;
+  }).join("")}</div>`;
 }
 async function carregarRecados() {
   if (!S.eu) return;
@@ -841,8 +860,7 @@ function desenhar() {
   raiz.innerHTML = `
   <div class="app ${S.aberta ? "com-conversa" : ""}">
     <section class="lateral" aria-label="Conversas">
-      ${S.transfEstoque.length ? `<div class="aviso-transf">📦 ${S.transfEstoque.length > 1 ? `${S.transfEstoque.length} transferências de estoque pendentes` : "Transferência de estoque pendente"}:
-        <ul>${S.transfEstoque.map((t) => `<li>${LOJAS[t.filial_origem] ?? ("filial " + t.filial_origem)} → ${LOJAS[t.filial_destino] ?? ("filial " + t.filial_destino)}: ${t.quantidade}x ${esc(t.descricao)} (cód. ${t.codigo_mercadoria}) — confirmar em "Solicitar transferência de produtos" no Automatiza</li>`).join("")}</ul></div>` : ""}
+      ${transferenciasHTML()}
       ${(S.recadosPend || []).length ? `<div class="aviso-recado">${S.recadosPend.map((r) => `<div class="linha">📣 ${esc(r.texto)}<span style="flex-shrink:0;display:flex;gap:6px">${r.conversa_id ? `<button type="button" data-recado-abrir="${esc(r.conversa_id)}" data-recado-ok="${r.id}">Ver conversa</button>` : ""}<button type="button" data-recado-ok="${r.id}">OK, entendi</button></span></div>`).join("")}</div>` : ""}
       <div class="topo"><div><h1>Atendimento${document.documentElement.dataset.tema && window.BOTFARMANUTRI_TEMAS ? ` ${esc(window.BOTFARMANUTRI_TEMAS.info[document.documentElement.dataset.tema]?.emoji || "")}` : ""}</h1><div class="logado" id="logado">👤 ${esc(S.meuNome || "Atendente")}${S.meuCodigo ? ` · código ${S.meuCodigo}` : ""}${S.gerente ? " · gerente" : ""}</div></div><div class="acoes">
         <button type="button" id="b-recados-historico" title="Recados que você recebeu">🔔${(S.recadosPend || []).length ? ` ${S.recadosPend.length}` : ""}</button>
@@ -1383,7 +1401,7 @@ async function atualizar(forcar) {
   await carregarIndicacoes();
   const digitando = !!document.activeElement?.matches?.("[data-ped-campo],[data-ped-q],#d-obs,#d-texto");
   // só redesenha se algo mudou (evita atrapalhar quem está digitando)
-  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em, c.canal]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => t.id), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em]), S.indicacoes.map((x) => x.id)]);
+  const sig = JSON.stringify([S.aba, S.aberta, [...S.naoLidas], S.conversas.map((c) => [c.id, c.status, c.vendedor_id, c.ultima_msg_em, c.canal]), S.encerradas.length, S.encerradas[0]?.id, S.equipe.length, S.transHoje.size, S.transfEstoque.map((t) => [t.id, t.status]), (S.recadosPend || []).map((r) => r.id), S.msgs.map((m) => [m.id, m.status_envio, !!(m.midia_path && S.urls && S.urls[m.midia_path])]), S.pedidos.map((x) => [x.id, x.status, x.atualizado_em]), S.indicacoes.map((x) => x.id)]);
   if (okl && (forcar || sig !== S.sig) && !(digitando && !forcar)) { S.sig = sig; desenhar(); }
 }
 
@@ -1393,6 +1411,18 @@ raiz.addEventListener("click", async (ev) => {
   if (t.dataset.emoji) return inserirNoTexto(t.dataset.emoji);
   if (t.id === "b-emoji") { S.emoji = !S.emoji; desenhar(); return; }
   if (t.dataset.aba) { fecharPesquisa(); S.aba = t.dataset.aba; if (S.aba === "equipe") { await carregarEncerradas(); } return desenhar(); }
+  if (t.dataset.transf) {
+    // Dois toques: confirmar aqui libera o pedido, avisa o cliente que saiu e encerra o atendimento.
+    const id = Number(t.dataset.transf), chave = `${id}:${t.dataset.como}`;
+    if (S.transfConf !== chave) { S.transfConf = chave; return desenhar(); }
+    S.transfConf = null; t.disabled = true;
+    try {
+      await chamar({ acao: "transferencia_resolver", id, como: t.dataset.como });
+      S.transfEstoque = S.transfEstoque.filter((x) => x.id !== id);
+      toast("Certo. Quando todos os itens tiverem cupom, o pedido sai da separação sozinho.");
+    } catch (e) { console.error(e); toast("Não consegui salvar. Tente de novo."); }
+    return desenhar();
+  }
   if (t.dataset.recadoOk) {
     const id = Number(t.dataset.recadoOk);
     const conv = t.dataset.recadoAbrir;

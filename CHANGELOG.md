@@ -9,6 +9,13 @@ Status possíveis: **em teste** (já no ambiente de testes, esperando liberaçã
 
 ## Em teste
 
+- **Aviso de transferência de estoque com começo, meio e fim** — antes ele nunca saía da tela e o pedido ficava preso em
+  "Separação". Agora o robô confere no Automatiza: some quando o item entra no cupom do pedido; vira "Incluir no cupom" quando o
+  produto já está na loja; e fica vermelho, com som, se o cupom sair sem o item. Botões "Já está no cupom" (para venda lançada à
+  parte) e "Não vai mais". O aviso mostra o pedido e o cliente. O pedido só sai da separação com todos os itens resolvidos.
+  Segurança: a tabela desses avisos podia ser lida e alterada sem login; agora não pode.
+  **Precisa da migração `20270122_whatsapp_transferencia_baixa.sql` e de atualizar o robô no SV-MATRIZ.**
+
 - **Logística: entregas das vendas feitas direto no Automatiza** — a tele-entrega lançada no Automatiza (e no BotVendas), de
   qualquer loja, aparece na tela de logística em cerca de 1 minuto, junto com as do robô, com valor, troco e observação. Só as
   dos entregadores da rede (RYD, 99, iFood e Mercado Livre ficam de fora), lançadas a partir de 02/01/2027. Venda de outra loja
