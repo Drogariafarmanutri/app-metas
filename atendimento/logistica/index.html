@@ -28,6 +28,8 @@ main{max-width:720px;margin:0 auto;padding:14px}
 .parada strong{font-size:14px}
 .parada span{font-size:13px;color:var(--cinza)}
 .parada a{font-size:13px;color:var(--azul-escuro);font-weight:600;text-decoration:none}
+.parada .aviso{color:#7A4A00;font-weight:600}
+.etiqueta{font-weight:600;font-size:11px;background:var(--gelo);color:var(--azul-escuro);border-radius:6px;padding:1px 6px}
 .rota-link{display:inline-block;text-align:center;text-decoration:none;background:var(--azul);color:#fff;border-radius:10px;padding:10px 14px;font-weight:700}
 .rota-link.sec{background:#fff;color:var(--azul-escuro);border:1.5px solid var(--azul)}
 .dica{font-size:13px;color:var(--cinza)}
@@ -150,7 +152,15 @@ function enderecoDe(p) {
 }
 // Toda entrega sai da Matriz: a rota e os quilômetros são sempre contados de lá, não de onde está quem abre o link.
 const SAIDA_ENTREGAS = "Avenida das Américas, 170, Doutor João Alves, Montes Claros, MG";
-const linkMaps1 = (endereco) => linkMapsVarios([endereco]);
+const linkMaps1 = (p) => linkMapsVarios([...buscasDe([p]), enderecoDe(p)]);
+// Venda feita em outra loja: o entregador sai da Matriz, busca o pedido na loja e só então vai ao cliente.
+const LOJAS = {
+  3: { nome: "Maracanã", endereco: "Avenida Padre Chico, 200, Maracanã, Montes Claros, MG" },
+  4: { nome: "Independência (Interlagos)", endereco: "Avenida Lagoa Tucuruí, 848, Interlagos, Montes Claros, MG" },
+  6: { nome: "São Geraldo (UPA)", endereco: "Rua Nossa Senhora de Fátima, 2150, São Geraldo, Montes Claros, MG" },
+};
+const buscasDe = (lista) => [...new Set(lista.map((p) => LOJAS[p.filial]?.endereco).filter(Boolean))];
+const real = (v) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 // Rota com várias paradas: a última da lista é o destino final (o Maps aceita no máximo 9 paradas no meio do caminho).
 const PARADAS_POR_ROTA = 10;
 function linkMapsVarios(enderecos) {
@@ -159,21 +169,37 @@ function linkMapsVarios(enderecos) {
   if (meio.length) url += `&waypoints=${meio.map(encodeURIComponent).join("%7C")}`;
   return url;
 }
-// Mais de 10 entregas no bairro: divide em mais de uma rota, para nenhuma parada ficar de fora.
-function rotasHTML(enderecos) {
-  if (enderecos.length < 2) return "";
-  const rotas = [];
-  for (let i = 0; i < enderecos.length; i += PARADAS_POR_ROTA) rotas.push([i, enderecos.slice(i, i + PARADAS_POR_ROTA)]);
-  return rotas.map(([i, l]) => `<a class="rota-link" href="${esc(linkMapsVarios(l))}" target="_blank" rel="noopener">🗺 ${rotas.length === 1 ? `Rota com as ${l.length} paradas` : l.length === 1 ? `Rota com a parada ${i + 1}` : `Rota com as paradas ${i + 1} a ${i + l.length}`}</a>`).join("");
+// Mais de 10 pontos no bairro (lojas + clientes): divide em mais de uma rota, para nenhuma parada ficar de fora.
+function rotasHTML(lista) {
+  const com = lista.filter(enderecoDe);
+  if (com.length < 2) return "";
+  const rotas = [[]];
+  for (const p of com) {
+    const atual = rotas[rotas.length - 1];
+    if (atual.length && atual.length + 1 + buscasDe([...atual, p]).length > PARADAS_POR_ROTA) rotas.push([p]); else atual.push(p);
+  }
+  let i = 0;
+  return rotas.map((l) => {
+    const rotulo = rotas.length === 1 ? `Rota com as ${l.length} paradas` : l.length === 1 ? `Rota com a parada ${i + 1}` : `Rota com as paradas ${i + 1} a ${i + l.length}`;
+    i += l.length;
+    const buscas = buscasDe(l);
+    return `<a class="rota-link" href="${esc(linkMapsVarios([...buscas, ...l.map(enderecoDe)]))}" target="_blank" rel="noopener">🗺 ${rotulo}${buscas.length ? " (passa antes na loja)" : ""}</a>`;
+  }).join("");
 }
 function normBairro(b) { return String(b || "").trim() || "Sem bairro informado"; }
+const chaveBairro = (b) => normBairro(b).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ");
 
-async function carregar() {
-  const { data, error } = await sb.from("wa_pedidos")
+async function carregar(quieto = false) {
+  const [{ data, error }, { data: ext, error: erroExt }] = await Promise.all([sb.from("wa_pedidos")
     .select("id,conversa_id,nome,telefone,rua,numero,bairro,cidade,uf,cep,complemento,referencia,status,fase,automatiza_codigo,atualizado_em")
-    .eq("entrega", true).eq("status", "enviado").order("bairro").order("atualizado_em");
-  if (error) { console.error(error); toast("Não consegui carregar os pedidos."); return; }
-  S.pedidos = (data || []).filter((p) => p.fase !== "cancelado" && p.fase !== "entregue");
+    .eq("entrega", true).eq("status", "enviado").order("bairro").order("atualizado_em"), sb.rpc("wa_entregas_pendentes")]);
+  if (error) { console.error(error); if (!quieto) toast("Não consegui carregar os pedidos."); return false; }
+  if (erroExt) { console.error("entregas do Automatiza", erroExt); if (!quieto) toast("As entregas do Automatiza não carregaram."); }
+  // Vendas lançadas direto no Automatiza (ou no BotVendas): já têm cupom, então entram como prontas pra sair.
+  const externas = erroExt ? S.pedidos.filter((p) => p.externa) : (ext || []).map((e) => ({ ...e, externa: true, fase: "faturado", automatiza_codigo: e.venda_codigo }));
+  const antes = JSON.stringify(S.pedidos);
+  S.pedidos = [...(data || []).filter((p) => p.fase !== "cancelado" && p.fase !== "entregue"), ...externas].sort((a, b) => normBairro(a.bairro).localeCompare(normBairro(b.bairro), "pt-BR"));
+  return antes !== JSON.stringify(S.pedidos);
 }
 function toast(t) { const e = document.createElement("div"); e.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tinta);color:#fff;padding:10px 16px;border-radius:10px;z-index:20"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 3000); }
 
@@ -181,23 +207,26 @@ function desenhar() {
   const pend = S.pedidos.filter((p) => S.fase === "" ? true : (p.fase || "") === S.fase);
   const grupos = new Map();
   for (const p of pend) {
-    const k = normBairro(p.bairro);
+    const k = chaveBairro(p.bairro); // "JARDIM PALMEIRAS" (Automatiza) e "Jardim Palmeiras" (WhatsApp) são o mesmo bairro
     if (!grupos.has(k)) grupos.set(k, []);
     grupos.get(k).push(p);
   }
-  const corpo = [...grupos.entries()].map(([bairro, lista]) => {
-    const enderecos = lista.map(enderecoDe).filter(Boolean);
+  const corpo = [...grupos.values()].map((lista) => {
+    const bairro = normBairro((lista.find((p) => !p.externa) || lista[0]).bairro);
     const paradas = lista.map((p) => {
       const end = enderecoDe(p);
-      const faseRot = p.fase === "faturado" ? "🚚 saiu para entrega" : "📦 aguardando separação";
-      return `<div class="parada"><strong>${esc(p.nome || "Cliente")}${p.automatiza_codigo ? ` <small style="font-weight:400;color:var(--cinza)">(cupom nº ${esc(p.automatiza_codigo)})</small>` : ""}</strong>
-        <span>${esc(end || "Endereço incompleto")}${p.complemento ? ` · ${esc(p.complemento)}` : ""}${p.referencia ? ` · ref.: ${esc(p.referencia)}` : ""}</span>
-        <span>${faseRot}${p.telefone ? ` · ${esc(p.telefone)}` : ""}</span>
-        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${end ? `<a href="${esc(linkMaps1(end))}" target="_blank" rel="noopener">📍 Abrir esta parada no Maps</a>` : ""}${p.fase === "faturado" ? `<button type="button" class="rota-link sec" style="padding:4px 10px;font-size:13px" data-entregar="${p.id}">✅ Marcar entrega concluída</button>` : ""}</div></div>`;
+      const faseRot = p.externa ? "📦 pronta pra sair" : p.fase === "faturado" ? "🚚 saiu para entrega" : "📦 aguardando separação";
+      return `<div class="parada"><strong>${esc(p.nome || "Cliente")}${p.automatiza_codigo ? ` <small style="font-weight:400;color:var(--cinza)">(${p.externa ? "venda" : "cupom"} nº ${esc(p.automatiza_codigo)})</small>` : ""}${p.externa ? ` <small class="etiqueta">${p.plataforma === "BOTVENDAS" ? "BotVendas" : "Automatiza"}</small>` : ""}</strong>
+        ${LOJAS[p.filial] ? `<span class="aviso">🏪 Buscar antes na loja ${esc(LOJAS[p.filial].nome)}</span>` : ""}
+        <span>${esc(end || ([p.rua, p.bairro].filter(Boolean).join(", ") ? `${[p.rua, p.bairro].filter(Boolean).join(", ")} (endereço incompleto)` : "Endereço incompleto"))}${p.complemento ? ` · ${esc(p.complemento)}` : ""}${p.referencia ? ` · ref.: ${esc(p.referencia)}` : ""}</span>
+        <span>${faseRot}${p.telefone ? ` · ${esc(p.telefone)}` : ""}${p.entregador ? ` · entregador: ${esc(p.entregador.split(" ")[0])}` : ""}</span>
+        ${p.externa && (Number(p.valor) > 0 || Number(p.troco) > 0) ? `<span>Venda: ${real(p.valor || 0)}${Number(p.troco) > 0 ? ` · <b>levar troco: ${real(p.troco)}</b>` : ""}</span>` : ""}
+        ${p.observacao ? `<span class="aviso">📝 ${esc(p.observacao)}</span>` : ""}
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${end ? `<a href="${esc(linkMaps1(p))}" target="_blank" rel="noopener">📍 Abrir esta parada no Maps</a>` : ""}${p.fase === "faturado" ? `<button type="button" class="rota-link sec" style="padding:4px 10px;font-size:13px" data-entregar="${p.externa ? "a" : "p"}${p.id}">✅ Marcar entrega concluída</button>` : ""}</div></div>`;
     }).join("");
     return `<div class="regiao"><h2>${esc(bairro)} <small>${lista.length} entrega${lista.length > 1 ? "s" : ""}</small></h2>
       ${paradas}
-      ${rotasHTML(enderecos)}</div>`;
+      ${rotasHTML(lista)}</div>`;
   }).join("");
   raiz.innerHTML = `
     <div class="topo"><h1>🚚 Logística de entregas</h1><div>${S.gerente ? `<button id="b-ir-atendimento" type="button">Atendimento</button> ` : ""}<button id="b-sair" type="button">Sair</button></div></div>
@@ -214,14 +243,17 @@ function desenhar() {
   document.getElementById("b-atualizar").onclick = async () => { await carregar(); desenhar(); };
   raiz.querySelectorAll("[data-fase]").forEach((b) => b.onclick = () => { S.fase = b.dataset.fase; desenhar(); });
   raiz.querySelectorAll("[data-entregar]").forEach((b) => b.onclick = async () => {
-    const id = Number(b.dataset.entregar);
+    const externa = b.dataset.entregar[0] === "a", id = Number(b.dataset.entregar.slice(1));
     b.disabled = true;
     try {
-      await chamar({ acao: "pedido_entregar", pedido_id: id });
-      S.pedidos = S.pedidos.filter((p) => p.id !== id);
+      if (externa) {
+        const { data: r, error } = await sb.rpc("wa_entrega_concluir", { p_id: id });
+        if (error || r !== "ok") throw error || new Error(r);
+      } else await chamar({ acao: "pedido_entregar", pedido_id: id });
+      S.pedidos = S.pedidos.filter((p) => !(p.id === id && !!p.externa === externa));
       toast("Entrega marcada como concluída.");
       desenhar();
-    } catch (e) { console.error(e); toast(e?.message === "sem_permissao" ? "Sem permissão pra marcar entrega." : "Não consegui marcar a entrega."); b.disabled = false; }
+    } catch (e) { console.error(e); toast(e?.message === "cancelada" ? "Esta entrega foi cancelada no Automatiza." : e?.message === "sem_permissao" ? "Sem permissão pra marcar entrega." : "Não consegui marcar a entrega."); b.disabled = false; }
   });
 }
 
@@ -242,6 +274,12 @@ async function iniciar() {
   raiz.innerHTML = `<div class="nada">Carregando…</div>`;
   await carregar();
   desenhar();
+  // Entregas novas aparecem sozinhas: confere a cada minuto com a tela aberta e só redesenha se algo mudou.
+  clearInterval(S.relogio);
+  S.relogio = setInterval(async () => {
+    if (document.hidden || !document.getElementById("b-atualizar") || raiz.querySelector("[data-entregar]:disabled")) return;
+    try { if (await carregar(true) && !raiz.querySelector("[data-entregar]:disabled")) desenhar(); } catch (e) { console.error(e); }
+  }, 60000);
 }
 iniciar();
 </script>
